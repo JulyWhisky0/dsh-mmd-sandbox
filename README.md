@@ -80,6 +80,22 @@ mmd_preview(slug="rainy-store")
 | `mmd_preview` | 生成并返回预览地址 |
 | `mmd_asset` | 列出资产 |
 
+## Skill
+
+插件自带 `mmd-sandbox-dev`，模型在会话里加载它就能按固定流程做卡。入口是 `lib/skills/mmd-sandbox-dev/SKILL.md`，知识库在同目录的 `knowledge/`：
+
+| 文件 | 内容 |
+| --- | --- |
+| `platform.md` | 平台入口、执行时机、事件、SDK、DOM、净化、CSS、正则机制、长度上限、CSP |
+| `sbk.md` | SBK 基座、配置字段、schema、modes、解析、存档、构建 |
+| `persona-opening.md` | 人设标签、指代、写作红线、开场白三要素 |
+| `worldbook.md` | 世界书结构、字段、蓝绿灯、预算 |
+| `regex.md` | 6 键 JSON、规则字段、起手规则、替换写法、拆条 |
+| `artwork.md` | 立绘表、外链与上传、data URL 限制 |
+| `components.md` | 状态栏、选项栏、同层卡、图鉴、地图、音乐、开屏、3D |
+| `samples.md` | 三份社区成品卡的结构与可复用点 |
+| `quality.md` | 交付前检查、常见失败、验收口径 |
+
 ## 工作台
 
 会话页顶部「MMD 沙盒」标签或左侧栏入口打开同一个工作台；内部路由是 `/mmd/`，不写死端口。可编辑人设/开场白、世界书、内容数据、白名单文本文件、素材，能构建、检查、预览。
