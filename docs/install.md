@@ -56,9 +56,9 @@ git pull
 插件默认不需要配置：
 
 - **工作区**：来自会话 cwd。工具用 `exec.agent.cwd`，工作台列出当前 DSH 会话的工作区供选择。
-- **Python**：依次尝试 `python3`、`python`、`py -3`。
+- **Python**：自动探测 `python3`、`python`、`py -3`，不需要指定路径。
 
-需要固定时，在 `cordis.patch.yml` 的插件条目里加：
+需要固定工作区时，在 `cordis.patch.yml` 的插件条目里加：
 
 ```yaml
 - insert:
@@ -66,5 +66,4 @@ git pull
       name: 'dsh-mmd-sandbox'
       config:
         root: /absolute/path/to/workspace
-        python: /absolute/path/to/python
 ```

@@ -41,6 +41,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--accent);box-shadow:0 
 .art-src{font-size:11px;color:var(--dim);word-break:break-all;flex:1}
 .art-form{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .art-form input{padding:6px 9px;font-size:12px;flex:1;min-width:160px}
+.art-form select{padding:6px 8px;font-size:12px;border-radius:6px;background:#0f1116;border:1px solid var(--line2);color:var(--muted);max-width:92px}
 .main{flex:1;min-width:0;display:flex;flex-direction:column;background:
   radial-gradient(900px 400px at 85% -10%,color-mix(in srgb,var(--accent) 8%,transparent),transparent 60%),var(--bg)}
 .top{display:flex;gap:22px;align-items:flex-start;padding:24px 30px 14px}

@@ -16,7 +16,7 @@ description: 开发、修改、构建和验收 MMD 沙盒模式（chatVersion=1�
 
 1. mmd_init(slug="...", name="...", title="...", summary="...")
    - slug 用小写字母、数字、连字符。
-   - 生成当前工作区 projects/<slug>/：源文件、SBK 运行时、素材目录、立绘表。
+   - 生成当前工作区 projects/<slug>/：源文件、SBK 运行时、素材目录、资产表。
 2. 只改源文件：
    - src/persona.txt：人设，≤10000 字。
    - src/beginning.txt：开场白，≤4000 字；结尾保留 [状态]…[/状态] 块。
@@ -36,9 +36,8 @@ description: 开发、修改、构建和验收 MMD 沙盒模式（chatVersion=1�
 | 人设标签、指代、写作红线、开场白三要素 | knowledge/persona-opening.md |
 | 世界书结构、12 字段、蓝绿灯、预算、交付 | knowledge/worldbook.md |
 | 6 键 JSON、规则字段、起手规则、替换写法、预算与拆条 | knowledge/regex.md |
-| 立绘表、{{art:图名}}、上传与外链、data URL 限制 | knowledge/artwork.md |
-| 状态栏、选项栏、全屏同层卡、图鉴/地图/音乐/开屏/3D | knowledge/components.md |
-| 三份社区成品卡的结构与可复用点 | knowledge/samples.md |
+| 资产表、{{art:名}}、上传与外链、data URL 限制 | knowledge/artwork.md |
+| 状态栏、选项栏、全屏层、图鉴/地图/音乐/开屏/3D | knowledge/components.md |
 | 交付前检查、常见失败、验收口径 | knowledge/quality.md |
 
 ## 目录
@@ -50,11 +49,11 @@ description: 开发、修改、构建和验收 MMD 沙盒模式（chatVersion=1�
       src/worldbook.json            世界书
       src/sbk.config.json           SBK 状态栏、场景规则、主题
       src/sbk/                      SBK 运行时，由插件复制
-      src/artwork.json              立绘表
+      src/artwork.json              资产表：名字、文件类型、外链或本地文件
       src/presets/                  用户预设
       src/content.json              可选内容库
       src/content-templates/        内容库渲染模板
-      assets/                       定稿图、封面、提示词
+      assets/                       本地素材（可选）
       .mmd/                         构建产物，git 忽略
 
 插件自身：lib/engine 引擎，lib/web 工作台，lib/vendor 构建与校验脚本、SBK，lib/skills 本 skill，templates/project 脚手架。

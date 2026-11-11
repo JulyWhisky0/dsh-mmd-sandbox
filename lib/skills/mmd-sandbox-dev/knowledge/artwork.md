@@ -1,64 +1,72 @@
-# 立绘与素材
+# 资产与素材
 
-插件不生成图片，只负责把用户上传的图或外部链接接进卡里。
+插件不生成图片或音乐，只负责把用户上传的文件或外部链接接进卡里。资产按文件类型分，不按卡里的用途分。
 
-## 1. 立绘表 src/artwork.json
+## 1. 资产表 src/artwork.json
 
     {
       "items": [
         { "name": "邻居", "src": "https://example.com/neighbor.jpg" },
-        { "name": "膝枕", "src": "assets/portraits/lap.png", "note": "本地预览" }
+        { "name": "BGM", "src": "https://example.com/bgm.mp3" },
+        { "name": "开场动画", "src": "assets/videos/opening.mp4" }
       ]
     }
 
 | 字段 | 说明 |
 | --- | --- |
-| name | 图名，正文里用 {{art:图名}} 引用；同名只取第一条 |
+| name | 资产名；图片在正文里用 {{art:名}} 引用 |
 | src | https 外链、data URL，或 assets/ 下的相对路径 |
+| type | image / audio / video / other，缺省按 src 扩展名推断 |
 | note | 可选备注，不参与构建 |
 
-## 2. 构建时发生什么
+类型只按文件本身判断：
 
-mmd_build 读取 artwork.json，为每一条生成一条场景规则：
+- image：png / jpg / jpeg / webp / gif / svg / avif / bmp
+- audio：mp3 / wav / ogg / m4a / flac / aac
+- video：mp4 / webm / mov / m4v
+- 其余 / 无扩展名：other
+- data URL 按 data:image / data:audio / data:video 判断。
 
-    scriptName: mmd-art-N
-    findRegex: /\{\{art:图名\}\}/g
-    replaceString: <img class="mmd-art" src="地址" alt="图名">
+## 2. 各类型的行为
 
-正文里写 {{art:邻居}}，构建后就变成对应的 img。
+| type | 构建时 | 用途 |
+| --- | --- | --- |
+| image | 生成一条 {{art:名}} 图片规则 | 正文、状态栏、图鉴里的图片 |
+| audio | 只登记，不生成规则 | BGM、音效；地址由规则或配置直接引用 |
+| video | 只登记，不生成规则 | 背景、开场动画；地址由规则直接引用 |
+| other | 只登记，不生成规则 | 其余文件 |
 
-- 图名按字面进正则，构建时会转义特殊字符；图名里不要带花括号、斜杠或换行。
-- 每条图占一条规则。规则总数 130，SBK 自己约 18 条；立绘建议控制在 80 条以内。
-- 超过这个量级，改用一条 JS 脚本 + 图名到 URL 的映射，不要继续堆规则。
-- 构建会为每条立绘规则报「匹配式在 statusbar / beginning 里找不到」的 WARN——这是正常现象，立绘标记本来就由 AI 正文输出，不在这两处。
+图片规则会占用 130 条规则额度，SBK 自己约 18 条；建议控制在 80 条以内。超过就改用一条 JS 脚本 + 名字到 URL 的映射。
 
 ## 3. 地址的三种形态
 
 | 形态 | 构建后 | 适用 |
 | --- | --- | --- |
 | https://… | 直接用 | 正式交付首选，公网可访问 |
-| data:image/…;base64,… | 直接用 | 小图、离线；受单条规则 20000 字符限制，图要很小 |
-| assets/portraits/x.png | 原样写入 src | 只能在工作台预览里看到；导入平台前必须换成公网地址或 data URL |
+| data:image/…;base64,… | 直接用 | 小图、离线；受单条规则 20000 字符限制 |
+| assets/… | 原样写入 | 只能在工作台预览里看到；导入平台前换成公网地址或 data URL |
 
-本地路径在平台上不会解析成 /mmd/asset/...，因为那张卡已经离开工作台。交付说明要写清这一点。
+本地路径在平台上不会解析成 /mmd/asset/...，因为卡已经离开工作台。交付说明要写清。
 
 ## 4. 上传
 
-工作台「资产」页可以上传：
+工作台「资产」页：
 
-- 支持 png / jpg / webp / gif，单张 ≤12 MB。
-- 文件写到 assets/portraits/，同时加进 artwork.json。
-- 上传只用于本地预览与整理；正式交付前把 src 换成公网地址，或换一张更小的图做 data URL。
+- 填名字和外链，点「添加外链」。
+- 或选文件上传：图片 → assets/images，音频 → assets/audio，视频 → assets/videos。
+- 单文件 ≤12 MB；类型按扩展名自动判断，工作台按图片 / 音频 / 视频 / 其他分组。
+- 上传只用于本地预览与整理；交付前把 src 换成公网地址，或换一张更小的图做 data URL。
+
+封面、生图提示词不是卡内资产，不进资产表。
 
 ## 5. 正文写法
 
-- 正文、状态块、选项里都可以写 {{art:图名}}。
-- 图名要和 artwork.json 完全一致；中文、空格都可以，但不要带 {{ }}。
-- 同一图名多处引用会各自替换成同一个 img。
+- 只有 image 会被 {{art:名}} 替换成 img；音频、视频、其他类型由你在规则、状态栏或配置里直接引用地址。
+- 名字要和资产表一致；不要带 {{ }}。
 - 不要把 {{art:…}} 包进反引号：反引号里的内容会原样成文本。
 
 ## 6. 校验
 
-- mmd_check 会跑构建与 validate；立绘规则本身不报 ERROR。
+- mmd_check 会跑构建与 validate；资产表本身不报 ERROR。
 - 若报 replaceString 超 20000，说明 data URL 太大，换外链或压图。
-- 若报规则数超 130，减少立绘数量或改用 JS 映射。
+- 若报规则数超 130，减少图片数量或改用 JS 映射。

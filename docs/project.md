@@ -14,9 +14,10 @@ projects/<slug>/
 │  ├─ artwork.json
 │  └─ presets/
 ├─ assets/
-│  ├─ portraits/
-│  ├─ covers/
-│  └─ prompts/
+│  ├─ images/
+│  ├─ audio/
+│  ├─ videos/
+│  └─ other/
 └─ .mmd/                构建产物
 ```
 
@@ -28,7 +29,7 @@ projects/<slug>/
 | 开场白 | `src/beginning.txt` |
 | 世界书 | `src/worldbook.json` |
 | 状态栏、场景规则、主题 | `src/sbk.config.json` 与 `src/sbk/` |
-| 立绘与封面 | `src/artwork.json` 与 `assets/` |
+| 图片、音频、视频等资产 | `src/artwork.json` 与 `assets/` |
 | 项目元信息 | `project.json` |
 | 内容库（可选） | `src/content.json` 与 `src/content-templates/` |
 
@@ -52,7 +53,7 @@ projects/<slug>/
 - 单条规则 replaceString ≤ 20000 字符
 - 规则数 ≤ 130
 
-## 立绘表
+## 资产表
 
 `src/artwork.json`：
 
@@ -60,12 +61,15 @@ projects/<slug>/
 {
   "items": [
     { "name": "邻居", "src": "https://example.com/neighbor.jpg" },
-    { "name": "膝枕", "src": "assets/portraits/lap.png", "note": "本地预览" }
+    { "name": "BGM", "src": "https://example.com/bgm.mp3" },
+    { "name": "开场", "src": "assets/videos/opening.mp4" }
   ]
 }
 ```
 
-构建时为每一条生成一条场景规则，把正文里的 `{{art:图名}}` 替换成 `<img>`。外链优先；本地路径只在工作台预览里可用。
+类型按扩展名 / data URL 自动推断：`image`、`audio`、`video`、`other`。图片在构建时生成 `{{art:名}}` 规则；音频、视频、其他只登记地址，由正文、规则或配置直接引用。
+
+外链优先；本地路径只在工作台预览里可用。
 
 ## 内容库
 

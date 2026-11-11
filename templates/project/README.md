@@ -11,7 +11,7 @@ MMD 沙盒角色卡项目，由 `dsh-mmd-sandbox` 的 `mmd_init` 生成。
 | `src/worldbook.json` | 世界书，构建时原样输出 |
 | `src/sbk.config.json` | SBK 状态栏、场景规则、主题 |
 | `src/sbk/` | SBK 运行时，从插件复制，不要手改 |
-| `src/artwork.json` | 立绘表：图名到外链或本地文件的映射 |
+| `src/artwork.json` | 资产表：名字到外链或本地文件的映射，类型按扩展名推断 |
 | `src/presets/` | 用户预设 |
 
 ## 产物
@@ -26,9 +26,10 @@ MMD 沙盒角色卡项目，由 `dsh-mmd-sandbox` 的 `mmd_init` 生成。
 
 ## 素材
 
-- 立绘、封面放 `assets/portraits/`、`assets/covers/`。
+- 上传按类型落在 `assets/images/`、`assets/audio/`、`assets/videos/`、`assets/other/`。
 - 也可以在 `src/artwork.json` 里直接填外链，产物用外链，不依赖本地文件。
-- 本地文件只用于工作台预览；导入到平台前，图片需要是公网地址或 data URL。
+- 图片在构建时生成 `{{art:名}}` 规则；音频、视频、其他只登记地址。
+- 本地文件只用于工作台预览；导入到平台前，外链需要是公网地址，图片也可以用小体积 data URL。
 
 ## 下一步
 

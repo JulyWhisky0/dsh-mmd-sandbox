@@ -46,17 +46,22 @@ test('file access stays inside the project', () => {
   assert.throws(() => writeProjectFile(root, 'demo-card', 'src/sbk.config.json.bak', 'x'), /只允许/)
 })
 
-test('artwork manifest round-trips', () => {
-  saveArtwork(root, 'demo-card', [{ name: '邻居', src: 'https://example.com/a.jpg' }])
+test('artwork manifest infers file types', () => {
+  saveArtwork(root, 'demo-card', [
+    { name: '邻居', src: 'https://example.com/a.jpg' },
+    { name: 'BGM', src: 'https://example.com/bgm.mp3' }
+  ])
   const art = readArtwork(root, 'demo-card')
-  assert.equal(art.items.length, 1)
+  assert.equal(art.items.length, 2)
   assert.equal(art.items[0].name, '邻居')
+  assert.equal(art.items[0].type, 'image')
+  assert.equal(art.items[1].type, 'audio')
 })
 
 test('build produces three artifacts and art rules', { skip: !PYTHON && 'python3 not available' }, async () => {
   saveArtwork(root, 'demo-card', [
     { name: '邻居', src: 'https://example.com/a.jpg' },
-    { name: '膝枕', src: 'assets/portraits/lap.png' }
+    { name: 'BGM', src: 'https://example.com/bgm.mp3' }
   ])
   const build = await buildProject(root, 'demo-card', {})
   assert.equal(build.errors, 0)
@@ -65,8 +70,8 @@ test('build produces three artifacts and art rules', { skip: !PYTHON && 'python3
   }
   const regex = JSON.parse(fs.readFileSync(path.join(root, 'projects', 'demo-card', '.mmd', 'regex.json'), 'utf8'))
   const artRules = regex.regex_scripts.filter((r) => String(r.scriptName).startsWith('mmd-art-'))
-  assert.equal(artRules.length, 2)
-  assert.match(artRules[0].findRegex, /art:/)
+  assert.equal(artRules.length, 1)
+  assert.match(artRules[0].findRegex, /art:邻居/)
   const check = await checkProject(root, 'demo-card', {}, {})
   assert.equal(check.errors, 0)
 })

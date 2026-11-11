@@ -14,25 +14,20 @@
 
 ## 构建失败：找不到 Python
 
-插件按 `config.python` → `MMD_PYTHON` → `python3` → `python` → `py -3` 探测。装好 Python 3 后重试；或在插件配置里写死解释器：
-
-```yaml
-config:
-  python: /absolute/path/to/python
-```
+插件自动探测 `python3`、`python`、`py -3`。装好 Python 3，并确保解释器在 PATH 里，然后重试。
 
 ## 构建报「规则会产出可见内容但匹配不到」
 
 这是 SBK 生成器的内容级提示：规则里的触发串没有出现在开场白、状态栏或其他规则的输出里。检查：
 
 - `[状态]` 块是否真的写进了开场白或人设的输出约定。
-- `{{art:图名}}` 的图名是否与立绘表一致。
+- `{{art:图名}}` 的图名是否与资产表一致。
 
-## 上传图片失败
+## 上传文件失败
 
-- 单张上限 12 MB。
-- 只支持 png / jpg / webp / gif。
-- 上传只写进当前项目的 `assets/portraits/`，不会同步到平台。
+- 单文件上限 12 MB。
+- 图片支持 png / jpg / webp / gif；音乐支持 mp3 / wav / ogg / m4a。
+- 上传按类型写进 `assets/images`、`assets/audio`、`assets/videos`，不会同步到平台。
 
 ## 技能在 `/` 菜单里找不到
 
