@@ -1,0 +1,6 @@
+# dsh-mmd-sandbox：MMD 角色卡工作台（host + client + 唯一 skill）。
+# 插件不写死任何工作区或解释器路径：工作区来自会话 cwd，Python 在运行时探测。
+# 需要固定工作区时再在 config.root 里显式指定。
+- insert:
+    - id: dsh-mmd-sandbox
+      name: 'dsh-mmd-sandbox'

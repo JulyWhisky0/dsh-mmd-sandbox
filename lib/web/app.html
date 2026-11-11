@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMD 沙盒工作台</title>
+<link rel="stylesheet" href="/mmd/app.css">
+</head>
+<body>
+<div id="app">
+  <aside class="rail">
+    <div class="brand"><span class="brand-mark">M</span><div><b>MMD</b><small>SANDBOX LAB</small></div></div>
+    <div class="rail-label">项目</div>
+    <div id="projects" class="projects"></div>
+    <div class="rail-foot">
+      <div class="rail-note">一个仓库<br>一个插件<br>两张卡</div>
+      <button id="refresh" class="ghost small">刷新列表</button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="top">
+      <div class="titleblock">
+        <div class="crumb">projects / <span id="crumb-slug">—</span></div>
+        <h1 id="title">MMD 沙盒工作台</h1>
+        <p id="subtitle">选择左侧项目开始。</p>
+      </div>
+      <div class="actions">
+        <span id="status" class="pill muted">未选择</span>
+        <button id="btn-check" class="ghost">静态检查</button>
+        <button id="btn-build" class="primary">构建</button>
+        <button id="btn-preview" class="ghost">预览</button>
+      </div>
+    </header>
+    <nav class="tabs" id="tabs">
+      <button data-tab="overview" class="active">概览</button>
+      <button data-tab="persona">人设</button>
+      <button data-tab="beginning">开场白</button>
+      <button data-tab="worldbook">世界书</button>
+      <button data-tab="content" id="tab-content">内容数据</button>
+      <button data-tab="files">文件</button>
+      <button data-tab="assets">资产</button>
+    </nav>
+    <section id="view" class="view"><div class="empty">正在读取项目…</div></section>
+  </main>
+</div>
+<div id="toast" class="toast"></div>
+<div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>
+<script src="/mmd/app.js"></script>
+</body>
+</html>

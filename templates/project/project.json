@@ -1,0 +1,11 @@
+{
+  "name": "{{name}}",
+  "codename": "{{slug}}",
+  "version": "V0.1",
+  "status": "draft",
+  "summary": "{{summary}}",
+  "accent": "{{accent}}",
+  "build": {
+    "presets": []
+  }
+}

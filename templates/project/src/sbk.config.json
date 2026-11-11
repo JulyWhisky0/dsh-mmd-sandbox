@@ -1,0 +1,58 @@
+{
+  "_comment": "{{name}} · SBK 配置（沙盒模式 / 新聊天页）。构建：mmd_build 或工作台；运行时资产在 src/sbk/。",
+  "chatVersion": 1,
+  "pageDepth": 2,
+  "assetDir": "sbk",
+  "hostId": "mmd-{{slug}}",
+  "protocolTag": "状态",
+  "modes": {
+    "status": true,
+    "chrome": true,
+    "pinned": false
+  },
+  "statusbar": "{{hud}}",
+  "sceneRules": [
+    {
+      "scriptName": "mmd-snap",
+      "findRegex": "/\\[状态\\]([\\s\\S]*?)\\[\\/状态\\]/",
+      "replaceString": "<div class=\"sbk-snap sbk-card sbk-pre sbk-snap--raw\">$1</div>"
+    }
+  ],
+  "theme": {
+    "dark": {
+      "accent": "#e79ab8",
+      "surface": "#2a1c24",
+      "text": "#f6e6ec"
+    },
+    "light": {
+      "accent": "#c23a6c",
+      "surface": "#fff8fb",
+      "text": "#3d2130"
+    }
+  },
+  "schema": {
+    "title": "{{title}}",
+    "fields": [
+      {
+        "key": "时间",
+        "type": "text",
+        "label": "时间"
+      },
+      {
+        "key": "地点",
+        "type": "text",
+        "label": "地点"
+      },
+      {
+        "key": "状态",
+        "type": "text",
+        "label": "状态"
+      },
+      {
+        "key": "内心",
+        "type": "text",
+        "label": "内心"
+      }
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.2.0
+
+- 新增 `mmd_init`：在空白工作区的 `projects/<slug>/` 生成完整项目骨架，含人设、开场白、世界书、SBK 配置、SBK 运行时、素材目录与立绘表。
+- 工作区改为从会话 cwd 解析（工具用 `exec.agent.cwd`，工作台用会话列表），不再写死任何本机路径。
+- Python 改为运行时探测：`config.python` → `MMD_PYTHON` → `python3` → `python` → `py -3`。
+- `cordis.patch.yml` 去掉 `workspace` 与 `python` 配置。
+- 抽出 `templates/project/`，脚手架不再依赖任何具体角色卡。
+- 工作台增加工作区候选接口 `/mmd/api/roots`。
+- 删除插件里的生图文档与工作流引用；素材改为上传或外链。
+- 文档按可公开仓库重写，代码与文档不再出现本机路径。

@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "comment": "写作约束",
+      "disable": false,
+      "constant": true,
+      "position": 4,
+      "role": 0,
+      "depth": 4,
+      "order": 9999,
+      "probability": "100.00",
+      "key": "[]",
+      "keysecondary": "[]",
+      "content": "（在这里写这张卡的常驻写作约束：语气、节奏、禁止事项。构建前替换成真正的约束。）",
+      "uid": 0
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# 构建产物
+.mmd/
+.build-config.json
+.sbk.build.json
+
+# 依赖
+node_modules/
+
+# 本地临时目录、截图与日志
+.tmp-*/
+.playwright-mcp/
+/real-*.png
+/preview-*.png
+*.log
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 操作系统
+.DS_Store
+Thumbs.db
