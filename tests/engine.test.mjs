@@ -10,7 +10,7 @@ import {
   previewProject, previewInfo, previewAbsoluteUrl, projectRules, projectRule, patchProjectRule,
   contentOverview, contentRead, contentPutRole, contentPutMisc,
   contentSchemaSet, contentSchemaGet, contentRecordPut, contentRecordDelete,
-  contentSingletonPut, contentValidate, contentMigrate,
+  contentSingletonPut, contentValidate, contentMigrate, contentMigrationPreview,
   worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint
 } from '../lib/engine/project.mjs'
 import { validateSchema, validateData, fieldsOf } from '../lib/engine/content-schema.mjs'
@@ -308,6 +308,13 @@ test('legacy content migrates into valid schema data', () => {
     }
   }
   fs.writeFileSync(path.join(dir, 'src', 'content.json'), JSON.stringify(legacy, null, 2) + '\n')
+  const preview = contentMigrationPreview(root, 'legacy-card')
+  assert.equal(preview.mode, 'legacy')
+  assert.equal(preview.legacy.roles, 1)
+  assert.equal(preview.summary.records, 6)
+  assert.ok(preview.warnings.length)
+  assert.deepEqual(preview.schemaErrors, [])
+  assert.deepEqual(preview.dataErrors, [])
   const migrated = contentMigrate(root, 'legacy-card', { activate: false })
   assert.equal(migrated.activated, false)
   assert.ok(fs.existsSync(path.join(dir, 'src', 'content.schema.json')))

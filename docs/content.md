@@ -118,6 +118,23 @@ mmd_content action=migrate activate=false
 - record_put / singleton_put 保存前跑 schema 校验；校验失败不落盘。
 - migrate 只在 legacy 项目上可用；默认生成 content.schema.json 与 content.migrated.json，传 activate=true 才切换配置并备份 content.legacy.json。
 
+## 工作台
+
+内容库有 schema 时，工作台「内容数据」提供：
+
+- **记录集合**：集合列表、记录搜索、新增、复制、上移/下移、删除；复制主项时会清空 primary 字段，避免两个主项。
+- **导入 / 导出**：按集合导入 JSON 数组，同 id 覆盖、其余追加；导入只改当前编辑状态，点「保存数据」才落盘。
+- **单例文档**：说明、规则、配置等单例表单。
+- **视图**：列出 schema.views，直接编辑 src/views 下的文件，并显示每条视图被哪些 inject 规则引用；保存后重新构建生效。
+- **Schema**：类型 / 集合 / 单例 / JSON 四个页。
+  - 类型：增删类型、继承、fieldSets、字段表、字段详情（类型、必填、唯一、options、vocabulary、ref、multiple、min/max、默认值等）。
+  - 集合：type、idPrefix、min/max、标题/副标题/图片字段、primary、defaults、presets。
+  - 单例：label、required、fieldSets、字段、defaults。
+  - JSON：表单覆盖不到的属性在这里直接改。
+- **原始数据**：整份 content.json 的 JSON 逃生口。
+
+legacy 项目的「内容数据」仍保留旧编辑器，工具栏多了「迁移预览」：列出旧/新数量、迁移警告、schema/data 错误，并可生成候选文件，不直接切换 project.json。
+
 ## 视图与注入
 
 视图是一个 .mjs 模块：

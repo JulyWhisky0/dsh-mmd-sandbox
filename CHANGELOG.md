@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- 工作台新增 schema 结构编辑器：类型 / 集合 / 单例 / JSON 四个页，支持增删类型与字段、字段详情、继承/fieldSets、集合 primary/defaults/presets、单例 required/defaults。
+- 记录集合新增复制、上移/下移、按集合导入/导出 JSON；复制主项时自动清空 primary 字段。
+- 多选引用（`ref.multiple`）加入工作台控件。
+- 新增视图页：列出 `schema.views`，直接编辑 `src/views` 文件并显示每条视图的 `inject` 规则。
+- legacy 内容库新增「迁移预览」：查看旧/新数量、迁移警告、schema/data 错误，并可生成候选文件。
+- 新增 `GET/POST /mmd/api/project/<slug>/content-migrate`；引擎新增只读 `contentMigrationPreview`。
+- legacy 适配器不再为 `界` 生成额外字段，只保留 `世界` 收敛警告。
+
 ## 0.4.0
 
 - 内容库从固定「角色 / 字段 / 选项 / 杂项」升级为项目自己的 schema：`types` / `fields` / `collections` / `singletons` / `refs` / `constraints` / `views` / `inject`；插件只做声明校验、记录 CRUD、视图渲染与注入。
