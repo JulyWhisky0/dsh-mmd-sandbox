@@ -1,0 +1,11 @@
+{
+  "views": {
+    "data": "views/data.mjs"
+  },
+  "inject": [
+    {
+      "rule": "card-data",
+      "view": "data"
+    }
+  ]
+}

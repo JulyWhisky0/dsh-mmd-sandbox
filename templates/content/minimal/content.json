@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "collections": {},
+  "singletons": {
+    "about": {
+      "title": "雨夜便利店",
+      "body": "一条街，一盏灯，一个人。"
+    }
+  }
+}

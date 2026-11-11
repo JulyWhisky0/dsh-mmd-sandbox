@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "label": "最小单例卡",
+  "singletons": {
+    "about": {
+      "label": "说明",
+      "fields": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "body",
+          "label": "正文",
+          "type": "longtext"
+        }
+      ]
+    }
+  }
+}

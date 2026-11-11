@@ -4,7 +4,7 @@
 
 ## 1. 顶层结构
 
-独立文件根对象**只保留 entries**，官方校验要求顶层恰好一个键。entries 是对象映射，不是数组；空 entries 判 ERROR。
+独立文件根对象**只保留 entries**，官方校验要求顶层恰好一个键。新项目统一写对象映射；校验器也接受数组（部分酒馆导出），但模板和文档以对象为准。空 entries 判 ERROR。
 
     {
       "entries": {
@@ -13,7 +13,7 @@
       }
     }
 
-键建议用连续数字字符串，与 uid 对齐。
+键建议用连续数字字符串，与 uid 对齐。数组形式按下标当 uid，只作为兼容路径。
 
 ## 2. 单条目字段
 
@@ -31,7 +31,7 @@ MMD 导入时按 12 个必需字段写：
 | position | number | 0 before_char / 1 after_char / 2 ↑AT / 3 ↓AT / 4 at_depth / 5 ↑EM / 6 ↓EM |
 | disable | boolean | true = 停用 |
 | probability | string | 两位小数字符串，如 "100.00" |
-| depth | number | position=4 时配合使用；MMD 保守用 0 |
+| depth | number | position=4 时配合使用；默认 0，需要压到最近对话附近时显式给 4 等值 |
 | role | number | 0 system / 1 user / 2 assistant |
 
 可选字段（本地酒馆或高级用法）：selective、selectiveLogic、vectorized、excludeRecursion、preventRecursion、matchPersonaDescription、sticky、cooldown、delay、group、groupWeight、scanDepth、caseSensitive、matchWholeWords、useProbability、automationId、displayIndex、extensions、characterFilter。
@@ -43,8 +43,9 @@ MMD 导入时按 12 个必需字段写：
 | 模式 | constant | selective | key |
 | --- | --- | --- | --- |
 | 蓝灯（常驻） | true | false | 可为空 |
-| 绿灯（关键词） | false | true | 必须非空 |
+| 绿灯（关键词） | false | 建议 true，可选 | 必须非空 |
 
+- `selective` 不是平台硬要求：校验器只对“蓝灯却 selective=true”告警；绿灯缺省 selective 也能触发。新项目建议显式写 `selective: true`，老卡没有也能跑。
 - 单角色卡：该角色的所有条目蓝灯常驻。
 - 多角色卡：角色速览蓝灯，各角色详情绿灯，keys 放全名 / 昵称 / 外号。
 - 文风约束：蓝灯，放 after_char（MMD 不用 ↑AT）。
@@ -53,7 +54,7 @@ MMD 导入时按 12 个必需字段写：
 
 - 一条一个事实。标题写「角色：莉娅」「地点：旧港」，不写「设定1」。
 - 单条 ≤800 字为宜；总纲 ≤500 字；content 硬上限 3000 字，超了拆条。
-- 常驻条目全部计入 token：多角色卡蓝灯条目数控制在 5 条以内。
+- 常驻条目全部计入 token：多角色卡蓝灯条目数建议 5 条以内；超过 5 条不是平台错误，但要按 token 预算和注入顺序逐条确认，6 条属于可接受的灰区。
 - 正文用成对章节标签（如 <世界观>…</世界观>），至少一组；不得含 $#char#$ / $#user#$ / {{char}}。
 - 标题 ≤20 字，中文一字算 1，标点空格计入；不加【】·— 等装饰符。沙盒判 WARN，不阻断。
 - 删了这句 AI 会错吗？是信息还是装饰？列表能替代吗？不看原文能理解吗？—— 四问不过就删。
@@ -62,7 +63,8 @@ MMD 导入时按 12 个必需字段写：
 
 - position 0（角色定义前）：世界观总纲、角色速览。
 - position 1（角色定义后）：角色详情、场景、物品、NPC。
-- position 4（at_depth）会打断对话流，MMD 保守不用；depth=0 只留给行为纠正指令。
+- position 4（at_depth）可用：它把条目压到最近对话的指定深度，适合需要贴着当前场景注入的条目；代价是可能打断对话流，depth 越大越靠近当前消息。默认 depth=0；确需贴近时显式写 depth，不要把它当禁用项。
+- 校验器接受 position 4 / depth 4；真正的取舍是注入位置和 token 预算，不是“MMD 不允许”。
 - order 越大越靠后注入；同类条目保持稳定顺序，不要频繁重排。
 - 绿灯 keys 用英文逗号分隔，覆盖全名、昵称、外号；不要只写一个字。
 
@@ -77,4 +79,16 @@ MMD 导入时按 12 个必需字段写：
 
     python validate.py <worldbook.json> --type worldbook --platform mmdsandbox
 
-要求 0 error。标题超 20 字在沙盒是 WARN；content 空、entries 空、字段类型错是 ERROR。
+要求 0 error。标题超 20 字在沙盒是 WARN；content 空、entries 空、字段类型错是 ERROR。校验器不检查 `selective` 是否缺失、也不禁止 position 4；这些是写作约定，不是平台硬门禁。
+## 8. 读写工具
+
+     mmd_worldbook(action="summary", slug=...)
+     mmd_worldbook(action="get", slug=..., comment="角色：莉娅")
+     mmd_worldbook(action="put", slug=..., comment="角色：莉娅", entry={...})
+     mmd_worldbook(action="keys", slug=..., comment="角色：莉娅", keys='["莉娅","Lia"]')
+     mmd_worldbook(action="lint", slug=...)
+
+- put 省略的字段按默认值补齐：disable=false、constant=false、position=0、depth=0、role=0、probability="100.00"、key="[]"、keysecondary="[]"、content=""。
+- 新条目的 uid 自动取当前最大值 +1；写回统一为对象 map。
+- keys 接受 JSON 数组文本或英文逗号分隔；写回时统一成 JSON 字符串。
+- lint 是启发式检查：绿灯 key 没有出现在人设/开场白/世界书/内容/规则文本里时给 WARN；它不知道未来对话，别把 WARN 当硬错误。

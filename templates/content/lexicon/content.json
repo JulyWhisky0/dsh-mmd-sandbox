@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "collections": {
+    "terms": [
+      {
+        "id": "term1",
+        "name": "雨城",
+        "summary": "终年下雨的港城。",
+        "tags": [
+          "地点"
+        ]
+      },
+      {
+        "id": "term2",
+        "name": "春梦",
+        "summary": "梦之支配者的领域。",
+        "tags": [
+          "事件"
+        ]
+      }
+    ]
+  },
+  "singletons": {
+    "about": {
+      "intro": "一本没有主角的设定集。"
+    }
+  }
+}

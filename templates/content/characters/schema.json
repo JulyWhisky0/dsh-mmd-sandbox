@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "label": "多角色卡",
+  "types": {
+    "character": {
+      "label": "角色",
+      "groups": [
+        {
+          "key": "basic",
+          "label": "基础",
+          "order": 1
+        },
+        {
+          "key": "story",
+          "label": "故事",
+          "order": 2
+        }
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "名字",
+          "type": "text",
+          "required": true,
+          "group": "basic"
+        },
+        {
+          "key": "role",
+          "label": "定位",
+          "type": "select",
+          "options": [
+            "主角",
+            "配角"
+          ],
+          "group": "basic"
+        },
+        {
+          "key": "world",
+          "label": "世界",
+          "type": "ref",
+          "to": "worlds",
+          "group": "basic"
+        },
+        {
+          "key": "portrait",
+          "label": "立绘",
+          "type": "asset",
+          "group": "basic"
+        },
+        {
+          "key": "bio",
+          "label": "背景",
+          "type": "longtext",
+          "group": "story"
+        }
+      ]
+    },
+    "world": {
+      "label": "世界",
+      "fields": [
+        {
+          "key": "name",
+          "label": "名称",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "summary",
+          "label": "简介",
+          "type": "longtext"
+        }
+      ]
+    }
+  },
+  "collections": {
+    "characters": {
+      "label": "角色",
+      "type": "character",
+      "idPrefix": "char",
+      "titleField": "name",
+      "order": 1,
+      "primary": {
+        "field": "role",
+        "value": "主角"
+      },
+      "presets": {
+        "配角": {
+          "role": "配角"
+        }
+      }
+    },
+    "worlds": {
+      "label": "世界",
+      "type": "world",
+      "idPrefix": "world",
+      "titleField": "name",
+      "order": 2
+    }
+  },
+  "singletons": {
+    "guide": {
+      "label": "说明",
+      "fields": [
+        {
+          "key": "intro",
+          "label": "引子",
+          "type": "longtext"
+        }
+      ]
+    }
+  }
+}

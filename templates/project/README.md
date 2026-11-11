@@ -11,7 +11,8 @@ MMD 沙盒角色卡项目，由 `dsh-mmd-sandbox` 的 `mmd_init` 生成。
 | `src/worldbook.json` | 世界书，构建时原样输出 |
 | `src/sbk.config.json` | SBK 状态栏、场景规则、主题 |
 | `src/sbk/` | SBK 运行时，从插件复制，不要手改 |
-| `src/artwork.json` | 资产表：名字到外链或本地文件的映射，类型按扩展名推断 |
+| `src/rules/` | 可选：大规则用 `@file:` 引用的脚本 / CSS / HTML |
+| `src/artwork.json` | 资产表：名字、类型、外链；按图片 / 音频 / 视频 / 其他分组 |
 | `src/presets/` | 用户预设 |
 
 ## 产物
@@ -24,16 +25,22 @@ MMD 沙盒角色卡项目，由 `dsh-mmd-sandbox` 的 `mmd_init` 生成。
 
 `.mmd/` 是构建产物，不进 git；需要时重建。
 
-## 素材
+## 资产
 
-- 上传按类型落在 `assets/images/`、`assets/audio/`、`assets/videos/`、`assets/other/`。
-- 也可以在 `src/artwork.json` 里直接填外链，产物用外链，不依赖本地文件。
+- 资产只登记在 `src/artwork.json`，地址必须是 http(s) 外链或 data URL；项目不保存 `assets/`。
 - 图片在构建时生成 `{{art:名}}` 规则；音频、视频、其他只登记地址。
-- 本地文件只用于工作台预览；导入到平台前，外链需要是公网地址，图片也可以用小体积 data URL。
+- 非正文位置（状态栏、选项栏、图鉴、脚本、内容数据）直接引用地址，构建不注入。
+- 资产按文件类型分，不按用途分。
+
+## 规则
+
+- 小规则直接写在 `src/sbk.config.json` 的 `sceneRules[].replaceString`。
+- 大脚本放 `src/rules/<name>.js`，配置里写 `"replaceString": "@file:rules/<name>.js"`。
+- 用 `mmd_project(action="rule", name=...)` 单条读取，`action="patch_rule"` 单条写入；写前会做脚本语法检查。
 
 ## 下一步
 
 1. 写 `src/persona.txt`、`src/beginning.txt`、`src/worldbook.json`。
 2. `mmd_build` 构建。
-3. `mmd_check` 检查，要求 0 error。
-4. 改过状态栏或界面后 `mmd_preview` 看实际页面。
+3. `mmd_check` 检查，要求 0 error；build 与 check 的 warn 数量应一致。
+4. 改过 UI 或规则后 `mmd_preview` 看实际页面。

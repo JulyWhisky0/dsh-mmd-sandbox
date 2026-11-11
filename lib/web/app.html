@@ -42,6 +42,7 @@
       <button data-tab="beginning">开场白</button>
       <button data-tab="worldbook">世界书</button>
       <button data-tab="content" id="tab-content">内容数据</button>
+      <button data-tab="rules">规则</button>
       <button data-tab="files">文件</button>
       <button data-tab="assets">资产</button>
     </nav>
@@ -50,6 +51,20 @@
 </div>
 <div id="toast" class="toast"></div>
 <div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>
+<div id="preview-overlay" class="preview-overlay hidden">
+  <div class="pv-bar">
+    <b>沙盒预览</b>
+    <span id="pv-slug" class="mono dim"></span>
+    <span class="spacer"></span>
+    <button id="pv-reload" class="small ghost">重新生成</button>
+    <button id="pv-open" class="small ghost">新窗口打开</button>
+    <button id="pv-close" class="small">关闭</button>
+  </div>
+  <div class="pv-body">
+    <iframe id="pv-frame" class="pv-frame" title="MMD 沙盒预览" allow="clipboard-read; clipboard-write"></iframe>
+    <div id="pv-loading" class="pv-loading hidden"><div><span class="loading"></span><span id="pv-loading-text">正在读取预览…</span></div></div>
+  </div>
+</div>
 <script src="/mmd/app.js"></script>
 </body>
 </html>

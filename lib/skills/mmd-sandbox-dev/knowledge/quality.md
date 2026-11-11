@@ -10,11 +10,13 @@
 
 - 人设 ≤10000、开场白 ≤4000、statusbar ≤200。
 - 世界书 entries 非空、标题 ≤20 字、content 非空、字段类型正确。
-- 内容库（若声明）的 id、主角数量、字段上限、级联关系。
+- 内容库（若声明）：schema 模式按 schema 校验字段类型、required、options、ref、primary、min/max；legacy 模式才看旧的 id / 主角数量 / 字段上限。视图文件与 inject 目标也要存在。
 - 构建成功、regex.json 与 worldbook.json 通过 validate.py。
+- 每条规则的 `<script>` 块通过 V8 语法编译；`build.json` 的 `scriptErrors` 为空。
 - 单条规则 replaceString ≤20000、规则数 ≤130。
+- 资产表地址是 http(s) 或 data URL，没有 assets/ 本地路径。
 
-WARN 要逐条看：常见的是立绘规则「匹配不到」（正常）、裸字面量匹配式（建议改 slash）、条目标题超 20 字（沙盒不阻断）。
+WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触发串「匹配不到」（规则可能是死规则）、裸字面量匹配式（建议改 slash）、条目标题超 20 字（沙盒不阻断）。
 
 ## 2. 构建
 
@@ -22,13 +24,29 @@ WARN 要逐条看：常见的是立绘规则「匹配不到」（正常）、裸
 
 产物在 .mmd/：persona.txt、worldbook.json、regex.json。
 
-读返回的 errors / warnings / content 统计。构建失败时先看 stderr 最后 6000 字，通常是配置字段缺失、脚本语法错、规则超 18000。
+读返回的 errors / warnings / scriptErrors / content 统计。返回的 log 是尾部，完整日志在 `.mmd/build.log`；构建 exit 非 0 时先看 stderr 最后 6000 字，通常是配置字段缺失或规则超 18000；脚本语法错会进 scriptErrors，不会让构建 exit 非 0。
 
 ## 3. 预览
 
     mmd_preview(slug)
 
-改过状态栏、HUD、主题、布局、立绘后必须看一眼实际页面。预览是提取出的聊天页本体，不含诊断外壳。
+改过以下任意一项，必须看一眼实际页面：statusbar、sceneRules、任何 replaceString、CSS、脚本、theme、markers、资产、布局。预览是提取出的聊天页本体，不含诊断外壳；源文件比 regex.json 新时会先自动重建，之后走缓存。
+
+### 3.1 组件级测试
+
+整页预览不够时，在预览页的开发者工具里把组件挂到会话根上：
+
+    var 根 = document.querySelector('[data-chat="root"]')
+    var 壳 = document.createElement('div')
+    壳.id = 'mmd-test-host'
+    壳.style.cssText = 'position:fixed;inset:0;z-index:3000;overflow:auto;background:#0b0c0f'
+    根.appendChild(壳)
+    壳.appendChild(CM.char.paneB())   // 或 CM.play.pane()
+
+- 测试壳的 z-index 必须低于真实浮层（3500–7999）；用 99999 会把大图/抽屉盖住，误判成组件写崩。
+- 测完执行 document.getElementById('mmd-test-host')?.remove()。
+- 组件依赖 SBK 事件时，先确认预览页已加载完、再挂壳；不要在脚本顶层查 DOM。
+- 要反复测时，刷新预览比重建整张卡便宜；改规则后仍要先 build。
 
 ## 4. 交付前逐项
 
@@ -39,7 +57,7 @@ WARN 要逐条看：常见的是立绘规则「匹配不到」（正常）、裸
 - 匹配式没有空串、没有重复、没有写太松。
 - 脚本顶层没有碰 DOM，有幂等哨兵，sdk.on 不在 mount 回调里。
 - 颜色用 var(--chat-*)，浮层 z-index 在 3500–7999。
-- 立绘 src 是公网地址或 data URL，不是本地 assets 路径。
+- 图片资产 src 是公网地址或 data URL，不是本地 assets 路径；音频/视频地址由规则或配置直接引用。
 - 规则总数 ≤130，单条 ≤18000（编辑器 20000 留余量）。
 - 交付说明写了：新建卡 + 首次保存前选「使用新版」。
 - 交付说明写了：走整卡还是分离式，persona 是否需要手工粘贴。
@@ -48,7 +66,8 @@ WARN 要逐条看：常见的是立绘规则「匹配不到」（正常）、裸
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 构建 exit 非 0 | 配置字段缺失 / 脚本语法错 / 规则超 18000 | 读 stderr，逐条修 |
+| 构建 exit 非 0 | 配置字段缺失 / 规则超 18000 | 读 stderr，逐条修 |
+| 构建成功但 scriptErrors 非空 | 某条规则的 <script> 语法错 | 用 mmd_project action="rule" 读出该条，修完 patch_rule 再 build |
 | validate 报 ERROR | 6 键白名单、id 非负、字段超限、重复匹配式 | 按报错改 JSON |
 | 工作台预览空白 | 还没构建 / 预览文件缺失 | 先 mmd_build 再 mmd_preview |
 | 页面样式全乱 | 缺 .sbk-snap / 多条 style 互相覆盖 | 补类名，加前缀排查顺序 |

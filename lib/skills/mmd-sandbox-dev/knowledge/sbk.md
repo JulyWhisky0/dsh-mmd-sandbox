@@ -35,7 +35,7 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 | protocolTag | 数据协议块标签名，默认「状态」 |
 | hostId | 功能栏宿主基名，默认 sbk-hud |
 | markers | 五个固定触发串：css/core/ui/hud/boot |
-| sceneRules | 场景规则数组：{scriptName, findRegex, replaceString, expectedMatches?, allowNonWhitelistTags?} |
+| sceneRules | 场景规则数组：{scriptName, findRegex, replaceString, expectedMatches?, allowNonWhitelistTags?}；replaceString 可写 @file:rules/<name>.js，把正文放到 src/rules/ |
 | idBase | 规则 id 起始负数，默认 -1 |
 | splitThreshold | 脚本拆条阈值，默认 18000，不能调高 |
 
@@ -197,3 +197,29 @@ build_sbk.py 产出一个 6 键 JSON：chatVersion=1、pageDepth=2、statusbar�
     [/状态]
 
 标签名要与 protocolTag 一致；schema 里声明的 key 必须能在模型输出里找到，否则面板没数据。
+## 11. 改已有卡：只碰一条规则
+
+大卡的 sbk.config.json 可以到几百 KB，33 条 sceneRules 里每条都嵌着 <style>/<script>。不要整份读出再手写 JSON 字符串扫描，转义错一个字符就是整条规则静默失效。
+
+插件工具面：
+
+    mmd_project(action="rules", slug=...)
+    → [{ scriptName, bytes, kind, source, file, findRegex, expectedMatches }]
+
+    mmd_project(action="rule", slug=..., name="cm-char-b")
+    → { scriptName, findRegex, replaceString, bytes, source, file }
+
+    mmd_project(action="patch_rule", slug=..., name="cm-char-b", replaceString="<script>…</script>")
+    → 文件型规则写 src/rules/<name>.js；内联型规则改 sbk.config.json
+
+- patch_rule 写前会编译每条 <script>；语法错直接拒绝，并给出行号。
+- 规则名必须唯一；重复名先改名。
+- 只改 replaceString，findRegex / expectedMatches 保持不变。
+- 文件型规则可以直接用普通文件工具改 src/rules/ 下的文件，适合 git diff。
+
+推荐的新形状：
+
+    src/rules/cm-char-b.js      ← 作者脚本本体，纯文本，无 JSON 转义
+    src/sbk.config.json         ← { scriptName: "cm-char-b", findRegex: "…", replaceString: "@file:rules/cm-char-b.js" }
+
+构建时按 src/ 相对路径读入；路径越出项目会直接报错。小规则（几十行以内）继续内联没问题；超过 2–4 KB 或含完整 <script>/<style> 的，放 src/rules/ 更稳。

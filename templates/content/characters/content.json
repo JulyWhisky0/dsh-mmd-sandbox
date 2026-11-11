@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "collections": {
+    "worlds": [
+      {
+        "id": "rain-city",
+        "name": "雨城",
+        "summary": "终年下雨的港城。"
+      }
+    ],
+    "characters": [
+      {
+        "id": "alan",
+        "name": "阿岚",
+        "role": "主角",
+        "world": "rain-city",
+        "portrait": "",
+        "bio": "在雨里等人。"
+      },
+      {
+        "id": "mira",
+        "name": "米拉",
+        "role": "配角",
+        "world": "rain-city",
+        "portrait": "",
+        "bio": "便利店的夜班店员。"
+      }
+    ]
+  },
+  "singletons": {
+    "guide": {
+      "intro": "这是一个雨夜。"
+    }
+  }
+}

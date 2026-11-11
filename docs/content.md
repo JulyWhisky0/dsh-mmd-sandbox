@@ -1,0 +1,222 @@
+# 内容库
+
+内容库不是固定表，也不是每张卡都必须有。它由项目自己声明 schema，插件只提供校验、记录 CRUD、视图渲染与注入。
+
+## 什么时候需要
+
+先回答五个问题：
+
+1. 这张卡有没有需要重复编辑、需要 UI 展示、需要跨记录复用的数据？
+2. 哪些是记录集合（角色、地点、物品、事件、日志）？
+3. 哪些是单例文档（说明、规则、世界观总纲、UI 文案）？
+4. 哪些字段是文本、数字、选择、引用、资产、JSON？
+5. 数据要怎么进入卡：项目视图 + inject，还是脚本直接读 JSON？
+
+如果只是一个人设加一段开场白，不需要内容库。需要一堆角色、词条、图鉴、日志时再建。
+
+## 三层
+
+```text
+src/content.schema.json   结构：类型、字段、集合、单例、约束、视图
+src/content.json          数据：collections + singletons
+src/views/*.mjs           渲染：把 schema + data 变成场景规则的 replaceString
+```
+
+project.json：
+
+```json
+{
+  "content": {
+    "schema": "content.schema.json",
+    "file": "content.json"
+  }
+}
+```
+
+没有 schema 的旧配置走 legacy 模式：
+
+```json
+{
+  "content": { "file": "content.json", "templates": "content-templates" }
+}
+```
+
+legacy 模式只服务旧卡；新卡不要再写「角色 / 字段 / 选项 / 杂项」。
+
+## Schema 原语
+
+| 原语 | 作用 |
+| --- | --- |
+| types | 实体类型与字段定义 |
+| fields | 字段：text / longtext / number / boolean / select / multiselect / list / ref / asset / color / json |
+| fieldSets | 可复用字段组 |
+| collections | 记录集合：characters、terms、logs…… |
+| singletons | 单例文档：说明、规则、配置 |
+| vocabularies | 可复用词表 |
+| defaults / presets | 类型或集合的默认记录 |
+| primary / min / max / unique | 项目自己的约束 |
+| views | 视图名到项目内相对路径 |
+| inject | 视图名注入到哪条 sceneRule |
+
+字段常用属性：
+
+- required
+- options（字符串数组，或 { value, label }）
+- vocabulary（引用 vocabularies）
+- default
+- group / label / help
+- min / max / step
+- minLength / maxLength / pattern
+- to（ref 指向的 collection）
+- multiple（ref 多选）
+- itemType（list 的 text / number）
+- unique
+
+字段 key 不能是 id，不能含空白；可以用中文，但推荐英文，视图里更好写。
+
+## 数据
+
+```json
+{
+  "version": 1,
+  "collections": {
+    "worlds": [
+      { "id": "rain-city", "name": "雨城", "summary": "终年下雨的港城。" }
+    ],
+    "characters": [
+      { "id": "alan", "name": "阿岚", "role": "主角", "world": "rain-city" }
+    ]
+  },
+  "singletons": {
+    "guide": { "intro": "这是一个雨夜。" }
+  }
+}
+```
+
+- 记录的 id 必填、唯一，默认小写字母/数字/ - / _。
+- 未知字段默认报错；不要用 json 当垃圾桶，只有真正不透明的配置才用。
+- ref 必须指向已存在的记录；primary 在集合非空时要求恰好一条。
+- 资产字段只接受 http(s) 外链或 data URL。
+
+## 工具
+
+```text
+mmd_content action=schema_get
+mmd_content action=schema_set schema={...}
+mmd_content action=summary
+mmd_content action=record_get collection=characters id=alan
+mmd_content action=record_put collection=characters record={...}
+mmd_content action=record_delete collection=characters id=alan
+mmd_content action=singleton_get singleton=guide
+mmd_content action=singleton_put singleton=guide singletonValue={...}
+mmd_content action=validate
+mmd_content action=migrate activate=false
+```
+
+- schema_set 会写 schema、创建空数据文件，并把 project.json 的 content 切到 schema 模式。
+- record_put 会按类型字段默认值和集合 defaults 补齐；没有 id 时用 idPrefix 生成。
+- record_put / singleton_put 保存前跑 schema 校验；校验失败不落盘。
+- migrate 只在 legacy 项目上可用；默认生成 content.schema.json 与 content.migrated.json，传 activate=true 才切换配置并备份 content.legacy.json。
+
+## 视图与注入
+
+视图是一个 .mjs 模块：
+
+```js
+// src/views/data.mjs
+export default function render({ schema, data, helpers }) {
+  return helpers.wrapScript('window.__CARD_DATA__ = ' + helpers.json(data))
+}
+```
+
+schema：
+
+```json
+{
+  "views": { "data": "views/data.mjs" },
+  "inject": [{ "rule": "card-data", "view": "data" }]
+}
+```
+
+构建时：
+
+1. 校验 schema 与数据；
+2. 调用每个视图，拿到完整 replaceString；
+3. 按 inject 写入 sceneRules[scriptName]；
+4. 再追加资产规则。
+
+helpers 提供：
+
+- json(value, indent)
+- esc(text)
+- js(text) / quote(text)
+- byId(collection, id)
+- collection(name) / singleton(name)
+- wrapScript(text)
+
+也可以直接写 .txt / .html / .css 视图，插件只替换：
+
+- {{json}} / {{schema}} / {{data}}
+- {{collection:名字}}
+- {{singleton:名字}}
+- {{field:集合:记录id:字段}}
+
+复杂 UI 用 .mjs，简单文本用模板。
+
+## 设计方法
+
+不要先想「角色表怎么建」，先想数据形状：
+
+### 最小
+
+只有说明：
+
+```json
+{
+  "version": 1,
+  "singletons": {
+    "about": { "fields": [{ "key": "body", "type": "longtext" }] }
+  }
+}
+```
+
+### 多角色
+
+- types.character 定义一次字段；
+- collections.characters 是实例集合；
+- world 用 ref 指向 worlds；
+- primary 声明恰好一个主角；
+- presets 提供「配角」等默认值；
+- 新角色只填差异字段。
+
+### 设定集
+
+- types.term + collections.terms；
+- 不需要主角、不需要角色类型；
+- singletons.about 放总说明。
+
+### 游戏日志
+
+- collections.logs：每条有 turn、text、tags；
+- 不要塞进 singletons，日志是会增长的多条记录；
+- 视图负责取最近 N 条渲染。
+
+## 约束与取舍
+
+- 没有 misc。说明、问答、配置、日志各自是 typed singleton 或 collection。
+- 插件不内置 character / world 类型；示例只是示例，模型按卡设计。
+- 不是所有卡都要内容库；默认不建。
+- 视图归项目；插件不生成 UI，只把 schema/data 交给视图。
+- 旧卡先冻结基线，再迁移；不要直接覆盖 legacy 内容文件。
+- 迁移只改数据形状；旧 CM_DATA 规则需要项目自己提供兼容视图，确认后再切换构建。
+
+## 示例
+
+插件自带：
+
+- templates/content/minimal/
+- templates/content/characters/
+- templates/content/lexicon/
+- templates/content/views-example/
+
+复制 schema 与数据后，用 mmd_content schema_set 写入，再用 record_* / singleton_* 编辑。

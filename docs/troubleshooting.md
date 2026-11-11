@@ -23,11 +23,28 @@
 - `[状态]` 块是否真的写进了开场白或人设的输出约定。
 - `{{art:图名}}` 的图名是否与资产表一致。
 
-## 上传文件失败
+## 内容库保存失败
 
-- 单文件上限 12 MB。
-- 图片支持 png / jpg / webp / gif；音乐支持 mp3 / wav / ogg / m4a。
-- 上传按类型写进 `assets/images`、`assets/audio`、`assets/videos`，不会同步到平台。
+- `schema_set` 报 schema 校验失败：按提示改字段类型、选项、引用或视图路径；未知顶层键也会报错。
+- `record_put` 报未知字段：数据里只能出现 schema 定义过的字段；新增字段要先改 schema。
+- 报 `ref` 不存在：先写被引用的 collection 记录，或检查目标 collection 的 id。
+- 报 `primary` 数量：集合非空时必须恰好一条满足 `primary`；先在记录里补上主角/主项。
+- 旧卡必须先 `migrate`，不要直接 `schema_set` 覆盖 legacy 内容。
+
+## 资产保存失败
+
+- 地址必须是 `http(s)://` 外链或 `data:image|audio|video/...`；`assets/…`、`file://`、盘符路径会被拒绝。
+- 名字必须唯一。
+- 无扩展名的 CDN 地址在添加时手动选类型，否则会落到「其他」。
+- 外链失效时预览会空图或播放失败；交付前逐条打开确认。
+
+## 预览提示「未知接口」
+
+插件更新后，DSH 进程可能还缓存旧的 `server.mjs`，新的 `GET /mmd/api/project/<slug>/preview` 不在旧进程里。新版工作台会在 GET 失败时回退到 POST，仍能出预览；要使用缓存和新工具，刷新页面或重启 DSH。
+
+## MMD 标签里没有输入框
+
+这是预期行为：MMD 标签是整页工作台，普通 composer 被隐藏，和 dsh-context 的上下文页面一致。要聊天切回「对话」；审批与计划确认仍会显示。
 
 ## 技能在 `/` 菜单里找不到
 

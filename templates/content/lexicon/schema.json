@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "label": "设定集",
+  "types": {
+    "term": {
+      "label": "词条",
+      "fields": [
+        {
+          "key": "name",
+          "label": "词",
+          "type": "text",
+          "required": true
+        },
+        {
+          "key": "summary",
+          "label": "释义",
+          "type": "longtext"
+        },
+        {
+          "key": "tags",
+          "label": "标签",
+          "type": "multiselect",
+          "options": [
+            "地点",
+            "人物",
+            "事件",
+            "物品"
+          ]
+        }
+      ]
+    }
+  },
+  "collections": {
+    "terms": {
+      "label": "词条",
+      "type": "term",
+      "idPrefix": "term",
+      "titleField": "name",
+      "min": 1
+    }
+  },
+  "singletons": {
+    "about": {
+      "label": "说明",
+      "fields": [
+        {
+          "key": "intro",
+          "label": "引子",
+          "type": "longtext"
+        }
+      ]
+    }
+  }
+}

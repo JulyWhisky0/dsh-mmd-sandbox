@@ -88,7 +88,9 @@
     findRegex: /mycard-kit/
     replaceString: <script>(function(){ if(window.__MYCARD__) return; window.__MYCARD__=1; … })();<\/script>
 
-**立绘**：由 artwork.json 在构建时生成，见 artwork.md。
+**图片资产**：只有 `image` 类型会由 build 生成 `{{art:名}}` / `<img>` 规则；音频、视频、其他不生成规则，直接在规则里写地址。见 artwork.md。
+
+**外置脚本 / CSS**：单条 replaceString 太大时，把正文放到 `src/rules/<name>.js`（或 .css/.html），配置里写 `"replaceString": "@file:rules/<name>.js"`。构建时按 `src/` 相对路径读入；这样改脚本不用在几百 KB 的 JSON 里做字符串转义。
 
 ## 7. 预算与拆条
 
@@ -101,6 +103,8 @@
 
     python validate.py <regex.json> --type regex --platform mmdsandbox
 
-要求 0 error。validate 会查：6 键白名单、id 负数、字段长度、匹配式形态、重复匹配式、空串匹配、脚本语法、HTML 白名单、自写 data-*、禁止写法。
+要求 0 error。validate 会查：6 键白名单、id 负数、字段长度、匹配式形态、重复匹配式、空串匹配、HTML 白名单、自写 data-*、禁止写法。**它不编译 JS**，所以脚本语法不在这道门里。
 
-构建器（mmd_build）已经做了大部分检查；交付前仍要跑一次 validate。
+插件在 build / check 额外做：把每条规则里的 `<script>` 块交给 V8 编译（只编译、不执行），失败写进 `scriptErrors`，check 计 error；`mmd_project action="patch_rule"` 写前也会拒绝。
+
+构建器做 6 键、长度、匹配式、标签等结构检查；脚本语法由插件的 V8 编译补。交付前仍要跑一次 validate，并看 build 的 `scriptErrors`。
