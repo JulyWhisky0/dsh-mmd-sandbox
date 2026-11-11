@@ -1,0 +1,397 @@
+# 平台规范
+
+MMD 沙盒模式（chatVersion: 1）。本文是插件内唯一平台事实源；旧资料只作背景，不再作为运行时依赖。
+
+## 1. 入口：新建卡 + 新版聊天页
+
+| 事实 | 说明 |
+| --- | --- |
+| chatVersion 必须为 1 | 漏写或非 1，规则照跑，但 sdk、[data-chat]、[data-slot]、舞台全部失效 |
+| 字段只在新建卡导入时读取 | 给已存在的卡导入会被直接忽略，无法把老卡升级成新页 |
+| 创卡页默认旧版 | 首次保存前必须把「新版聊天页」单选切到「使用新版」；保存后不可改 |
+
+症状：规则装上了，按钮全不响应、样式对一半，页面没有任何报错。交付说明必须写明「新建卡 + 首次保存前选新版」。
+
+## 2. 注入与执行
+
+作者唯一的注入口是正则规则的**替换内容**。HTML、style、script 都从那里装入。
+
+- **抽取时机**：装卡那一刻按规则顺序抽出，与匹配是否命中无关。只放 style/script 的规则可以故意写一个谁都不引用的匹配式。
+- **执行次数**：聊天页 / 分享页整张卡只跑一次；创卡页预览会反复重装，**脚本必须幂等**，自带已初始化哨兵。
+- **执行方式**：内联脚本经 eval 包进函数并 call(window)，顶层 var/let/const/function/class 会显式回挂 window，所以 onclick="tap()" 找得到。type="module" 会被当经典脚本执行，里面写 import 必报错。
+- **错误隔离**：一段脚本报错只废掉它自己，后面的规则照跑；不弹窗，进调试面板。
+- **切会话**：脚本不重跑，订阅不清除，舞台会被平台关掉；属于某个会话的计数要自己在 conversation:switch 里清。
+
+### 2.1 三条硬约束
+
+1. **脚本执行早于 DOM**：顶层写 document.getElementById / querySelector 恒为 null。顶层只做「定义函数 + 挂 window + sdk.on 订阅 + 准备数据」，任何 DOM 写入都放进事件回调。
+2. **document.currentScript 恒为 null**：内联脚本没有 script 节点。定位靠固定 id / class 约定 + message:mount。
+3. **sdk.on 只写在脚本体**，绝不写进 message:mount 回调，否则每挂一条气泡就多订一份。
+
+### 2.2 运行容器
+
+沙盒是部署在 c<卡片ID>.sbx.<站点域> 的独立 Vue 应用，以跨源 iframe 嵌入宿主。作者节点 getRootNode() === document，不是 Shadow DOM。
+
+- Shadow DOM 在沙盒是纯负债：iframe 已经完成隔离，再套一层只会和平台的 querySelector 收窄、变量继承打架。
+- localStorage 可用，且按卡天然隔离（每张卡一个独立源），可放单卡本地偏好；不跨卡、不跨设备。
+- 外链 script：按书写顺序加载、同 URL 只加载一次、必须 https；历史源码未见应用层域名白名单，当前部署需按目标版本复验。默认自包含，不要只等 ready。
+
+### 2.3 调试
+
+聊天页 URL 加 ?sdkDebug=1，配 sdk.debug.log(...)。面板会收作者日志、脚本报错、外链加载失败、未处理的 Promise 失败。手机上没有控制台，这是唯一观测口。
+
+## 3. 事件与时序
+
+### 3.1 冷启动顺序（实测）
+
+message:new → message:mount → message:done → ready
+
+ready 最后到，历史版本还不补发。**首屏不要只靠 ready**：用幂等的 message:mount / message:done 初始化，ready 只作就绪信号或读档重试机会。
+
+### 3.2 载荷形状
+
+message:new / mount / done 三者形状一致：
+
+    { content: string, id: string, role: 'ai' | 'user', serverId: string | null }
+
+- 正文字段名就是 content，不用猜 text / message / body。
+- id 是字符串，跨重载不稳定；持久化只能用 serverId。
+- serverId === null 表示服务端还不认得这条，**不可 message.edit**。
+- SDK 回调只传 1 个实参；ready 的载荷是 undefined。
+
+### 3.3 「消息生成中」占位陷阱
+
+用户一发送，平台立刻挂一条空 AI 气泡，message:mount 马上到。这时 content 是空串，[data-chat="message-body"] 里是平台占位「消息生成中」。
+
+- 跟字用 message:stream 的 msg.content：与气泡显示同步的当前已揭示累计文字，替换显示，不重复追加。
+- 收尾用 message:done 的 msg.content。
+- mount 只用于挂载和按钮绑定，不把 DOM 占位当正文。
+- content 为空时**不要退回去读 DOM**：读到占位就清了等待态，后面的 stream / done 全丢，表现是永远加载中或剧情跳一轮。
+
+判别函数（官方逐字）：
+
+    function isReplyText(s) {
+      s = String(s == null ? '' : s).trim()
+      if (!s) return false
+      if (s.indexOf('消息生成') === 0 || s === '……') return false
+      return true
+    }
+
+生成中，message-body 带 data-generating="1"，收尾后去掉。用这个属性判占位比匹配文案可靠。
+
+### 3.4 message:mount 里的查询边界
+
+平台全局改写了 Document.prototype.querySelector / querySelectorAll / getElementById 等，配一个模块级游标 gc。在 mount 回调内（gc 非 null）：
+
+- 查平台节点（[data-chat="root"]、statusbar、舞台）可用；
+- 查气泡内元素必须在回调内就地抓引用存进闭包；
+- 跨 await / setTimeout 后 gc 失效，气泡内元素查不到。
+
+事件处理器（click/input/change/keydown 捕获阶段）会自动收窄，通常是有效的。
+
+## 4. SDK
+
+sdk 顶层键恰好 11 个：cache, composer, debug, input, message, on, role, save, stage, user, version。sdk 未冻结；建议启动时把要用的方法快照到局部变量。
+
+- **sdk.once 与 sdk.off 都不存在**。脚本必须单例 + 幂等，绝不重复订阅。
+- 能力名与事件名拼错都不报错，只是永远不生效。校验器会拿契约核对。
+- sdk.version 是值不是函数，恒为 '1'，别拿它做能力探测。
+
+### 4.1 能力全表（30 个）
+
+| 能力 | 参数 | 返回 | 同步性 | 瘦预览 |
+| --- | --- | --- | --- | --- |
+| input.get | — | string | sync | 回空串 |
+| input.set | text | void | sync | NOT_SUPPORTED |
+| input.add | text | void | sync | NOT_SUPPORTED |
+| input.insert | text | void | sync | NOT_SUPPORTED |
+| input.clear | — | void | sync | NOT_SUPPORTED |
+| input.focus | — | void | sync | NOT_SUPPORTED |
+| input.blur | — | void | sync | NOT_SUPPORTED |
+| input.getCursor | — | number | sync | 回 0 |
+| input.setCursor | n | void | sync | NOT_SUPPORTED |
+| composer.show | — | void | sync | NOT_SUPPORTED |
+| composer.hide | — | void | sync | NOT_SUPPORTED |
+| composer.visible | — | boolean | sync | 实测回 true（真值） |
+| message.send | text? | Promise<void> | async | NOT_SUPPORTED |
+| message.edit | id, text | Promise<void> | async | NOT_SUPPORTED |
+| cache.get | key | unknown | sync | 可用，回 undefined，不抛 |
+| cache.set | key, value | void | sync | 可用 |
+| cache.remove | key | void | sync | 可用 |
+| save.get | key | unknown | sync | **同步抛 SdkError** |
+| save.set | key, value | Promise<void> | async | NOT_SUPPORTED |
+| save.remove | key | Promise<void> | async | NOT_SUPPORTED |
+| save.keys | — | string[] | sync | **同步抛 SdkError** |
+| stage.open | 'content' \| 'full'? | void | sync | 可用 |
+| stage.close | — | void | sync | 可用 |
+| stage.el | — | HTMLElement | sync | 关闭时也返回 DIV |
+| stage.visible | — | boolean | sync | 可用；判开关只能用它 |
+| role.get | — | { name, avatarUrl } | sync | 回真实数据 |
+| user.get | — | { nickname, avatarUrl } | sync | 回真实数据 |
+| on | event, cb | void | sync | 可用 |
+| debug.log | ...args | void | sync | 可用 |
+| version | — | string '1' | 值 | 可用 |
+
+### 4.2 关键用法
+
+- **input.set / setCursor**：set 走 Vue 响应式，同一 tick 内 DOM 的 textarea.value 还是旧值，setCursor 会被 clamp 到错误位置。要定位光标，等一个 tick（requestAnimationFrame / queueMicrotask）再 setCursor。
+- **input.insert**：取不到光标时落到**开头**（位置 0），不是末尾。
+- **message.send**：必须在用户点击的当帧调用，不能先 await 再 send；并发调用立刻 BUSY，不排队，不要自动重试。别在 message:done 里无条件再 send，那是自问自答死循环。
+- **message.edit**：用 serverId，判空后再调。
+- **stage**：content 盖消息区，full 盖整屏；自己调 close() 不触发 stage:close；切会话平台会关。长期面板必须挂舞台，不能挂气泡（气泡滚出屏幕就销毁）。
+- **role.get / user.get**：字段封闭，只有 name/avatarUrl 与 nickname/avatarUrl；读不到人设、世界书、开场白。user.get 游客也有占位值，不能判断登录。
+
+### 4.3 12 个合法事件
+
+ready · message:new · message:done · message:stream · message:mount · message:unmount · input:change · conversation:switch · theme:change · back · stage:close · dispose
+
+| 想做的事 | 事件 | 说明 |
+| --- | --- | --- |
+| 首屏渲染 + 气泡按钮绑定 | message:mount | 会补发；content 可能为空或占位 |
+| 读完整回复 / 切剧情 | message:done | 会补发 |
+| 跟字动画 | message:stream | content 是当前已揭示累计文字，替换显示 |
+| 气泡滚走清定时器 | message:unmount | 无载荷 |
+| 换会话清计数 | conversation:switch | 无载荷 |
+| 切深浅色 | theme:change | 无载荷 |
+| 输入变化 | input:change | 自己 input.get；别在这里再 input.set |
+| 页面关闭收尾 | dispose | 无载荷 |
+
+### 4.4 错误码与限频
+
+公开错误码：UNAUTHORIZED（非手势发消息）· RATE_LIMITED · INVALID_ARGS（空消息、存档名违规、IME 组合期改草稿、编辑不存在的消息）· HOST_DENIED（存档未就绪、发送通道没接上、切会话作废）· NETWORK · NOT_SUPPORTED（多半是瘦预览）· BUSY。
+
+限频窗口一律 60 秒：save.set 20 次 · message.send 手势 3 次 · message.send 自动 3 次 · message.edit 10 次。超限抛 RATE_LIMITED，不是静默失败。把 err.code 打进 sdk.debug.log。
+
+## 5. 存档、缓存与状态变量
+
+| 数据 | 放哪 | 原因 |
+| --- | --- | --- |
+| 跨设备/跨会话进度（档案、计数、背包、地图、好感） | sdk.save | 只有它落服务端 |
+| 本机偏好（字号、行距、面板折叠、音量） | localStorage | 每台设备本来就该不一样 |
+| 图片本体 | localStorage | 塞 save 会让每轮都拖着走；跨设备就把 URL 存 save |
+| 当场状态（滚动、抽屉、草稿） | sdk.cache 或内存 | 刷新就该回初始 |
+
+- save.get / save.keys 必须 try/catch：瘦预览同步抛 SdkError，不 catch 就废掉整段脚本。
+- save 键 ≤ 64 字符，不能含冒号，值必须可 JSON.stringify；约 10 个键、set 20 次/分钟。
+- **游客存档退出即失，登录不迁移**，作者自己是登录态碰不到这个差别。别把攒进度做成唯一玩法。
+- **基座陷阱**：save.get 抛过一次，SBK 的 core-store 会把 deadSave 钉死，这一整页 save.set 全是空调用。写完要么核对 set 真被调用，要么自己走 sdk.save.set 兜底。
+- 写点纪律：只在该写的离散动作写（点保存、结算且数值真的变了）；输入框每敲一个字、滑条每一动都不写。先把写点砍到分钟级，再谈攒批。
+- 验收：本地仿真证明不了存住了。真机要跨设备验证；保存后 sdk.save.get 里要有这次改动，动不该写的界面后 set 调用数应为 0。
+
+### 5.1 平台状态变量
+
+平台自带一套剧情状态存储，仅新聊天页可选开启；分组 / 数字 / 文字 / 是否四种节点，最多 6 层、80 键。
+
+- 需要模型知道、要跟楼层回溯的剧情数据放平台状态变量；作者小游戏进度放 save；临时状态放 cache。**同一个数值不要两处各存一份。**
+- {{var}} 只在本轮新组装的人设、世界书、设定补充、用户人设里替换，不重写历史消息。
+- 绝对不要碰平台的内部块 <abc_vars>，不要自造状态标签，不要用正则把它藏起来。
+- sdk.vars / vars:change 的方法签名与返回结构**未公布**：不要编造 API，也不要说平台不支持。当下做状态栏，走「AI 正文吐 [状态] 块 + 正则/脚本解析」这条已确证的路；状态变量是契约补齐后的升级项。
+
+## 6. DOM 契约
+
+平台自己的 class 名会变，承诺不改名的只有 data-chat / data-slot。自己画的 HTML 用自己起的 class，加前缀。
+
+    [data-chat="root"]                     整页（data-theme / data-composer）
+      ├─ [data-chat="header"]              顶栏
+      │    ├─ header-back / header-title / header-actions
+      │    └─ [data-slot="header-extra"]
+      ├─ [data-slot="statusbar"]           功能栏；statusbar 为空则整块不存在
+      ├─ [data-chat="messages"] → [data-chat="list"]
+      │    └─ [data-chat="message-frame"] → [data-chat="message"]（article）
+      │         ├─ message-avatar / message-name / message-time
+      │         ├─ [data-chat="message-body"]
+      │         ├─ [data-slot="message-extra"]
+      │         └─ [data-chat="message-actions"]
+      ├─ [data-slot="left"] / [data-slot="right"]
+      ├─ [data-chat="author-stage"]
+      └─ [data-chat="composer"] → [data-slot="toolbar"] / [data-chat="input"] / [data-chat="send"]
+
+- statusbar 是 root 的直接子节点；root 不是 body 的直接子节点，别写 body > root。
+- 可安全挂浮层的是 [data-slot="left"] / "right"：root 直接子节点，祖先链没有 opacity/transform/overflow 陷阱。
+- message 上有 data-from（user/ai）、data-state、data-msg-id（服务端认得才有；开场白为 -1）。
+- 只改 AI 气泡：[data-chat="message"][data-from="ai"] [data-chat="message-body"]。
+
+## 7. 净化与白名单
+
+消息和功能栏的 HTML 会过两道闸：worker 侧标签白名单（正则剥壳）+ DOMPurify，取交集。
+
+**worker 白名单 62 项**：p b a div span h1-h6 ul li ol strong em br img pre font i button table th tr td input textarea label select option video script user summary details code blockquote hr del thead tbody s svg g path circle ellipse rect line polyline polygon text tspan defs use linearGradient radialGradient stop clipPath title + style。
+
+- 会被删：iframe link meta base form object embed。
+- 非白名单标签只删标签，文字保留。
+- **中文尖括号标签会被整个剥掉**：剥壳正则含 \u4e00-\u9fa5。模型侧协议标记一律用方括号 [状态]…[/状态]。
+- HTML 元素上任意 on* 保留（click/hover/input/change/focus 都能用）；**SVG 内 on* 被删**，交互必须套 HTML 壳。
+- **作者自写 data-* 全删**；aria-* 与 role 属性被删（平台限制）；id 撞 document 属性名即删，加前缀。
+- SAFE_FOR_XML 默认开：属性值命中 (--!?|])> 或闭合串会让整条属性消失 → 比较运算符两侧留空格，逻辑别写进属性。
+- **反引号里的 HTML 会原样成文本**：要真渲染的 HTML 绝不能被反引号包住；想展示源码才用反引号。
+- 4 空格缩进在沙盒不会变代码块（平台在 markdown 前删行首空格）；官方校验仍会 WARN，交付顶格写。
+
+## 8. CSS
+
+所有规则的 style 合成一张全页样式表，后写盖先写。样式全页作用域、无隔离，多条规则互相覆盖是预期行为。
+
+### 8.1 --chat-* 变量（29 个）
+
+定义在 [data-theme=dark] 与 [data-theme=light] 上。没有 :root 定义，主题由 root 的 data-theme 驱动。
+
+气泡/整页组（10）：--chat-bg · --chat-surface · --chat-text · --chat-text-muted · --chat-border · --chat-accent · --chat-bubble-user-bg · --chat-bubble-ai-bg · --chat-bubble-text · --chat-share-pick-bg。
+
+底栏与弹窗组（18）：--chat-composer-bg · --chat-composer-text · --chat-shortcut-bg · --chat-shortcut-text · --chat-input-bg · --chat-input-text · --chat-input-placeholder · --chat-input-border · --chat-modal-bg · --chat-modal-surface · --chat-modal-text · --chat-modal-muted · --chat-modal-accent · --chat-modal-input-bg · --chat-modal-input-text · --chat-modal-cancel-bg · --chat-modal-btn-bg · --chat-modal-btn-border。
+
+别名（1）：--chat-more-item-bg = var(--chat-modal-surface)。
+
+另有 4 个别名：--chat-bubble-user-bg / --chat-bubble-ai-bg → var(--chat-bg)，--chat-bubble-text → var(--chat-text)。改基色会自动传导。
+
+- 覆盖写 [data-chat="root"][data-theme="dark|light"]，特异度 0,2,0，不需要 !important；只写 [data-chat="root"] 也能赢默认（靠文档顺序），但切主题时不会跟着换。
+- **唯一需要 !important 的地方：换页面背景**。root 上有内联 background-image。
+- --rpx：750 设计稿宽，calc(100vw / 750)；≥961px 固定 calc(375px / 750)。平台尺寸都以它为单位。
+- --chat-viewport-height 是 JS 写在 root 上的内联值（clientHeight - 键盘 inset），不要用 CSS 覆盖。
+
+### 8.2 必须重置的三项
+
+message-body 默认 opacity:.9、white-space:pre-line；statusbar 默认 flex-shrink:1。
+
+    .mycard-root { opacity: 1; white-space: normal; }
+    [data-slot="statusbar"] { flex-shrink: 0; }
+
+opacity 重置只救颜色，救不了层叠上下文（父节点已经创建）。要精确控层级就换挂载点。
+
+### 8.3 z-index
+
+平台真实占用：snackbar 10090 · alert/toast 9000 · 长按菜单 8200 · 输入区 snack 8100 · 分享 loading 8000 · 舞台 full 3000 · 舞台 content 2000 · SDK 调试面板 40。
+
+**作者安全带 3500–7999**。下界压过舞台，上界不越过平台临时浮层。常驻装饰用 1–999。
+
+手册说的 1000–1999 是错的：header/composer/statusbar 实测 z-index:auto、position:static，用 1000–1999 会盖住顶栏和输入框。
+
+### 8.4 功能栏
+
+statusbar 平台没给任何样式，背景、高度全要自己写；留空则节点不存在。
+
+- 必须自己补 flex-shrink:0，否则内容一多会被压扁。
+- 不用写粘顶：它是 root 的 flex item，天然不随消息滚动。
+- **功能栏是静态的**：只在装载时渲染一次，不存在重新跑正则刷新。动态状态只能靠 JS 在 message:mount / message:done 里改已有节点的文字、class、内联 style。
+- JS 插入的功能栏节点可以保留；按固定 id 幂等挂载或复用宿主。
+
+## 9. 正则机制
+
+一条规则恰好四个字段：id（负数，导入重编号）、scriptName（UI 显示 20）、findRegex（UI 显示 1000）、replaceString（编辑器 20000 / 导入 100000）。多字段 WARN，缺字段 ERROR。
+
+### 9.1 匹配式形态
+
+- /pattern/flags 是正则，合法 flags 仅 gimsuy，缺 g 自动补 → 总是全文替换。
+- 其余非空串是字面量，元字符被转义，全文每处都换。
+- 实机两种形态都生效；交付统一写 /…/，校验器对裸字面量出 WARN。
+- 写成 /…/ 但语法错 → 整条规则静默丢弃，不降级成字面量。
+- 匹配式不要重复：规则按顺序跑，前一条换完全文，后一条同串永远匹配不到（ERROR）。
+- 名称加 __ 前缀，整条规则被丢弃，可临时停用。
+
+### 9.2 替换内容能取的值
+
+- $1、$2：捕获组。
+- $名字：第一个捕获组形如 血量::10;;金币::3 时取 10；匹配式是 /\$([a-zA-Z_\u4e00-\u9fa5][\w\u4e00-\u9fa5]*)/g，中文与 ASCII 都支持；$1 必须同时含 :: 与 ;; 才解析。
+- {{random:甲::乙::丙}}：均匀随机，不支持权重、不支持嵌套；选项内可用 $1。
+
+### 9.3 触发串必须接得上
+
+可见 HTML 的匹配式必须能在 statusbar / beginning / 另一条规则的 replaceString 里找到，否则页面上永不出现（WARN）。人设的输出约定必须和匹配式对得上。
+
+只放 style/script 的规则故意不引用，但仍要写 slash 形态，且**绝不能匹配空串**。
+
+### 9.4 输出预算
+
+每条规则跑之前算预算 max(262144, 输入长度 × 4)，按这条规则所有命中的输出之和累计；超限整条静默回滚，只在调试面板留一行。
+
+三种告警：replacement-alone（替换文本本身超预算）、volume（匹配次数 × 输出累计超预算）、empty-match（匹配式能匹配空串，每个字符位置插一次）。
+
+**匹配式绝不能匹配空串**：量词用 + 不用 *，可选组不要放最外层。/(?!)/ 是恒失败，不会触发 empty-match，可作为「永不匹配」的安全写法。
+
+### 9.5 常见禁令
+
+findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；别写太松（规则对每条 AI 消息都生效）；JSON 字符串里 </script> 写成 <\/script>。
+
+## 10. 长度契约
+
+| 项 | 上限 | 超出后果 |
+| --- | --- | --- |
+| chatVersion | 必须 1 | 旧页，SDK 与 data-* 全失效 |
+| pageDepth | 固定 2 | 新页不实现，非 2 WARN |
+| statusbar | 200 字 | ERROR |
+| beginning | 4000 字（源码真值） | 静默截断 |
+| personality | 10000 字 | ERROR |
+| scriptName | UI 20 / 源码 200 | 交付按 20 |
+| findRegex | UI 1000 / 源码 4096 | 交付按 1000 |
+| replaceString | 导入 100000 / 编辑器 20000 | 编辑器超限静默拒绝保存整条修改 |
+| imageUrl | 2048 字 | 静默截断 |
+| regex_scripts | 130 条 | ERROR，导入截断 |
+| 世界书条目标题 | 20 字 | WARN |
+
+导入正则 JSON 顶层恰好 6 键：chatVersion、pageDepth、statusbar、beginning、personality、regex_scripts。出现 worldbook / entries / role 等 → ERROR。regex_scripts 为空且 personality 空白 → ERROR。
+
+## 11. 交付与人设
+
+两条路线：
+
+- **A：v2 整卡**（推荐）。PNG 或 v2 JSON，内含人设、character_book 世界书、data.extensions.regex_scripts。没有手工粘贴步骤。
+- **B：分离式**。6 键正则 JSON + persona 纯文本（JSON 的 personality 导入页不读，必须手工粘贴）+ 可选独立世界书 JSON（根对象只留 entries）。
+
+两条路线都要：新建卡 + 首次保存前选「使用新版」。
+
+人设格式：
+
+- 角色主标签写成 <角色设定 名字：真实角色名>…</角色设定>，开始与闭合标签各自独占一行，严格后开先闭嵌套。
+- 禁 {{char}} / $#char#$ / $#user#$；角色名直接写真名；玩家只用 {{user}}。
+- 禁【章节】方括号标题与 Markdown 标题，一律用成对单行标签。
+- 有界面需求必写 <输出格式>，把模型该吐的标记写清楚。
+- 推荐顺序：<世界观> / <历史背景> / <地图> → <角色设定>（内含基本信息、关系、性格、说话方式、外貌、背景、道具、能力与限制、行为逻辑）→ <养成规则>。
+
+## 12. CSP
+
+2026-08 记录（目标部署需复验）：
+
+    default-src 'self';
+    script-src 'self' 'unsafe-inline' 'unsafe-eval' https:;
+    style-src 'self' 'unsafe-inline';
+    img-src 'self' data: blob: https:;
+    connect-src 'self';
+    worker-src 'self';
+
+- 内联 script / eval 可用；内联 style 可用；图片任意 https / data / blob。
+- **外部样式表、外部字体、跨源 fetch/XHR 封死**。
+- 外链 https script 是需定向验证的可选通道，固定版本、自行管理顺序与失败。
+- 默认自包含：系统字体栈 + 内联 CSS + SVG 装饰。
+
+## 13. 排查表
+
+| 症状 | 根因 | 修法 |
+| --- | --- | --- |
+| 按钮全不响应、样式对一半 | 不是新页 / chatVersion 没生效 | 新建卡 + 首次保存前选新版 |
+| 顶层 querySelector 全 null | 脚本早于 DOM | DOM 写入搬进事件回调 |
+| 气泡里出现「消息生成中」 | 在 mount 里把 DOM 当回复 | stream 跟字，done 收尾，isReplyText 判别 |
+| 按钮点了没反应 | 事件绑在顶层 | 绑进 message:mount |
+| 预览里整卡不工作、聊天页正常 | save.get/keys 在瘦预览抛错 | try/catch |
+| 预览里效果叠加多份 | 预览反复重装 | 幂等哨兵 |
+| stage.el() 判空恒真 | 关闭时仍返回 DIV | 只用 stage.visible() |
+| 规则匹配不到中文尖括号标记 | 被剥壳删掉 | 协议标记改方括号 |
+| 长消息里某条规则失效 | 输出预算 volume | 收紧匹配式 |
+| 规则从没生效、调试面板 empty-match | 匹配式能匹配空串 | 量词用 + |
+| beginning 后半段丢了 | 真上限 4000 | 按 4000 卡 |
+| 标签变成文字印在页面上 | 被反引号包住 | 去掉反引号 |
+| 状态栏内容一多被压扁 | flex-shrink:1 | 补 flex-shrink:0 |
+| 颜色淡一档、浮层翻不出气泡 | message-body opacity:.9 | 重置 opacity，浮层换槽位 |
+| HTML 换行缩进全显形 | white-space:pre-line | white-space:normal |
+| 换页面背景没反应 | root 内联 background-image | !important |
+| aria-label 不见了 | 平台限制 | 靠可见文字与点击区 |
+| onclick 比较逻辑失效 | 属性含 ]> | 运算符留空格或逻辑进脚本 |
+| svg 里 onclick 不触发 | SVG 内 on* 被删 | 套 HTML 壳 |
+| 功能栏不刷新 | 功能栏静态 | JS 改 DOM |
+| fetch 外部接口失败 | CSP connect-src self | 数据来自正文 / save / cache / localStorage |
+| 同一件事触发多次 | sdk.on 写进 mount 回调 | 订阅只写脚本体 |
+| data-xxx 不见了 | 净化删作者 data-* | 用 class / id |
+| 事件一次都不触发 | 事件名写错 | 对照 12 个合法名 |
+| 画的东西滚一会儿就没了 | 面板挂气泡 | 挂舞台 |
+| 后面同标记规则永不生效 | 匹配式重复 | 换标记 |
+| 界面那块永远不出现 | 触发串没接上 | 接 statusbar / beginning / 其他 replaceString |
+| message.edit 报错 / 拼 null | 消息未落库没有 serverId | 判空 |
+| 发消息 UNAUTHORIZED | 不是手势当帧 | 点击当帧直接 send |
+| 存档在别人手机上全丢 | 游客存档不迁移 | 别把攒进度做成唯一玩法 |

@@ -1,29 +1,28 @@
 # Third-party notices
 
-本仓库包含以下随插件分发的第三方或历史资料。它们的版权归各自作者所有。
+本仓库包含以下随插件分发或作为示例收录的第三方资料。版权归各自作者所有。
 
 ## SBK 运行时与构建脚本
 
-- `lib/vendor/sbk/`
-- `lib/vendor/build_sbk.py`
-- `lib/vendor/validate.py`
-- `lib/vendor/build-preview.py`
-- `lib/vendor/mmdsandbox-sim.js`
+- lib/vendor/sbk/
+- lib/vendor/build_sbk.py
+- lib/vendor/validate.py
+- lib/vendor/build-preview.py
+- lib/vendor/mmdsandbox-sim.js
 
 来自 MMD 沙盒的 SBK 状态栏基座与构建工具。随附副本未声明独立许可证；再分发前请确认上游授权。
 
-## fictional-erotica
+## 社区成品卡样本
 
-- `lib/skills/mmd-sandbox-dev/references/fictional-erotica/`
+- examples/legacy-old-page/鲨鱼卡-角色卡正则数据.json
+- examples/legacy-old-page/补梦卡-正则数据.json
+- examples/legacy-old-page/舞台3D能力台_v0.6.2.json
 
-MIT License，Copyright (c) 2026 RS Skills Lab。许可证全文见该目录下的 `LICENSE`。
+来自 [mmd-card-dev](https://github.com/1213211101-cyber/mmd-card-dev)（MIT）。样本版权归原作者，仅作结构参考，不随 npm 包发布。
 
-## tavern-mmd / generating-role-card
+## 组件思路来源
 
-- `lib/skills/mmd-sandbox-dev/references/tavern-mmd/`
-- `lib/skills/mmd-sandbox-dev/references/generating-role-card/`
-
-旧版做卡与平台资料的存档副本，供 skill 查阅。随附副本未声明独立许可证；再分发前请确认上游授权。
+knowledge/components.md 与 knowledge/samples.md 参考了社区开源教程（GC 组件库、同层卡实战、MUV/3D 舞台）与上述样本卡的结构，正文为重写，不包含原教程的完整代码。
 
 ## 平台名称
 

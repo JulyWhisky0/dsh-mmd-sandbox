@@ -1,0 +1,199 @@
+# SBK 基座
+
+SBK（SandBox Kit）是沙盒模式的状态栏与界面基座：一套运行时模块 + 一个声明式生成器。做卡人只写配置和协议，生成器产出可导入的 6 键正则 JSON。
+
+只用于 chatVersion: 1 的沙盒新页。旧页与本地酒馆都不适用：运行时全程依赖 sdk，布局挂在 [data-chat="root"] / [data-slot="statusbar"] 上。
+
+## 1. 文件与装载顺序
+
+运行时在项目的 src/sbk/ 下，由 mmd_init 从插件复制。生成器读 src/sbk.config.json。
+
+19 个模块固定顺序：
+
+core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → protocol.js → hud.js → hud-render.js → ui.js → ui-panel.js → ui-nav.js → ui-icon.js → ui-fan.js → ui-dock.js → ui-bubble.js → ui-inject.js → ui-codex.js → ui-map.js → ui-stage.js
+
+侧边栏依赖方向：ui-nav / ui-icon / ui-fan 必须早于 ui-dock；ui-dock 必须晚于 ui-panel；ui-inject / ui-codex / ui-map 互不依赖，可单独裁剪省预算。
+
+## 2. 配置字段
+
+必填：assetDir（运行时目录，默认 sbk）、beginning（开场白，构建时由 mmd_build 注入）、statusbar（功能栏字段，chrome/pinned 开启时必须含 markers.hud，默认 {{hud}}）。
+
+选填：
+
+| 字段 | 作用 |
+| --- | --- |
+| chatVersion | 必须 1，缺省即 1 |
+| pageDepth | 固定 2，缺省即 2 |
+| personality | 人设文本，构建时注入 |
+| theme | 作者基线主题 token，{dark, light} 或扁平 |
+| presets | 六维风格包：路径数组或内联映射；每维必须双侧完整 |
+| preset | 默认风格包名，须在 presets 里 |
+| hostStyles | 宿主 CSS 路径数组，只含开放 [data-host] 根 |
+| modes | {status, chrome, pinned}，默认 true/true/false |
+| pinnedFields | 精简条字段，1–3 项，须在 schema.fields 里 |
+| schema | 状态面板 schema |
+| protocolTag | 数据协议块标签名，默认「状态」 |
+| hostId | 功能栏宿主基名，默认 sbk-hud |
+| markers | 五个固定触发串：css/core/ui/hud/boot |
+| sceneRules | 场景规则数组：{scriptName, findRegex, replaceString, expectedMatches?, allowNonWhitelistTags?} |
+| idBase | 规则 id 起始负数，默认 -1 |
+| splitThreshold | 脚本拆条阈值，默认 18000，不能调高 |
+
+## 3. modes：三件不同的事
+
+| 键 | 是什么 | 位置 | 默认 |
+| --- | --- | --- | --- |
+| status | 唯一的状态数据渲染器，气泡内状态面板，随滚动天然留痕 | 每条 AI 气泡内 | true |
+| chrome | 功能栏入口按钮组，不渲染业务数据 | [data-slot="statusbar"] | true |
+| pinned | 功能栏精简条，单行 1–3 项，不画进度条 | 功能栏，chrome 的兄弟 | false |
+
+1.0 的 {hud, snapshot} 是两个渲染器渲染同一份 schema，会同时出现两个一样的面板；2.0 按职责拆开。
+
+旧键仍接受但告警：snapshot → status；hud: true → pinned（不等价，旧 hud 是完整面板）。
+
+## 4. status 的外壳规则
+
+status 需要两样东西同时存在：snapshot.auto()（订阅 mount/done）+ 一条把状态块换成待升级外壳的正则。少任何一样都静默失效。
+
+| 字段 | 值 |
+| --- | --- |
+| scriptName | sbk-snap |
+| findRegex | /\[状态\]([\s\S]*?)\[\/状态\]/g |
+| replaceString | <div class="sbk-snap sbk-card sbk-pre sbk-snap--raw">$1</div> |
+
+- .sbk-snap 是 base.css 重置 message-body 的 opacity:.9 与 white-space:pre-line 的钩子，缺它排版必烂。
+- .sbk-snap--raw 是 hydrate() 找待升级节点的选择器，缺它 JS 升级永远不触发。
+- 壳内只放 $1，不要加「状态」之类装饰文字：hydrate 读 textContent，多出的字会被当键名。
+
+块内换行用 [\s\S]*?，不能 .*?（不跨行）。方括号要转义。匹配式不能匹配空串。
+
+## 5. schema
+
+    {
+      title: '状态',
+      hostId: 'sbk-hud',
+      extra: false,
+      fields: [
+        { type: 'section', label: '状态' },
+        { key: '体力', type: 'bar' },
+        { key: '灵力', type: 'bar' },
+        { type: 'section', label: '行囊' },
+        { key: '银钱', type: 'num' },
+        { key: '装备', type: 'kvlist' }
+      ]
+    }
+
+- 权威键名是 fields；rows 是容错别名，直接调渲染器时不会归一化。
+- fields 缺省 → 按模型输出顺序全渲染；声明了 → 只渲染声明过的，追加其余用 extra: true。
+- 声明了但本轮没输出 → 跳过，不渲染空行。
+- _ 开头的键不渲染，留给内部字段（主题偏好 _sbkTheme）。
+- persist: true 已删除，SBK.boot 遇到会删掉并告警。要存档显式调 SBK.store。
+
+### 5.1 section
+
+版面声明，不是数据字段。遇到 section 收口上一组、开新分组卡；首个 section 之前的字段直接进面板。组内没有字段就不产出这张卡。
+
+### 5.2 十二种数据类型 + section
+
+| type | 协议形态 | 渲染 |
+| --- | --- | --- |
+| bar | 84/100 或 72% | 标签 + 进度条 + 当前/上限 |
+| num | 380 | 标签 + 数值，可带 unit |
+| text | 任意一行 | 标签 + 一行文本 |
+| tags | 中毒, 疲劳 | 一排 chip |
+| entities | 苏九=61, 阿澈=25 | 每实体一行：名字 + 条 + 数值，上限取组内最大值或 max |
+| path | 内城-东市-药铺 | 面包屑 |
+| level | 炼气三层|120/300 | 上行等级名 + 右 120/300，下行 XP 条 |
+| stats | 攻:12 防:8:破甲 敏:15 | 键:值 chip 网格，第三段进 tooltip |
+| kvlist | 头:斗笠|身:麻衣:防御+2 | 竖排槽位：名，第三段进 tooltip |
+| time | 第三日 黄昏 | 紧凑单行，首段弱化 |
+| summary | 一段叙述 | 独立摘要块，保留换行 |
+| turn | 3 / 第三幕 / 3/12 | 紧凑角标 |
+
+time / summary / turn 只在显式写 type 时才用：协议不会自动推断，猜错是静默错显。
+
+写了表外的 type 会告警并按 text 渲染，同一个坏名字只告警一次。
+
+### 5.3 tone
+
+bar 没写 tone 时按 key 推断：hp（血量/生命/体力…红）、mp（灵力/法力/魔力…蓝）、sp（精力/耐力/饱食…绿）、xp（经验/修为…金）。level 的经验条恒为 xp。
+
+字段级 tone 优先于 group 级；写了 hp|mp|sp|xp 之外的值会告警并忽略。「体力」默认判 hp，战斗卡里当耐力用时显式写 tone:'sp'。
+
+### 5.4 自定义控件
+
+    SBK.ui.hud.type('星级', function (f) { return { t:'div', k:[...] } })
+
+vnode 形状：{ t, c, s, x, k, on, oc }。hydrate() 走 DOM（on 生效），snapshot() 走字符串（oc 生效）；两条出口都要能点就同时给 on 与 oc。
+
+## 6. 解析与存档
+
+SBK.parse(text) -> { state, order, cleanedText, skipped } | null
+
+- 无状态块返回 null；空块返回对象、state 为空。
+- state[键] = { type, value, max?, unit?, raw }。
+- cleanedText：移除状态块后的原文，用它把状态块从正文里藏掉。
+- 配套：SBK.parse.pattern(cap)、SBK.parse.config({block})、SBK.parse.value(raw)、SBK.parse.wrap(body)。
+
+SBK.store（没有自动存档）：
+
+- save() / save(obj)：业务整文档；未显式给出的 _sbk* 内部键会保留。
+- merge(obj)：顶层补丁。
+- load()：同步，永不抛；没有存档返回 null。
+- clear()、key(name)（1–64 字符，禁冒号）。
+- 800ms 尾部合并队列；降级链 sdk.save → sdk.cache → 内存；本地按 18 次/60s 节流。
+- _sbk 前缀是基座保留字段，别自己写。
+- 切会话（switch）会清公开状态，只保留 _sbk*；按会话分档要自己 load + state.replace。
+
+## 7. 场景规则与标记
+
+- sceneRules 每项：scriptName、findRegex、replaceString、expectedMatches?、allowNonWhitelistTags?。
+- markers 五个：css/core/ui/hud/boot，分别对应 {{sbk-css}} / {{sbk-core}} / {{sbk-ui}} / {{hud}} / {{sbk-boot}}。
+- statusbar 只放 {{hud}}（200 字上限），真界面写在规则里。
+- 功能栏是静态的：h_() 只在装载时跑一次，正则输入是 statusbar 字段自身，不随消息刷新。动态状态只能靠 JS 改 DOM。
+
+## 8. 构建产物
+
+build_sbk.py 产出一个 6 键 JSON：chatVersion=1、pageDepth=2、statusbar、beginning、personality、regex_scripts。
+
+- 自动拆条：splitThreshold 默认 18000 UTF-16 单位，按完整 IIFE / 完整 CSS 规则边界装箱，保持顺序；单模块或最终规则超 18000 直接 ERROR。
+- 所有正式产物剥注释；--force 不能绕过宿主 CSS 校验或 18000 门禁。
+- 交付前跑 validate.py <out.json> --type regex --platform mmdsandbox，要求 0 错。
+- 产物走分离式路线，导入创卡页「导入正则」；personality 导入页不读，要手工粘贴。
+- 走 v2 整卡时：regex_scripts → data.extensions.regex_scripts、personality → data.description、世界书 → character_book。
+
+## 9. 常见坑
+
+1. 指望正则刷新功能栏。功能栏静态，动态值靠 JS 改 DOM。
+2. 脚本顶层碰 DOM。作者脚本早于 DOM，顶层 querySelector 全是 null。
+3. 挂 ready 做首屏。ready 最后到且不补发，挂 mount/done。
+4. 用反引号包状态块。反引号里的 HTML 会原样成文本。
+5. 自己 document.querySelector 查气泡内元素。用回调第二参 bubbleRoot + SBK.dom.inBubble。
+6. 匹配式能匹配空串。empty-match 会让整条规则被撤销。
+7. 匹配式写成语法错的 /…/。整条规则静默丢弃。
+8. 快照产物太肥。单条规则输出预算 max(256KB, 输入×4)，超限整条回滚。
+9. 写死颜色。一律 var(--chat-*)。
+10. SVG 里挂 onclick。SVG 内 on* 被删，交互套 HTML 壳。
+11. inline on* 里写 a[0]>1。]> 命中 SAFE_FOR_XML，整条属性被删。
+12. 自写 data-*。净化器全删，用 class。
+
+## 10. 给模型的输出约定（粘进 personality）
+
+不要用反引号包它。
+
+    【状态输出格式】
+    每一轮回复的最末尾，都必须附上一个状态块，格式如下：
+
+    [状态]
+    体力: 当前值/上限
+    灵力: 当前值/上限
+    境界: 境界名|当前经验/升级所需
+    银钱: 整数
+    装备: 槽位:名|槽位:名:说明
+    属性: 攻:数 防:数:说明 敏:数
+    位置: 大区-中区-小地点
+    好感: 角色名=数值, 角色名=数值
+    标记: 词, 词
+    [/状态]
+
+标签名要与 protocolTag 一致；schema 里声明的 key 必须能在模型输出里找到，否则面板没数据。
