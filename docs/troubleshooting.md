@@ -29,7 +29,7 @@
 - `record_put` 报未知字段：数据里只能出现 schema 定义过的字段；新增字段要先改 schema。
 - 报 `ref` 不存在：先写被引用的 collection 记录，或检查目标 collection 的 id。
 - 报 `primary` 数量：集合非空时必须恰好一条满足 `primary`；先在记录里补上主角/主项。
-- 旧卡必须先 `migrate`，不要直接 `schema_set` 覆盖 legacy 内容。
+- `project.json` 的 `content` 必须声明 `schema`；只写 `file` / `templates` 的旧内容库会被拒绝。
 
 ## 资产保存失败
 

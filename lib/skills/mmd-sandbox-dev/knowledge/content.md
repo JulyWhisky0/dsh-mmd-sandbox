@@ -26,7 +26,7 @@ project.json：
 { "content": { "schema": "content.schema.json", "file": "content.json" } }
 ```
 
-没有 schema 的 content 是 legacy；新卡不要再写「角色/字段/选项/杂项」。
+没有 `content.schema` 的 `content` 声明会被构建与检查拒绝。
 
 ## 原语
 
@@ -72,7 +72,6 @@ mmd_content action=record_put collection=characters record={...}
 mmd_content action=record_delete collection=characters id=alan
 mmd_content action=singleton_put singleton=guide singletonValue={...}
 mmd_content action=validate
-mmd_content action=migrate activate=false
 ```
 
 写前校验，失败不落盘。schema_set 会创建空数据文件并切换 project.json。
@@ -108,16 +107,6 @@ helpers：json / esc / js / quote / byId / collection / singleton / wrapScript�
 - collection.defaults / presets 给默认值；
 - 角色记录只填差异；
 - primary 声明唯一主角，不硬编码业务。
-
-## 迁移
-
-旧卡先冻结基线（commit + tag）。legacy 内容用：
-
-```text
-mmd_content action=migrate activate=false
-```
-
-默认只生成 content.schema.json 与 content.migrated.json；确认 schema/data 后再 activate=true。迁移只改数据形状，旧 CM_DATA 规则需要兼容视图。
 
 ## 示例
 

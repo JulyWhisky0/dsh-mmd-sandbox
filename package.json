@@ -1,6 +1,6 @@
 {
   "name": "dsh-mmd-sandbox",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "MMD 沙盒角色卡工作台：脚手架、构建、静态门禁、预览，以及在浏览器里编辑人设、世界书、SBK 与素材。",
   "type": "module",
   "main": "lib/index.js",

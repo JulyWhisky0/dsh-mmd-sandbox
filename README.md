@@ -79,14 +79,14 @@ mmd_preview(slug="rainy-store")
 | ------------- | -------------------------------------- |
 | `mmd_init`    | 生成项目骨架                                 |
 | `mmd_project` | `list` 列项目；`inspect` 看统计；`read` 分页读正文；`rules` / `rule` / `patch_rule` 读改写单条规则 |
-| `mmd_content` | schema 内容库：`schema_get` / `schema_set`、`record_*`、`singleton_*`、`validate`、`migrate`；legacy 兼容 `put_role` / `put_misc` |
+| `mmd_content` | schema 内容库：`schema_get` / `schema_set`、`record_*`、`singleton_*`、`validate` |
 | `mmd_worldbook` | 按 comment/uid 读写世界书条目、设 keys、死触发词检查 |
 | `mmd_build`   | 构建三件产物                                 |
 | `mmd_check`   | 静态门禁，可选先构建；与 build 同口径报 warn       |
 | `mmd_preview` | 生成预览地址；源文件变更自动重建，默认复用缓存，返回绝对 URL（DSH_WEB_URL） |
 | `mmd_asset`   | 列出资产表里的外链资产                            |
 
-内容库的 schema 规范、字段类型、视图契约与迁移见 [docs/content.md](docs/content.md)，示例在 [templates/content](templates/content)。
+内容库的 schema 规范、字段类型与视图契约见 [docs/content.md](docs/content.md)，示例在 [templates/content](templates/content)。
 
 ## Skill
 
@@ -101,12 +101,12 @@ mmd_preview(slug="rainy-store")
 | `regex.md`           | 6 键 JSON、规则字段、起手规则、替换写法、拆条                |
 | `artwork.md`         | 资产表：按类型登记；正文 {{art:名}}、非正文直接引用地址、data URL 限制 |
 | `components.md`      | 状态栏、选项栏、全屏层、图鉴、地图、音乐、开屏、3D                |
-| `content.md`         | 内容库 schema、字段类型、记录/单例、视图与注入、legacy 迁移 |
+| `content.md`         | 内容库 schema、字段类型、记录/单例、视图与注入 |
 | `quality.md`         | 交付前检查、常见失败、验收口径                           |
 
 ## 工作台
 
-会话页顶部「MMD 沙盒」标签或左侧栏入口打开同一个工作台。可编辑人设/开场白、世界书、内容数据、场景规则、白名单文本文件与资产，能构建、检查、预览。内容库有 schema 时，工作台按 schema 动态生成集合列表、记录表单和字段控件；没有 schema 的旧卡继续走 legacy 编辑。
+会话页顶部「MMD 沙盒」标签或左侧栏入口打开同一个工作台。可编辑人设/开场白、世界书、内容数据、场景规则、白名单文本文件与资产，能构建、检查、预览。工作台按 schema 动态生成集合列表、记录表单和字段控件；没有 `content.schema` 的项目不会进入内容数据编辑。
 
 ## 外部资产
 

@@ -10,7 +10,7 @@
 
 - 人设 ≤10000、开场白 ≤4000、statusbar ≤200。
 - 世界书 entries 非空、标题 ≤20 字、content 非空、字段类型正确。
-- 内容库（若声明）：schema 模式按 schema 校验字段类型、required、options、ref、primary、min/max；legacy 模式才看旧的 id / 主角数量 / 字段上限。视图文件与 inject 目标也要存在。
+- 内容库（若声明）：按 schema 校验字段类型、required、options、ref、primary、min/max；视图文件与 inject 目标也要存在。
 - 构建成功、regex.json 与 worldbook.json 通过 validate.py。
 - 每条规则的 `<script>` 块通过 V8 语法编译；`build.json` 的 `scriptErrors` 为空。
 - 单条规则 replaceString ≤20000、规则数 ≤130。

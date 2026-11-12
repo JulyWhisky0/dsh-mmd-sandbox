@@ -33,15 +33,7 @@ project.json：
 }
 ```
 
-没有 schema 的旧配置走 legacy 模式：
-
-```json
-{
-  "content": { "file": "content.json", "templates": "content-templates" }
-}
-```
-
-legacy 模式只服务旧卡；新卡不要再写「角色 / 字段 / 选项 / 杂项」。
+没有 `content.schema` 的 `content` 声明会被构建与检查直接拒绝；插件只支持这一种内容库。
 
 ## Schema 原语
 
@@ -110,13 +102,11 @@ mmd_content action=record_delete collection=characters id=alan
 mmd_content action=singleton_get singleton=guide
 mmd_content action=singleton_put singleton=guide singletonValue={...}
 mmd_content action=validate
-mmd_content action=migrate activate=false
 ```
 
 - schema_set 会写 schema、创建空数据文件，并把 project.json 的 content 切到 schema 模式。
 - record_put 会按类型字段默认值和集合 defaults 补齐；没有 id 时用 idPrefix 生成。
 - record_put / singleton_put 保存前跑 schema 校验；校验失败不落盘。
-- migrate 只在 legacy 项目上可用；默认生成 content.schema.json 与 content.migrated.json，传 activate=true 才切换配置并备份 content.legacy.json。
 
 ## 工作台
 
@@ -132,8 +122,6 @@ mmd_content action=migrate activate=false
   - 单例：label、required、fieldSets、字段、defaults。
   - JSON：表单覆盖不到的属性在这里直接改。
 - **原始数据**：整份 content.json 的 JSON 逃生口。
-
-legacy 项目的「内容数据」仍保留旧编辑器，工具栏多了「迁移预览」：列出旧/新数量、迁移警告、schema/data 错误，并可生成候选文件，不直接切换 project.json。
 
 ## 视图与注入
 
@@ -224,8 +212,7 @@ helpers 提供：
 - 插件不内置 character / world 类型；示例只是示例，模型按卡设计。
 - 不是所有卡都要内容库；默认不建。
 - 视图归项目；插件不生成 UI，只把 schema/data 交给视图。
-- 旧卡先冻结基线，再迁移；不要直接覆盖 legacy 内容文件。
-- 迁移只改数据形状；旧 CM_DATA 规则需要项目自己提供兼容视图，确认后再切换构建。
+- 旧 CM_DATA 规则属于项目自己的兼容层，由项目视图重建；插件不内置旧内容库渲染器。
 
 ## 示例
 

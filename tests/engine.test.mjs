@@ -8,13 +8,12 @@ import {
   initProject, readArtwork, saveArtwork, readProjectFile, writeProjectFile,
   buildProject, checkProject, artifactPath, listProjects, projectSummary,
   previewProject, previewInfo, previewAbsoluteUrl, projectRules, projectRule, patchProjectRule,
-  contentOverview, contentRead, contentPutRole, contentPutMisc,
+  contentOverview, contentRead,
   contentSchemaSet, contentSchemaGet, contentRecordPut, contentRecordDelete,
-  contentSingletonPut, contentValidate, contentMigrate, contentMigrationPreview,
+  contentSingletonPut, contentValidate,
   worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint
 } from '../lib/engine/project.mjs'
 import { validateSchema, validateData, fieldsOf } from '../lib/engine/content-schema.mjs'
-import { migrateLegacyContent } from '../lib/engine/content-migrate.mjs'
 
 function hasPython() {
   const candidates = process.platform === 'win32'
@@ -153,35 +152,7 @@ test('explicit asset type drives image rules for extensionless URLs', { skip: !P
   assert.match(art.findRegex, /art:无扩展名/)
 })
 
-test('content and worldbook editing go through validation', { skip: !PYTHON && 'python3 not available' }, async () => {
-  initProject(root, { slug: 'content-card', name: '内容卡' })
-  const dir = path.join(root, 'projects', 'content-card')
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({
-    name: '内容卡', codename: 'content-card', version: 'V0.1', status: 'draft',
-    summary: 'test', accent: '#8b5cf6', build: { presets: [] },
-    content: { file: 'content.json', templates: 'content-templates' }
-  }, null, 2) + '\n')
-  const content = {
-    分组: [{ 名: '基础' }],
-    墙行: [{ 名: '外貌' }],
-    字段: [{ 名: '发色', 组: '基础', 墙行: '外貌', 墙内序: 1, 词表序: 1, 组内序: 1, 上限: 0 }],
-    选项: { 发色: ['黑', '白'] },
-    角色: [{ id: 'hero', 名: '主角', 类: '主角', 序: 1, 数据: { 发色: ['黑'] } }],
-    杂项: {
-      标签: {}, 世界: [{ 名: '世界A', 介: '介绍' }], 梦域: [{ 名: '梦A', 介: '介绍' }],
-      造梦: { 场景: [{ 名: '场景A', 介: '介绍' }], 玩法: [{ 名: '玩法A', 介: '介绍' }], 规则: [{ 名: '规则A', 介: '介绍' }] },
-      身材: { 身高: { 最小: 150, 默认: 160, 最大: 180 }, 罩杯: ['A'] },
-      卷标: {}, 悬浮球: {}, 说明: { 引: '引', 章: [{ 题: '一', 条: ['一'] }], 问答: [], 日志: [] }
-    }
-  }
-  writeProjectFile(root, 'content-card', 'src/content.json', JSON.stringify(content, null, 2) + '\n')
-  assert.equal(contentOverview(root, 'content-card').counts.roles, 1)
-  assert.equal(contentRead(root, 'content-card', { id: 'hero' }).role.名, '主角')
-  const added = contentPutRole(root, 'content-card', { role: { id: 'second', 名: '配角', 类: '预设', 序: 2, 数据: {} } })
-  assert.equal(added.roles, 2)
-  contentPutMisc(root, 'content-card', '标签', JSON.stringify({ 额外: ['a'] }))
-  assert.deepEqual(contentRead(root, 'content-card', { miscKey: '标签' }).value, { 额外: ['a'] })
-
+test('worldbook editing goes through validation', { skip: !PYTHON && 'python3 not available' }, () => {
   worldbookPut(root, 'demo-card', { entry: { comment: '测试条目', constant: false, content: '触发：测试', key: ['测试', 'Test'] } })
   const wb = worldbookRead(root, 'demo-card', { comment: '测试条目' })
   assert.equal(wb.entry.key, '["测试","Test"]')
@@ -194,6 +165,14 @@ test('content and worldbook editing go through validation', { skip: !PYTHON && '
   assert.throws(() => worldbookRead(root, 'demo-card', { comment: '测试条目' }), /找不到/)
 })
 
+test('content library without schema is rejected', () => {
+  initProject(root, { slug: 'no-schema-card', name: '旧内容卡' })
+  const file = path.join(root, 'projects', 'no-schema-card', 'project.json')
+  const meta = JSON.parse(fs.readFileSync(file, 'utf8'))
+  meta.content = { file: 'content.json', templates: 'content-templates' }
+  fs.writeFileSync(file, JSON.stringify(meta, null, 2) + '\n')
+  assert.throws(() => projectSummary(root, 'no-schema-card'), /content\.schema/)
+})
 
 test('schema content supports typed records, singletons, refs, views and inject', { skip: !PYTHON && 'python3 not available' }, async () => {
   initProject(root, { slug: 'schema-card', name: 'Schema 卡' })
@@ -286,58 +265,6 @@ test('schema content can be singleton-only and validates data', () => {
   assert.equal(contentValidate(root, 'lexicon-card').ok, true)
   assert.throws(() => contentSingletonPut(root, 'lexicon-card', { singleton: 'glossary', value: { body: '没有词' } }), /必填/)
 })
-
-test('legacy content migrates into valid schema data', () => {
-  initProject(root, { slug: 'legacy-card', name: '旧内容卡' })
-  const dir = path.join(root, 'projects', 'legacy-card')
-  fs.writeFileSync(path.join(dir, 'project.json'), JSON.stringify({
-    name: '旧内容卡', codename: 'legacy-card', version: 'V0.1', status: 'draft', summary: '',
-    accent: '#8b5cf6', build: { presets: [] }, content: { file: 'content.json', templates: 'content-templates' }
-  }, null, 2) + '\n')
-  const legacy = {
-    分组: [{ 名: '基础' }],
-    墙行: [],
-    字段: [{ 名: '发色', 组: '基础', 组内序: 1, 词表序: 1, 上限: 1 }],
-    选项: { 发色: ['黑', '白'] },
-    角色: [{ id: 'hero', 名: '阿岚', 类: '主角', 序: 1, 说明: '', 数据: { 发色: ['黑'], 世界: '雨城', 界: '梦境', 立绘: 'https://example.com/a.jpg', 计数初始: { 唇舌: 0 } } }],
-    杂项: {
-      标签: { 主色: ['黑'] }, 世界: [{ 名: '雨城', 介: '港城' }], 梦域: [{ 名: '梦境', 介: '梦' }],
-      造梦: { 场景: [{ 名: '雨夜', 介: '街' }], 玩法: [{ 名: '支配', 介: '玩法' }], 规则: [{ 名: '一', 介: '规则' }] },
-      身材: { 身高: { 最小: 150, 默认: 160, 最大: 180 }, 罩杯: ['A'] },
-      卷标: {}, 悬浮球: {}, 说明: { 引: '引', 章: [{ 题: '一', 条: [] }], 问答: [], 日志: [] }
-    }
-  }
-  fs.writeFileSync(path.join(dir, 'src', 'content.json'), JSON.stringify(legacy, null, 2) + '\n')
-  const preview = contentMigrationPreview(root, 'legacy-card')
-  assert.equal(preview.mode, 'legacy')
-  assert.equal(preview.legacy.roles, 1)
-  assert.equal(preview.summary.records, 6)
-  assert.ok(preview.warnings.length)
-  assert.deepEqual(preview.schemaErrors, [])
-  assert.deepEqual(preview.dataErrors, [])
-  const migrated = contentMigrate(root, 'legacy-card', { activate: false })
-  assert.equal(migrated.activated, false)
-  assert.ok(fs.existsSync(path.join(dir, 'src', 'content.schema.json')))
-  assert.ok(fs.existsSync(path.join(dir, 'src', 'content.migrated.json')))
-  const schema = JSON.parse(fs.readFileSync(path.join(dir, 'src', 'content.schema.json'), 'utf8'))
-  const data = JSON.parse(fs.readFileSync(path.join(dir, 'src', 'content.migrated.json'), 'utf8'))
-  assert.deepEqual(validateSchema(schema), [])
-  assert.deepEqual(validateData(schema, data), [])
-  assert.equal(data.collections.roles[0].world, '雨城')
-  assert.equal(data.collections.roles[0].class, '主角')
-  assert.equal(data.singletons.guide.intro, '引')
-  assert.ok(migrated.warnings.some((line) => line.includes('界=梦境')))
-  const unit = migrateLegacyContent(legacy)
-  assert.deepEqual(unit.schemaErrors, [])
-  assert.deepEqual(unit.dataErrors, [])
-  const activated = contentMigrate(root, 'legacy-card', { activate: true })
-  assert.equal(activated.activated, true)
-  assert.ok(fs.existsSync(path.join(dir, 'src', 'content.legacy.json')))
-  assert.equal(projectSummary(root, 'legacy-card').content.mode, 'schema')
-  assert.equal(contentValidate(root, 'legacy-card').ok, true)
-  assert.equal(contentOverview(root, 'legacy-card').mode, 'schema')
-})
-
 
 test('bundled content schema examples validate', () => {
   for (const name of ['minimal', 'characters', 'lexicon']) {

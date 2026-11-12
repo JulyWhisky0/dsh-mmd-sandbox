@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- 移除 legacy 内容库运行时、旧内容编辑器与旧内容渲染器：插件只支持 schema 内容库。
+- 移除旧内容迁移器、迁移预览接口与工作台迁移弹窗；删除 `lib/engine/content.mjs` 与 `lib/engine/content-migrate.mjs`。
+- `mmd_content` 移除 `migrate` / `get` / `put` / `put_role` / `delete_role` / `put_misc`；工作台只保留 schema 内容页。
+- `project.json` 的 `content` 必须声明 `schema`；只写 `file` / `templates` 的旧项目会被构建、检查与内容接口拒绝。
+- 旧卡升级前先在 0.5.x 完成迁移；0.6.0 不再提供迁移通道。
+
 ## 0.5.0
 
 - 工作台新增 schema 结构编辑器：类型 / 集合 / 单例 / JSON 四个页，支持增删类型与字段、字段详情、继承/fieldSets、集合 primary/defaults/presets、单例 required/defaults。

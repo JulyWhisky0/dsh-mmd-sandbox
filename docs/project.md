@@ -90,12 +90,4 @@ projects/<slug>/
 - `src/views/*.mjs`：项目自己的视图；schema 的 `inject` 把视图写进 sceneRule。
 - `mmd_build` 先按 schema 校验数据，再渲染视图；不再硬编码 `CM_DATA`。
 
-旧卡仍可声明：
-
-```json
-{
-  "content": { "file": "content.json", "templates": "content-templates" }
-}
-```
-
-legacy 模式只用于迁移期。完整规范、字段类型、示例与迁移见 [内容库](content.md)。
+`content` 必须同时声明 `schema` 与 `file`；缺少 `content.schema` 的旧内容库会被构建与检查拒绝。完整规范、字段类型与示例见 [内容库](content.md)。
