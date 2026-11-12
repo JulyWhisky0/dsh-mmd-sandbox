@@ -12,7 +12,41 @@ SBK（SandBox Kit）是沙盒模式的状态栏与界面基座：一套运行时
 
 core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → protocol.js → hud.js → hud-render.js → ui.js → ui-panel.js → ui-nav.js → ui-icon.js → ui-fan.js → ui-dock.js → ui-bubble.js → ui-inject.js → ui-codex.js → ui-map.js → ui-stage.js
 
-侧边栏依赖方向：ui-nav / ui-icon / ui-fan 必须早于 ui-dock；ui-dock 必须晚于 ui-panel；ui-inject / ui-codex / ui-map 互不依赖，可单独裁剪省预算。
+侧边栏依赖方向：ui-nav / ui-icon / ui-fan 必须早于 ui-dock；ui-dock 必须晚于 ui-panel；ui-inject / ui-codex / ui-map 互不依赖，可单独裁剪省预算（见 §1.1）。
+
+### 1.1 按需装配：assets 白名单
+
+默认打包全部 19 个模块。写成 `assets`（模块文件名数组）就只打包「列出的模块 ∪ 依赖闭包 ∪ core-boot.js」，顺序仍按上面的固定顺序——白名单的书写顺序不影响产物。省略 assets 时产物与 0.7.3 逐字节相同。裁掉 `protocol.js` 时 `sbk-boot` 不下发 `protocolTag`，避免启动时打「protocol layer not loaded」WARN。
+
+依赖闭包（生成器自动补齐，并在构建报告里记账）：
+
+    core.js        无
+    core-store.js  ← core.js
+    core-boot.js   ← core.js            （启动依赖：任何白名单都会自动补上）
+    theme.js       ← core.js
+    theme-panel.js ← core.js, theme.js, ui-panel.js
+    protocol.js    ← core.js
+    hud.js         ← core.js, protocol.js
+    hud-render.js  ← core.js, hud.js
+    ui.js          ← core.js
+    ui-panel.js    ← core.js, ui.js
+    ui-nav.js      ← core.js, ui.js
+    ui-icon.js     ← core.js
+    ui-fan.js      ← core.js, ui.js
+    ui-bubble.js   ← core.js, ui.js
+    ui-inject.js   ← core.js, ui.js
+    ui-map.js      ← core.js, ui.js
+    ui-stage.js    ← core.js, ui.js
+    ui-codex.js    ← core.js, ui.js, ui-nav.js
+    ui-dock.js     ← core.js, ui.js, ui-panel.js, ui-nav.js, ui-icon.js, ui-fan.js
+
+只收「缺了就失去存在意义」的依赖：ui-dock 缺 ui-bubble 会自己退回 drawer、缺 ui-fan 只是少一个扇面，这类有明示降级的可选增强不并进闭包。
+
+- 例：`"assets": ["core.js","core-store.js","core-boot.js","theme.js","theme-panel.js","ui.js","ui-panel.js","ui-nav.js","ui-icon.js"]` 只打包 9 个模块，模板卡运行时规则从 17 条降到 10 条、产物约 195KB → 98KB。
+- sbk-css（base.css）与 sbk-boot 恒在，不随 assets 变化；没有任何 ui-* 模块时 sbk-ui 规则整条省略。
+- 报告里记一条说明：`按需装配：bundled 9/19, auto: …（自动补齐的）, skipped: …`；`mmd_project` inspect 与 `mmd_build` 的报告都有 `runtime: {total, explicit, bundled, auto, skipped}` 模块清单（和按规则条数算的 `ruleCounts.runtime` 不是一回事）。
+- 显式白名单不静默跳过：assets 不是数组、空数组、含未知模块名、或 src/sbk 里缺了列出的文件，都直接 ERROR（未知模块会给近似名建议）。
+- modes.status 开着却没打包 hud.js / hud-render.js → WARN：SBK.ui.snapshot 不存在，气泡内状态面板不会渲染。要么把这两个加进 assets，要么关掉 modes.status。
 
 ## 2. 配置字段
 
@@ -30,14 +64,16 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 | preset | 默认风格包名，须在 presets 里 |
 | hostStyles | 宿主 CSS 路径数组，只含开放 [data-host] 根 |
 | modes | {status, chrome, pinned}，默认 true/true/false |
+| statusRenderer | "sbk"（默认）或 "custom"：声明气泡内状态面板由谁渲染。custom 必须搭配 modes.status=false，见 §3.1 |
 | pinnedFields | 精简条字段，1–3 项，须在 schema.fields 里 |
 | schema | 状态面板 schema |
-| protocolTag | 数据协议块标签名，默认「状态」 |
+| protocolTag | 数据协议块标签名，默认「状态」。SBK 自己的状态块（status / pinned / hydrate 读 textContent）用 `[状态]…[/状态]` + 字段 `键: 值`；只由卡自己的规则消费的块可以用 `<状态>` 信封 + `[键=值]` 字段，见 platform.md §7.1 |
 | hostId | 功能栏宿主基名，默认 sbk-hud |
 | markers | 五个固定触发串：css/core/ui/hud/boot |
-| sceneRules | 场景规则数组：{scriptName, findRegex, replaceString, expectedMatches?, allowNonWhitelistTags?}；replaceString 可写 @file:rules/<name>.js，把正文放到 src/rules/ |
+| sceneRules | 场景规则数组：{scriptName, findRegex, replaceString, expectedMatches?, allowNonWhitelistTags?, dynamicTrigger?}；replaceString 可写 @file:rules/<name>.js，把正文放到 src/rules/ |
 | idBase | 规则 id 起始负数，默认 -1 |
 | splitThreshold | 脚本拆条阈值，默认 18000，不能调高 |
+| assets | 可选白名单：模块文件名数组，见 §1.1。省略=全量（0.7.3 逐字节兼容）；写了只打包白名单 + 依赖闭包 + core-boot.js |
 
 ## 3. modes：三件不同的事
 
@@ -50,6 +86,20 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 1.0 的 {hud, snapshot} 是两个渲染器渲染同一份 schema，会同时出现两个一样的面板；2.0 按职责拆开。
 
 旧键仍接受但告警：snapshot → status；hud: true → pinned（不等价，旧 hud 是完整面板）。
+
+### 3.1 statusRenderer：声明谁来画状态块
+
+`statusRenderer` 是**声明**，不是渲染器：SBK 不会因为它换实现，只是停掉那条「hydrate 是唯一渲染者」的接缝检查。
+
+| 值 | 谁渲染气泡内状态面板 | 要求 |
+| --- | --- | --- |
+| sbk（默认） | SBK：snapshot.auto() + sbk-snap 外壳规则 | modes.status 与外壳规则必须同时在/同时不在（§4） |
+| custom | 卡自己的规则 | 必须 modes.status=false |
+
+- custom + modes.status=true 直接 ERROR：两个渲染者写同一份状态块，实机就是两个一模一样的面板。
+- custom + status=false 时跳过 B1（外壳不一致）与 B2（没有数据出口），改为检查「有没有规则真的去匹配协议块」：没有任何 sceneRules 的 findRegex 含 protocolTag → WARN，协议块会原样留在正文里。
+- 只按声明判断，不按规则名/类名猜哪条是自管外壳；SBK 的 hud / pinned 不受影响，仍按 modes.chrome / modes.pinned 装配。
+- 卡自己画状态块、又不需要 SBK 面板时用它；不要留一条永远不升级的 `.sbk-snap--raw` 外壳规则去糊弄 B1。
 
 ## 4. status 的外壳规则
 
@@ -66,6 +116,7 @@ status 需要两样东西同时存在：snapshot.auto()（订阅 mount/done）+ 
 - 壳内只放 $1，不要加「状态」之类装饰文字：hydrate 读 textContent，多出的字会被当键名。
 
 块内换行用 [\s\S]*?，不能 .*?（不跨行）。方括号要转义。匹配式不能匹配空串。
+- SBK 的外壳规则按方括号写；卡自定义外壳若只匹配尖括号信封，SBK.parse / hydrate 读不到标记，status 与 pinned 会空。
 
 ## 5. schema
 
@@ -147,7 +198,8 @@ SBK.store（没有自动存档）：
 
 ## 7. 场景规则与标记
 
-- sceneRules 每项：scriptName、findRegex、replaceString、expectedMatches?、allowNonWhitelistTags?。
+- sceneRules 每项：scriptName、findRegex、replaceString、expectedMatches?、allowNonWhitelistTags?、dynamicTrigger?。
+- dynamicTrigger 是可选注记，值为字符串或字符串数组（空串非法，空数组等同未标注）。它表示「这条可见规则由模型在运行时产出触发串」，构建/检查据此跳过该规则自己的 dead-rule WARN；它不进入 regex_scripts，不改变任何 error 或校验。示例：`cm-arch` 的 findRegex 匹配 `<档案变更>…</档案变更>`，而触发串只应出现在模型的回复里，可写 `"dynamicTrigger": "<档案变更>"`。只给确实由运行时触发的规则加注记；误标会掩盖真正永远不出现的死规则。
 - markers 五个：css/core/ui/hud/boot，分别对应 {{sbk-css}} / {{sbk-core}} / {{sbk-ui}} / {{hud}} / {{sbk-boot}}。
 - statusbar 只放 {{hud}}（200 字上限），真界面写在规则里。
 - 功能栏是静态的：h_() 只在装载时跑一次，正则输入是 statusbar 字段自身，不随消息刷新。动态状态只能靠 JS 改 DOM。
@@ -158,6 +210,7 @@ build_sbk.py 产出一个 6 键 JSON：chatVersion=1、pageDepth=2、statusbar�
 
 - 自动拆条：splitThreshold 默认 18000 UTF-16 单位，按完整 IIFE / 完整 CSS 规则边界装箱，保持顺序；单模块或最终规则超 18000 直接 ERROR。
 - 所有正式产物剥注释；--force 不能绕过宿主 CSS 校验或 18000 门禁。
+- 构建报告把规则数拆成「项目 / SBK 运行时」：项目规则来自 sceneRules，运行时规则由 SBK（css/core/ui/hud/boot 等）生成；例如 49 = 33 + 16。build/check 的 `ruleCounts` 为 `{total, project, runtime}`；`mmd_project rules` 仍只列项目规则。
 - 交付前跑 validate.py <out.json> --type regex --platform mmdsandbox，要求 0 错。
 - 产物走分离式路线，导入创卡页「导入正则」；personality 导入页不读，要手工粘贴。
 - 走 v2 整卡时：regex_scripts → data.extensions.regex_scripts、personality → data.description、世界书 → character_book。

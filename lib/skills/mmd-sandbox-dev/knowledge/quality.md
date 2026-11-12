@@ -16,7 +16,9 @@
 - 单条规则 replaceString ≤20000、规则数 ≤130。
 - 资产表地址是 http(s) 或 data URL，没有 assets/ 本地路径。
 
-WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触发串「匹配不到」（规则可能是死规则）、裸字面量匹配式（建议改 slash）、条目标题超 20 字（沙盒不阻断）。
+WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触发串「匹配不到」（规则可能是死规则）、裸字面量匹配式（建议改 slash）、条目标题超 20 字（沙盒不阻断）。sceneRules 里声明了合法 `dynamicTrigger` 的规则，会跳过它自己的 dead-rule WARN；这是作者断言「触发串由模型运行时产出」，不是让规则变活——误标会掩盖真正的死规则。
+
+规则数口径：build / check 都返回 `ruleCounts {total, project, runtime}`，报告写成「规则数 N / 130（项目 P / SBK 运行时 R）」。`mmd_project rules` 仍只列 sceneRules（P 条），runtime 是 SBK css/core/ui/hud/boot 等运行时规则，不是项目里写的规则。
 
 ## 2. 构建
 
@@ -24,7 +26,7 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 
 产物在 .mmd/：persona.txt、worldbook.json、regex.json。
 
-读返回的 errors / warnings / scriptErrors / content 统计。返回的 log 是尾部，完整日志在 `.mmd/build.log`；构建 exit 非 0 时先看 stderr 最后 6000 字，通常是配置字段缺失或规则超 18000；脚本语法错会进 scriptErrors，不会让构建 exit 非 0。
+读返回的 errors / warnings / scriptErrors / content / ruleCounts 统计。返回的 log 是尾部，完整日志在 `.mmd/build.log`；构建 exit 非 0 时先看 stderr 最后 6000 字，通常是配置字段缺失或规则超 18000；脚本语法错会进 scriptErrors，不会让构建 exit 非 0。
 
 ## 3. 预览
 
@@ -52,7 +54,7 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 
 - 三产物都在 .mmd/，且是本次构建时间。
 - 人设里 <输出格式> 的标记与规则匹配式一致。
-- 状态块用 [状态]…[/状态]，不是尖括号。
+- 协议标记符合 platform.md §7.1：信封由规则消费，字段在剥壳后仍能按行解析。
 - 每条可见 UI 的触发串都能在 statusbar / beginning / 别的规则里找到。
 - 匹配式没有空串、没有重复、没有写太松。
 - 脚本顶层没有碰 DOM，有幂等哨兵，sdk.on 不在 mount 回调里。
@@ -73,7 +75,7 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 | 页面样式全乱 | 缺 .sbk-snap / 多条 style 互相覆盖 | 补类名，加前缀排查顺序 |
 | 状态面板不出现 | 缺外壳规则或 snapshot.auto | 两样都补齐 |
 | 按钮没反应 | 事件绑在顶层 / 没进 message:mount | 搬进回调 |
-| 中文标记匹配不到 | 模型吐了尖括号 | 改方括号 |
+| 中文标记匹配不到 | 模型吐的标记与规则不一致（尖括号信封被剥壳 / 方括号写错） | 对齐规则与 §7.1；要读 textContent 的块把信封改方括号 |
 
 ## 6. 验收口径
 

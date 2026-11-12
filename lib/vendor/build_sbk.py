@@ -57,13 +57,19 @@ r"""build_sbk.py —— SBK（MMD 沙盒模式基座）生成器。
                       1.0 的 {hud, snapshot} 是「两个渲染器渲染同一份 schema」，示例配置
                       两个都开 → 实机截图里出现两个一模一样的状态面板。旧键仍被接受：
                       snapshot→status；hud=true→pinned 并告警（形态不等价，见 normalize_config）
+  statusRenderer str  "sbk"（默认，SBK 自己渲染气泡内状态面板）或 "custom"（卡自己渲染协议块）。
+                       custom 是【声明】不是渲染器：声明后跳过 SBK 的双模接缝检查（B1/B2 假定
+                       hydrate 是唯一渲染者，卡自管时不成立），必须搭配 modes.status=false，
+                       否则就是 SBK hydrate 与卡侧渲染双写。SBK 的 hud/pinned 不受影响。
   pinnedFields  list  精简条字段名，1..3 项。modes.pinned 开启时必填，且须是 schema.fields 里的 key
   schema        obj   状态栏 schema，原样传给 SBK.ui.snapshot（经 SBK.boot 归一化）
-  protocolTag   str   数据协议块标签名，默认 "状态"（对应 [状态]…[/状态]）
-                      🚨 一律方括号（plan.md 已裁决第 9 条）：§5.4 的剥壳正则会把 <状态>
-                      这类中文尖括号标签整个删掉。剥壳跑在正则管线【之后】，所以正则
-                      路径还看得见，但凡从气泡 textContent 读标记的路径（hydrate 的兜底
-                      解析、pinned、自写脚本）标记都已经没了。方括号不是标签，全链路都活着。
+  protocolTag   str   数据协议块标签名，默认 "状态"
+                      SBK 自己的状态块用方括号 [状态]…[/状态]：§5.4 的剥壳正则会把
+                      <状态> 这类中文尖括号标签整个删掉。剥壳跑在正则管线【之后】，
+                      所以规则能先消费尖括号块；但凡从气泡 textContent 读标记的路径
+                      （hydrate 兜底、pinned、自写脚本）标记已经没了，SBK 属于这一类。
+                      只由卡自己的规则消费、自研 UI 渲染的块可以用 <状态> 信封 +
+                      内层 [键=值] 字段，解析不能依赖信封（见 knowledge/platform.md §7.1）。
                       正则里方括号是元字符，必须写 /\[状态\]([\s\S]*?)\[\/状态\]/
   hostId        str   功能栏宿主容器 id，默认 "sbk-hud"（chrome 与 pinned 共用）
   markers       obj   五个固定规则的触发串，键 css/core/ui/hud/boot
@@ -71,6 +77,11 @@ r"""build_sbk.py —— SBK（MMD 沙盒模式基座）生成器。
                       expectedMatches?(int,默认1), allowNonWhitelistTags?(bool)}
   idBase        int   规则 id 起始负数，默认 -1（依次 -1,-2,…）
   splitThreshold int  脚本自动拆条阈值，默认 18000（编辑器上限 20000 留 2000 余量）
+  assets        list  可选：运行时模块白名单（src/sbk 下的文件名）。只打包白名单里的模块
+                      + 它们的依赖闭包（表见 ASSET_DEPS），其余模块完全不进正则；
+                      sbk-css 与 sbk-boot 恒在。省略该字段 = 全量 19 个模块，产物与
+                      0.7.3 逐字节相同。示例：
+                      ["core.js","core-store.js","core-boot.js","ui.js","ui-panel.js"]
 
 主题所有权（2.1 / 审计报告高风险 1）
 ------------------------------------
@@ -93,9 +104,13 @@ boot 信封形如 `{"v":2, "base":…, "presets":{…}, "preset":"…"}`，走 `
 
 自动拆条与安全门禁
 --------------------
-生成器按固定顺序装载 11 个完整经典脚本模块：
+生成器按 `ASSET_ORDER` 的固定顺序装载 19 个完整经典脚本模块：
 `core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → protocol.js →
-hud.js → hud-render.js → ui.js → ui-panel.js → ui-stage.js`。
+hud.js → hud-render.js → ui.js → ui-panel.js → ui-nav.js → ui-icon.js → ui-fan.js →
+ui-dock.js → ui-bubble.js → ui-inject.js → ui-codex.js → ui-map.js → ui-stage.js`。
+
+省略 `assets` 时全量打包，产物与 0.7.3 逐字节相同；写了白名单则只打包
+「白名单 ∪ 依赖闭包 ∪ {core-boot.js}」，顺序仍取 ASSET_ORDER（见 resolve_assets）。
 
 超过 `splitThreshold` 时只按连续的完整 IIFE 文件边界装箱，规则名变为 `sbk-core-N` /
 `sbk-ui-N`，每条拿唯一 slash marker；数组顺序就是运行时装载顺序。绝不从函数或字符串
@@ -108,6 +123,7 @@ hud.js → hud-render.js → ui.js → ui-panel.js → ui-stage.js`。
 """
 
 import argparse
+import difflib
 import json
 import os
 import re
@@ -182,6 +198,87 @@ UI_ASSETS = ("protocol.js", "hud.js", "hud-render.js", "ui.js", "ui-panel.js",
              "ui-stage.js")
 ASSET_ORDER = CORE_ASSETS + UI_ASSETS
 
+# ---------------------------------------------------------------- 依赖闭包
+# 每个模块「少了就跑不起来 / 只剩空壳」的直接依赖。这张表是手工维护的显式契约，依据是各
+# 模块【文件顶层的守卫代码】（缺依赖就 console.warn + return，或主出口取不到门面），
+# 构建期不执行任何模块，所以只能靠表 + 注释维持准确。
+#
+# assets 白名单写多少都行：resolve_assets 沿这张表反复展开到不动点，把补齐的模块记进
+# 「bundled N/19, auto: …」。新增/删除模块时必须同步本表，否则 check_asset_table() 直接
+# 抛错，构建起不来。
+#
+# 收录口径（重要，别把表撑成全量）：
+#   · 只收「缺了模块就失去存在意义」的依赖：顶层守卫 + 主出口必需的门面；
+#   · 不收「有明示降级」的可选增强：缺了会 warn / 退回可用形态的（如 ui-dock 缺 ui-bubble
+#     退回抽屉面、theme.js 缺 core-store 只是不落存档），这类让作者按需显式列出；
+#   · 不收「反向晚到」依赖：ui-panel 只在 form=dock 时看 SBK.ui.dock，而 dock 必须晚于
+#     panel 装载，把它写进 panel 的依赖只会让闭包自我膨胀（panel→dock→panel）。
+ASSET_DEPS = {
+    # core.js 是唯一的根：建 SBK 命名空间（含 SBK.ui={}）与 claim/state/dom/schedule 门面。
+    "core.js": (),
+    # core-store.js —— 顶层 _coreKit(core.js) 守卫，缺 core 直接 return。
+    "core-store.js": ("core.js",),
+    # core-boot.js —— claim/state/dom/schedule 全取自 core.js；SBK.boot 本体。
+    "core-boot.js": ("core.js",),
+    # theme.js —— claim 顶层守卫；core-store 走 try/catch 降级（不落存档但仍能换主题），不收。
+    "theme.js": ("core.js",),
+    # theme-panel.js —— 顶层守卫 SBK.theme.prefs + SBK._themeKit（theme.js 导出，缺则
+    # console.warn + return）；panel() 要 SBK.ui.panel，缺了只 warn 并返回 null，
+    # 而设置抽屉正是该模块的主出口，故收 ui-panel。
+    "theme-panel.js": ("core.js", "theme.js", "ui-panel.js"),
+    # protocol.js —— 覆写 core.js 的 SBK.parse 占位实现，是 hud / hud-render 的解析源。
+    "protocol.js": ("core.js",),
+    # hud.js —— 字段解析全走 SBK.parse.value/struct；缺 protocol 只剩 core 的占位实现
+    # （warn + null），状态面板会渲染成空壳，属「失去存在意义」而非可选增强。
+    "hud.js": ("core.js", "protocol.js"),
+    # hud-render.js —— 顶层守卫 SBK._hudKit（hud.js 导出）。
+    "hud-render.js": ("core.js", "hud.js"),
+    # ui.js —— 只依赖 core，负责建 SBK._uiKit（后面所有 ui-* 的门面）。
+    "ui.js": ("core.js",),
+    # ui-panel.js —— 顶层守卫 SBK._uiKit。
+    "ui-panel.js": ("core.js", "ui.js"),
+    # ui-nav.js —— 顶层守卫 SBK._uiKit。
+    "ui-nav.js": ("core.js", "ui.js"),
+    # ui-icon.js —— 自带 CSS 与 SVG 字形表，不取 _uiKit；只要 core 的 SBK.dom.h。
+    "ui-icon.js": ("core.js",),
+    # ui-fan.js —— 顶层守卫 SBK._uiKit。
+    "ui-fan.js": ("core.js", "ui.js"),
+    # ui-bubble.js —— 顶层守卫 SBK._uiKit。
+    "ui-bubble.js": ("core.js", "ui.js"),
+    # ui-inject.js —— 顶层守卫 SBK._uiKit。
+    "ui-inject.js": ("core.js", "ui.js"),
+    # ui-codex.js —— _uiKit + ui-nav（layout=nav 时取 SBK.ui.nav；缺了 warn 并退平铺网格）。
+    "ui-codex.js": ("core.js", "ui.js", "ui-nav.js"),
+    # ui-map.js —— _uiKit；实测全文不引用 SBK.ui.nav（旧文档说法已更正），不收 nav。
+    "ui-map.js": ("core.js", "ui.js"),
+    # ui-stage.js —— 顶层守卫 SBK._uiKit。
+    "ui-stage.js": ("core.js", "ui.js"),
+    # ui-dock.js —— 顶层守卫 SBK._uiKit；抽屉面要 SBK.ui.panel（缺 → surface 为 null，
+    # dock 不成立）、页签要 ui-nav（缺 → 只铺第一个 pane）、图标要 ui-icon（缺 → 字符
+    # 兜底）、第二层要 ui-fan（缺 → 等距竖列）。这四项是 dock 的可见形态本身，收。
+    # ui-bubble 不收：surface=bubble 时有 warn + 退回抽屉的明示降级，且只有作者显式配置才用。
+    "ui-dock.js": ("core.js", "ui.js", "ui-panel.js", "ui-nav.js", "ui-icon.js", "ui-fan.js"),
+}
+# 卡自己的启动依赖：sbk-boot 规则【无条件】产出，而它只做一件事——调 SBK.boot(...)。
+# 所以任何显式白名单都会自动并入 core-boot.js（记进 auto），否则 boot 会 console.warn 后空转。
+BOOT_ASSET = "core-boot.js"
+
+
+def check_asset_table():
+    """表自检：键覆盖全部模块、依赖都是已知模块、不自引用。表写坏就别想构建。"""
+    unknown = sorted(set(ASSET_DEPS) - set(ASSET_ORDER))
+    missing = [n for n in ASSET_ORDER if n not in ASSET_DEPS]
+    bad = sorted({(n, d) for n, deps in ASSET_DEPS.items()
+                  for d in deps if d == n or d not in ASSET_ORDER})
+    if unknown or missing or bad:
+        raise RuntimeError("ASSET_DEPS 自检失败：未登记模块 %s；未覆盖模块 %s；非法依赖 %s"
+                           % (unknown or "无", missing or "无", bad or "无"))
+    if BOOT_ASSET not in ASSET_DEPS:
+        raise RuntimeError("ASSET_DEPS 缺少 BOOT_ASSET=%r" % BOOT_ASSET)
+
+
+check_asset_table()
+
 
 class Diag:
     """诊断收集器。error 阻止写出；warn 只提示。"""
@@ -191,6 +288,9 @@ class Diag:
         self.hard_errors = []
         self.warns = []
         self.notes = []
+        # 运行时装配清单（build() 里填）——main() 据此写 --runtime-out，
+        # 工具层的 inspect 再读它。默认全量时也有值。
+        self.runtime = None
 
     def err(self, where, msg):
         self.errors.append("%s: %s" % (where, msg))
@@ -670,11 +770,14 @@ def check_script_close(text, diag, where):
 
 # ---------------------------------------------------------------- 资源装配
 
-def load_assets(asset_dir, names, diag, strip):
+def load_assets(asset_dir, names, diag, strip, required=False):
     """存在则合并，缺失则跳过并告警（WP-2/WP-3 可能还没交付）。
 
     `names` 的顺序就是装载顺序。每项必须是完整经典脚本模块；本函数只读取、剥注释和
-    记录缺失项，不排序、不切文件。跨模块依赖由 CORE_ASSETS/UI_ASSETS 的唯一清单保证。
+    记录缺失项，不排序、不切文件。跨模块依赖由 ASSET_DEPS 的闭包保证。
+
+    required=True（作者显式写了 assets）时缺失升级为 ERROR：白名单是作者的契约，
+    静默跳过会产出一张「规则还在、模块没了」的卡。
     """
     parts, loaded, missing = [], [], []
     for name in names:
@@ -688,8 +791,77 @@ def load_assets(asset_dir, names, diag, strip):
         parts.append(body)
         loaded.append({"name": name, "raw": utf16_len(raw), "out": utf16_len(body), "text": body})
     for name in missing:
-        diag.warn("assets", "%s 缺失——跳过（WP-2/WP-3 交付后重跑生成器即可合并）。" % name)
+        if required:
+            diag.err("assets", "assets 指定的模块 %s 不存在：%s"
+                     "——显式白名单不静默跳过；补回文件，或从 assets 里删掉它。"
+                     % (name, Path(asset_dir) / name))
+        else:
+            diag.warn("assets", "%s 缺失——跳过（WP-2/WP-3 交付后重跑生成器即可合并）。" % name)
     return "\n".join(parts), loaded, missing
+
+
+def resolve_assets(cfg, diag):
+    """把可选的 assets 白名单展开成「本次真正打包的模块清单」。
+
+    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False：行为与 0.7.3 完全一致，
+      产物逐字节不变（这是本特性的兼容红线）。
+    · assets 是数组 → 白名单 ∪ 依赖闭包 ∪ {core-boot.js}，按 ASSET_ORDER 排序。
+
+    返回 {"explicit", "requested", "bundled", "auto", "skipped"}：
+      requested 作者显式列出（去重保序）；auto 闭包自动补齐（装载顺序）；
+      skipped 19 个里没进本次打包的。配置错误一律 diag.err("config", …)：中文、带模块名、
+      不抛异常——让同一轮把其余问题一起报出来。
+    """
+    raw = cfg.get("assets")
+    if raw is None:
+        return {"explicit": False, "requested": [],
+                "bundled": list(ASSET_ORDER), "auto": [], "skipped": []}
+
+    requested = []
+    if isinstance(raw, str):
+        diag.err("config", "assets 必须是模块文件名数组，即使只有一个也要写成 [%r]"
+                 "；当前是字符串。省略该字段即全量打包。" % raw)
+    elif not isinstance(raw, list):
+        diag.err("config", "assets 必须是模块文件名数组，例如 "
+                 "[\"core.js\",\"ui.js\",\"ui-panel.js\"]；当前是 %s。省略该字段即全量打包。"
+                 % type(raw).__name__)
+    elif not raw:
+        diag.err("config", "assets 是空数组——没有任何模块可打包。要全量请删掉该字段；"
+                 "要裁剪请至少列出 core.js（sbk-css / sbk-boot 恒在，不随 assets 变化）。")
+    else:
+        for item in raw:
+            if not isinstance(item, str) or not item.strip():
+                diag.err("config", "assets 的每一项都必须是模块文件名（如 \"ui.js\"），"
+                         "当前有 %r。" % (item,))
+                continue
+            name = item.strip()
+            if name not in ASSET_DEPS:
+                near = difflib.get_close_matches(name, list(ASSET_ORDER), n=1)
+                diag.err("config", "assets 里有未知模块 %r%s。可用模块（共 %d 个）：%s。"
+                         % (name, ("；是不是想写 %r" % near[0]) if near else "",
+                            len(ASSET_ORDER), ", ".join(ASSET_ORDER)))
+                continue
+            if name not in requested:
+                requested.append(name)
+        if not requested:
+            # 条目全非法：错误已报，按全量收尾，免得后面 KeyError 把真正的报错冲掉。
+            return {"explicit": True, "requested": [], "bundled": list(ASSET_ORDER),
+                    "auto": [], "skipped": []}
+
+    # 闭包：从「白名单 + 卡的启动依赖」出发，沿 ASSET_DEPS 反复展开到不动点。
+    # 用集合收敛，天然容忍环（当前表无环，check_asset_table 也不强制无环）。
+    queued = list(requested) + [BOOT_ASSET]
+    seen = set()
+    while queued:
+        name = queued.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        queued.extend(ASSET_DEPS[name])
+    bundled = [n for n in ASSET_ORDER if n in seen]
+    return {"explicit": True, "requested": requested, "bundled": bundled,
+            "auto": [n for n in bundled if n not in requested],
+            "skipped": [n for n in ASSET_ORDER if n not in seen]}
 
 
 # ---------------------------------------------------------------- 自动拆条
@@ -1409,11 +1581,14 @@ def theme_envelope(cfg):
     return envelope
 
 
-def boot_script(cfg, diag):
-    """启动调用。事实卡 §4.1 硬约束 17：任何 DOM 写入必须在事件回调内
-    （作者脚本早于 DOM 执行，顶层 getElementById 返回 null）。
-    §4.1 冷启动挂 message:mount/done——ready 最后到且无补发。
-    这里只做参数投喂 + SBK.boot()，真正的订阅在 core.js 里。"""
+def boot_script(cfg, diag, protocol_loaded=True):
+    """启动调用。任何 DOM 写入必须在事件回调内：作者脚本早于 DOM 执行。
+
+    冷启动挂 message:mount/done——ready 最后到且无补发。
+    这里只做参数投喂 + SBK.boot()，真正的订阅在 core.js 里。
+    protocol_loaded=False 时不下发 protocolTag：按需装配裁掉 protocol.js 后，
+    boot 拿不到 SBK.parse，只会把一条启动 WARN 打进控制台。
+    """
     payload = {
         "hostId": cfg["hostId"],
         "schema": cfg.get("schema") or {},
@@ -1421,9 +1596,10 @@ def boot_script(cfg, diag):
         # 精简条字段名（modes.pinned 开启时 boot 才用它）。始终下发：值已归一化，
         # 空数组也无害，且让实机 payload 形状稳定，便于对着 sbk.json 自查。
         "pinnedFields": cfg.get("pinnedFields") or [],
-        "protocolTag": cfg["protocolTag"],
-        "theme": theme_envelope(cfg),
     }
+    if protocol_loaded:
+        payload["protocolTag"] = cfg["protocolTag"]
+    payload["theme"] = theme_envelope(cfg)
     # chrome 入口形态（dock 默认 / bar 旧形态）。只在作者显式配了才下发，
     # 省 payload 且让「没配过」与「配成默认值」在产物里可区分。
     chrome_cfg = cfg.get("chrome")
@@ -1824,6 +2000,13 @@ def normalize_config(raw, config_path, diag):
 
     modes, pins = normalize_modes(cfg, diag)
 
+    # statusRenderer 是声明，不是渲染器：只决定 check_dual_mode 走哪条分支。
+    renderer = cfg.get("statusRenderer", "sbk")
+    if renderer not in ("sbk", "custom"):
+        diag.err("config", "statusRenderer 只能是 \"sbk\"（SBK 自己渲染气泡内状态面板）或 "
+                 "\"custom\"（卡自己渲染协议块），当前 %r；已按 \"sbk\" 处理。" % (renderer,))
+        renderer = "sbk"
+
     base = Path(config_path).resolve().parent
     asset_dir = cfg.get("assetDir", "sbk")
     if not isinstance(asset_dir, str):
@@ -1853,6 +2036,8 @@ def normalize_config(raw, config_path, diag):
         "presetSources": load_presets(cfg.get("presets"), base, diag),
         "preset": cfg.get("preset") or "",
         "modes": modes,
+        # "sbk" | "custom"；custom 时 check_dual_mode 直接让位给卡侧渲染声明。
+        "statusRenderer": renderer,
         "pinnedFields": pins,
         "schema": normalize_schema(cfg.get("schema") or {}, diag),
         "protocolTag": cfg.get("protocolTag") or "状态",
@@ -1862,6 +2047,9 @@ def normalize_config(raw, config_path, diag):
         "sceneRules": scenes,
         "idBase": cfg.get("idBase", -1),
         "splitThreshold": cfg.get("splitThreshold", DEFAULT_SPLIT_THRESHOLD),
+        # 运行时白名单；None = 全量。类型/名字的合法性在 resolve_assets 里判定
+        # （那里能拿到完整的 ASSET_ORDER，错误信息才带得上可用模块清单）。
+        "assets": cfg.get("assets"),
     }
     th = out["splitThreshold"]
     if not isinstance(th, int) or th < 1000 or th > MAX_SOURCE_RULE:
@@ -2037,14 +2225,44 @@ def _warn_no_data_outlet(cfg, diag):
               % (cfg["protocolTag"], cfg["protocolTag"]))
 
 
-def check_dual_mode(cfg, diag, asset_dir=None):
+def check_dual_mode(cfg, diag, asset_dir=None, bundled=None):
     """气泡面板接缝一致性：modes.status 与「外壳场景规则」必须【同时】在或【同时】不在。
 
     函数名与诊断分类名沿用 1.0 的 dual_mode/「双模一致性」叫法（对外可见，不改）。
+    bundled 是本次真正打包的模块名（None = 调用方未提供，视为全量）：按需装配可能把
+    HUD 裁掉，而 status 的出口正好在 hud/hud-render 里，那种组合要单独提示。
+
+    statusRenderer="custom" 时整块接缝检查让位：B1/B2 的前提是「hydrate 是唯一渲染者」，
+    卡自己把协议块画成面板时该前提不成立。只按【声明】跳过，不猜哪条规则是自管外壳。
 
     返回诊断用的中间量 {cls, base, shells, baseOnly}，方便测试与 --verbose 复核。
     """
     snap_on = bool(cfg["modes"].get("status"))
+    if (cfg.get("statusRenderer") or "sbk") == "custom":
+        # 声明与开关必须互斥：两个渲染者写同一份状态块，实机就是两个面板。
+        if snap_on:
+            diag.err("双模一致性", "statusRenderer=custom 要求 modes.status=false"
+                     "（否则 SBK hydrate 与卡侧渲染双写，同一条状态块会被画两遍）。")
+            return {"cls": None, "base": None, "shells": [], "baseOnly": []}
+        # 只按声明跳过：不猜哪条规则是「自管外壳」，只看有没有规则真的去匹配协议块。
+        tag = cfg["protocolTag"]
+        hits = [sc for sc in cfg["sceneRules"]
+                if isinstance(sc, dict) and isinstance(sc.get("findRegex"), str)
+                and tag in sc["findRegex"]]
+        if hits:
+            diag.note("statusRenderer=custom：跳过 SBK 面板出口检查（%d 条规则匹配协议块）。"
+                      % len(hits))
+        else:
+            diag.warn("双模一致性", "statusRenderer=custom，但没有任何场景规则匹配协议块 "
+                      "<%s>…</%s>——协议块会原样留在正文里，没有渲染者。"
+                      % (tag, tag))
+        return {"cls": None, "base": None, "shells": [], "baseOnly": []}
+    # 按需装配的新坑：status 开着，但 hud.js / hud-render.js 没打包 → SBK.ui.snapshot
+    # 根本不存在，外壳规则再正确也不会被升级。这不是「外壳少了一条」而是「出口没装」。
+    if snap_on and bundled is not None and not ({"hud.js", "hud-render.js"} & set(bundled)):
+        diag.warn("双模一致性", "modes.status 已开，但本次装配没有打包 hud.js / hud-render.js"
+                  "——SBK.ui.snapshot 不存在，sbk-boot 不会订阅 mount/done，气泡内状态面板"
+                  "不会渲染。把这两个模块加进 assets，或关掉 modes.status。")
     # B2 与选择器无关，只看两个数据出口开关，故先判。chrome 不算出口。
     if not snap_on and not cfg["modes"].get("pinned"):
         _warn_no_data_outlet(cfg, diag)
@@ -2088,6 +2306,15 @@ def build(cfg, diag, strip=True):
     if not Path(adir).is_dir():
         diag.err("assets", "资源目录不存在：%s" % adir)
 
+    # ---- 0. 运行时装配计划：assets 白名单 ∪ 依赖闭包（省略 assets = 全量 19 个）----
+    # 只决定「打包哪些模块」，不改变规则顺序、拆条边界或 18000 门禁：模块仍按 ASSET_ORDER
+    # 装载、仍按完整 IIFE 边界装箱，所以默认全量的产物与 0.7.3 逐字节相同。
+    plan = resolve_assets(cfg, diag)
+    cfg["assetPlan"] = plan
+    explicit = plan["explicit"]
+    core_names = [n for n in plan["bundled"] if n in CORE_ASSETS]
+    ui_names = [n for n in plan["bundled"] if n in UI_ASSETS]
+
     rules, assets_report = [], {}
     rid = cfg["idBase"]
 
@@ -2121,22 +2348,25 @@ def build(cfg, diag, strip=True):
     layouts = []
 
     # ---- 2. sbk-core：内核/存储/编排/主题/设置，按完整模块边界自动装箱 ----
-    _, loaded, _ = load_assets(adir, CORE_ASSETS, diag, strip)
-    assets_report["sbk-core"] = loaded
+    _, core_loaded, _ = load_assets(adir, core_names, diag, strip, required=explicit)
+    assets_report["sbk-core"] = core_loaded
     core_rules, rid, core_layout = emit_script_rules(
-        rid, "sbk-core", mk["core"], loaded, threshold, diag, strip)
+        rid, "sbk-core", mk["core"], core_loaded, threshold, diag, strip)
     rules.extend(core_rules)
     layouts.extend(core_layout)
 
     # ---- 3. sbk-ui：协议/HUD 渲染/UI kit/panel/stage，顺序不可变 ----
-    _, loaded, missing = load_assets(adir, UI_ASSETS, diag, strip)
-    assets_report["sbk-ui"] = loaded
-    if loaded:
+    _, ui_loaded, missing = load_assets(adir, ui_names, diag, strip, required=explicit)
+    assets_report["sbk-ui"] = ui_loaded
+    if ui_loaded:
         ui_rules, rid, ui_layout = emit_script_rules(
-            rid, "sbk-ui", mk["ui"], loaded, threshold, diag, strip)
+            rid, "sbk-ui", mk["ui"], ui_loaded, threshold, diag, strip)
         rules.extend(ui_rules)
         layouts.extend(ui_layout)
-    else:
+    elif not ui_names:
+        # 白名单只列了内核模块：这是合法裁剪，不是「文件缺失」，故不按 WARN 报。
+        diag.note("sbk-ui 规则已省略：本次装配没有任何 ui-* 模块。")
+    elif not explicit:
         diag.warn("sbk-ui", "protocol.js/hud.js/ui.js 全部缺失——本条规则已省略（%s）。"
                   % "/".join(missing))
 
@@ -2156,7 +2386,8 @@ def build(cfg, diag, strip=True):
                      "功能栏入口与精简条都不会渲染。" % ("/".join(on), mk["hud"]))
 
     # ---- 5. sbk-boot：启动调用，排最后确保内核已定义 ----
-    rules.append(_rule(rid, "sbk-boot", mk["boot"], "<script>\n%s\n</script>" % boot_script(cfg, diag)))
+    rules.append(_rule(rid, "sbk-boot", mk["boot"], "<script>\n%s\n</script>"
+                  % boot_script(cfg, diag, "protocol.js" in plan["bundled"])))
     rid -= 1
 
     # ---- 6+. 场景规则 ----
@@ -2179,11 +2410,33 @@ def build(cfg, diag, strip=True):
         rules.append({"id": rid, "scriptName": name, "findRegex": fr, "replaceString": rs})
         rid -= 1
 
-    # ---- 7. 气泡面板接缝：modes.status 与外壳场景规则必须同时在/同时不在 ----
+    # ---- 7. 运行时装配记录：bundled / auto / skipped 进 diag，供报告与 --runtime-out ----
+    # 只统计【真正打包进正则】的模块（文件缺失的已在上面报过 ERROR）。
+    # 报告里是「说明」而不是 WARN：按需装配是正常配置，不是问题。
+    loaded_names = [e["name"] for e in assets_report["sbk-core"]] + \
+                   [e["name"] for e in assets_report["sbk-ui"]]
+    skipped = [n for n in ASSET_ORDER if n not in loaded_names]
+    diag.runtime = {
+        "total": len(ASSET_ORDER),
+        "explicit": bool(explicit),
+        "bundled": loaded_names,
+        "auto": [n for n in plan["auto"] if n in loaded_names],
+        "skipped": skipped,
+    }
+    if explicit:
+        diag.note("按需装配：bundled %d/%d, auto: %s, skipped: %s"
+                  % (len(loaded_names), len(ASSET_ORDER),
+                     ", ".join(diag.runtime["auto"]) or "无",
+                     ", ".join(skipped) or "无"))
+    else:
+        diag.note("按需装配：bundled %d/%d（未配置 assets，默认全量）"
+                  % (len(loaded_names), len(ASSET_ORDER)))
+
+    # ---- 8. 气泡面板接缝：modes.status 与外壳场景规则必须同时在/同时不在 ----
     # 放在场景规则装配之后：需要看全 cfg["sceneRules"] 才能判断外壳规则是否存在。
     # 结果只经 diag 上报，不塞进 assets_report——那个 dict 被 render_report 当
     # {规则名: [资源条目]} 遍历，塞异形值会让报告渲染崩。
-    check_dual_mode(cfg, diag, adir)
+    check_dual_mode(cfg, diag, adir, bundled=loaded_names)
 
     return rules, assets_report, layouts
 
@@ -2242,7 +2495,42 @@ def validate_rules(rules, cfg, diag):
     return metrics
 
 
-def validate_top_level(doc, diag):
+def scene_dynamic_triggers(cfg, diag):
+    """读取 sceneRules 的可选 dynamicTrigger 注记，返回规则名集合。
+
+    注记只用于跳过“可见规则永远匹配不到”的 WARN；它不进入 regex_scripts，
+    也不改变任何其他校验。空数组等同未标注。
+    """
+    names = set()
+    for i, sc in enumerate(cfg.get("sceneRules") or []):
+        if not isinstance(sc, dict) or "dynamicTrigger" not in sc:
+            continue
+        raw_name = sc.get("scriptName")
+        name = raw_name if isinstance(raw_name, str) else ""
+        where = "规则[%s]" % name if name.strip() else "sceneRules[%d]" % i
+        value = sc.get("dynamicTrigger")
+        if isinstance(value, str):
+            values, single = [value], True
+        elif isinstance(value, list):
+            values, single = value, False
+        else:
+            diag.err(where, "dynamicTrigger 必须是字符串或字符串数组。")
+            continue
+        valid = True
+        for j, item in enumerate(values):
+            prefix = "dynamicTrigger " if single else "dynamicTrigger 第 %d 项" % (j + 1)
+            if not isinstance(item, str):
+                diag.err(where, prefix + "必须是字符串。")
+                valid = False
+            elif not item.strip():
+                diag.err(where, prefix + "不能是空字符串。")
+                valid = False
+        if valid and values and name.strip():
+            names.add(name)
+    return names
+
+
+def validate_top_level(doc, diag, dynamic_triggers=None):
     """顶层 6 键 + 长度硬限（§6）。"""
     keys = set(doc.keys())
     want = {"chatVersion", "pageDepth", "statusbar", "beginning", "personality", "regex_scripts"}
@@ -2276,6 +2564,8 @@ def validate_top_level(doc, diag):
             continue          # 编译不了就不猜，check_slash_form 已另行告警
         if any(rx.search(t) for t in others):
             continue
+        if dynamic_triggers and r["scriptName"] in dynamic_triggers:
+            continue      # 作者声明由模型在运行时产出触发串：只跳过这条 dead-rule WARN
         diag.warn("规则[%s]" % r["scriptName"],
                   "会产出可见内容，但匹配式 %s 在 statusbar / beginning / 其他规则的 "
                   "replaceString 里都匹配不到——页面上永远不会出现。"
@@ -2301,8 +2591,16 @@ def render_report(doc, metrics, assets_report, diag, verbose=False):
     L.append("=" * 72)
     L.append("SBK 构建报告")
     L.append("=" * 72)
-    L.append("chatVersion=%s  pageDepth=%s  规则 %d 条（上限 %d）"
-             % (doc["chatVersion"], doc["pageDepth"], len(doc["regex_scripts"]), HARD["regexList"]))
+    total_rules = len(doc["regex_scripts"])
+    project_rules = getattr(diag, "project_rule_count", None)
+    if isinstance(project_rules, int):
+        project_rules = max(0, min(project_rules, total_rules))
+        L.append("chatVersion=%s  pageDepth=%s  规则 %d 条（项目 %d / SBK 运行时 %d；上限 %d）"
+                 % (doc["chatVersion"], doc["pageDepth"], total_rules,
+                    project_rules, total_rules - project_rules, HARD["regexList"]))
+    else:
+        L.append("chatVersion=%s  pageDepth=%s  规则 %d 条（上限 %d）"
+                 % (doc["chatVersion"], doc["pageDepth"], total_rules, HARD["regexList"]))
     L.append("statusbar %d/200  beginning %d/4000  personality %d 字符"
              % (utf16_len(doc["statusbar"]), utf16_len(doc["beginning"]), utf16_len(doc["personality"])))
     L.append("")
@@ -2383,12 +2681,14 @@ def build_document(config_path, strip=True, diag=None):
         raise BuildError("配置文件不是合法 JSON：%s" % exc)
 
     cfg = normalize_config(raw, p, diag)
+    dynamic_triggers = scene_dynamic_triggers(cfg, diag)
+    diag.project_rule_count = len(cfg.get("sceneRules") or [])
     rules, assets_report, layouts = build(cfg, diag, strip=strip)
     assets_report["__layout__"] = layouts
     check_split_base_markers(cfg, layouts, diag)
     doc = assemble(cfg, rules)
     metrics = validate_rules(rules, cfg, diag)
-    validate_top_level(doc, diag)
+    validate_top_level(doc, diag, dynamic_triggers)
 
     # 产出必须能过 python -m json.tool：自检一次「序列化 → 回读 → 内容等价」
     text = dumps_sbk(doc)
@@ -2417,6 +2717,8 @@ def main(argv=None):
                     help="不剥注释（默认剥：core+theme 带注释已逼近编辑器显示上限 20000）")
     ap.add_argument("--verbose", "-v", action="store_true", help="打印资源合并明细")
     ap.add_argument("--force", action="store_true", help="有普通 ERROR 仍写出（仅调试；不绕过宿主 CSS 校验及 18000 硬门禁）")
+    ap.add_argument("--runtime-out", metavar="PATH",
+                    help="把运行时装配清单（total/explicit/bundled/auto/skipped）写成 JSON，供工具层 inspect 读取")
     a = ap.parse_args(argv)
 
     try:
@@ -2433,6 +2735,18 @@ def main(argv=None):
         return 1
 
     out = Path(a.out)
+    # 清单先写：它比正则小得多，先落盘不会出现「正则新了、清单还是上一版」的空窗。
+    runtime_path = None
+    if a.runtime_out:
+        runtime_path = Path(a.runtime_out)
+        try:
+            if runtime_path.parent and str(runtime_path.parent) not in ("", "."):
+                runtime_path.parent.mkdir(parents=True, exist_ok=True)
+            with runtime_path.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(diag.runtime or {}, ensure_ascii=False, indent=2) + "\n")
+        except OSError as exc:
+            sys.stderr.write("写出运行时清单失败：%s\n" % exc)
+            return 2
     try:
         if out.parent and str(out.parent) not in ("", "."):
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -2442,6 +2756,11 @@ def main(argv=None):
         sys.stderr.write("写出失败：%s\n" % exc)
         return 2
     print("\n已写出：%s（%d 字节）" % (out, out.stat().st_size))
+    if runtime_path is not None:
+        rt = diag.runtime or {}
+        print("已写出运行时清单：%s（bundled %d/%d，auto %d 个）"
+              % (runtime_path, len(rt.get("bundled") or []), len(ASSET_ORDER),
+                 len(rt.get("auto") or [])))
     return 0
 
 

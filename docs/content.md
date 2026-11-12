@@ -40,7 +40,7 @@ project.json：
 | 原语 | 作用 |
 | --- | --- |
 | types | 实体类型与字段定义 |
-| fields | 字段：text / longtext / number / boolean / select / multiselect / list / ref / asset / color / json |
+| fields | 字段：text / longtext / number / boolean / select / multiselect / tags / list / ref / asset / color / json |
 | fieldSets | 可复用字段组 |
 | collections | 记录集合：characters、terms、logs…… |
 | singletons | 单例文档：说明、规则、配置 |
@@ -62,9 +62,12 @@ project.json：
 - to（ref 指向的 collection）
 - multiple（ref 多选）
 - itemType（list 的 text / number）
+- minItems / maxItems（tags / list 的项数限制）
 - unique
 
 字段 key 不能是 id，不能含空白；可以用中文，但推荐英文，视图里更好写。
+
+tags 与 multiselect 是两种语义：tags 的值是字符串数组，options / vocabulary 只用来给工作台建议提示，任何非空字符串都能写入；multiselect 的 options 是白名单，表外值会被拒绝。tags 的元素不能为空、数组内不能重复；可用 minItems / maxItems 限制项数。
 
 ## 数据
 
@@ -88,7 +91,19 @@ project.json：
 - 记录的 id 必填、唯一，默认小写字母/数字/ - / _。
 - 未知字段默认报错；不要用 json 当垃圾桶，只有真正不透明的配置才用。
 - ref 必须指向已存在的记录；primary 在集合非空时要求恰好一条。
-- 资产字段只接受 http(s) 外链或 data URL。
+- asset 字段可以写 `@资产名`（按 artwork.json 解析），也可以继续写 http(s) / data URL。
+- 记录顺序就是数组顺序：新记录追加到末尾，没有单独的 order 字段；用 `record_move` 或工作台拖拽调整。
+
+## 资产引用
+
+资产地址只在 `src/artwork.json` 维护一次，内容数据里写名字而不是复制 URL。
+
+- **asset 字段**：值写 `@立绘`。构建、检查、内容写入前按当前项目的资产表解析成 `src`；名字不存在报 `引用不存在的资产`。工作台保存的仍是 `@立绘`。
+- **其他字符串 / json 内部**：写 `{{asset:BGM}}`。构建 / 检查时展开成地址，未知名字直接报错，不会静默留下占位；源 `content.json` 不会被改写。
+- **SBK 配置**：`sbk.config.json` 的任意字符串（含 `sceneRules` 的 `replaceString`、`statusbar`）也支持 `{{asset:名}}`。先解析 `@file` 规则与 `sceneRules`，再展开资产占位。
+- **视图**：构建把已经解析过资产引用的 data 交给视图；也可以调用 `helpers.asset(name)` / `helpers.assetUrl(name)` 按名字查表，缺失会报错。
+
+`{{asset:名}}` 只展开成地址字符串，不生成规则；正文图片的 `{{art:名}}` 仍需按需生成规则。
 
 ## 工具
 
@@ -99,25 +114,31 @@ mmd_content action=summary
 mmd_content action=record_get collection=characters id=alan
 mmd_content action=record_put collection=characters record={...}
 mmd_content action=record_delete collection=characters id=alan
+mmd_content action=record_move collection=characters id=alan to=0
+mmd_content action=record_move collection=characters id=alan before=baizhi
+mmd_content action=record_move collection=characters id=alan after=baizhi
 mmd_content action=singleton_get singleton=guide
 mmd_content action=singleton_put singleton=guide singletonValue={...}
+mmd_content action=singleton_patch singleton=guide singletonPatch={...}
 mmd_content action=validate
 ```
 
 - schema_set 会写 schema、创建空数据文件，并把 project.json 的 content 切到 schema 模式。
 - record_put 会按类型字段默认值和集合 defaults 补齐；没有 id 时用 idPrefix 生成。
-- record_put / singleton_put 保存前跑 schema 校验；校验失败不落盘。
+- record_put / singleton_put / singleton_patch 保存前跑 schema 校验；校验失败不落盘。
+- `singleton_patch` 用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
+- record_move 用 `to`（0-based 最终下标）或 `before` / `after`（另一条记录）定位，三种方式互斥；越界、记录不存在都报错，返回新顺序的 id 列表。
 
 ## 工作台
 
 内容库有 schema 时，工作台「内容数据」提供：
 
-- **记录集合**：集合列表、记录搜索、新增、复制、上移/下移、删除；复制主项时会清空 primary 字段，避免两个主项。
+- **记录集合**：集合列表、记录搜索、新增、复制、上移/下移、拖拽排序、删除；列表显示真实序号，搜索过滤后仍按完整数组定位；复制主项时会清空 primary 字段，避免两个主项。
 - **导入 / 导出**：按集合导入 JSON 数组，同 id 覆盖、其余追加；导入只改当前编辑状态，点「保存数据」才落盘。
 - **单例文档**：说明、规则、配置等单例表单。
 - **视图**：列出 schema.views，直接编辑 src/views 下的文件，并显示每条视图被哪些 inject 规则引用；保存后重新构建生效。
 - **Schema**：类型 / 集合 / 单例 / JSON 四个页。
-  - 类型：增删类型、继承、fieldSets、字段表、字段详情（类型、必填、唯一、options、vocabulary、ref、multiple、min/max、默认值等）。
+  - 类型：增删类型、继承、fieldSets、字段表、字段详情（类型、必填、唯一、options、vocabulary、ref、multiple、min/max、minItems/maxItems、默认值等）；tags 字段在字段表显示建议项数量或「自由」，在详情里可编辑建议项与项数上下限。
   - 集合：type、idPrefix、min/max、标题/副标题/图片字段、primary、defaults、presets。
   - 单例：label、required、fieldSets、字段、defaults。
   - JSON：表单覆盖不到的属性在这里直接改。
@@ -145,10 +166,12 @@ schema：
 
 构建时：
 
-1. 校验 schema 与数据；
-2. 调用每个视图，拿到完整 replaceString；
-3. 按 inject 写入 sceneRules[scriptName]；
-4. 再追加资产规则。
+1. 解析 `@file` 规则与 `sceneRules`，展开其中的 `{{asset:名}}`；
+2. 校验 schema 与数据，把 asset 字段的 `@名` 与其余字符串的 `{{asset:名}}` 解析成地址；
+3. 调用每个视图，拿到完整 replaceString；
+4. 按 inject 写入 sceneRules[scriptName]。
+
+资产表只是登记簿，构建不会自动追加资产规则；需要 `{{art:名}}` 时用 `mmd_asset action=rule` 按需生成。
 
 helpers 提供：
 
@@ -157,6 +180,7 @@ helpers 提供：
 - js(text) / quote(text)
 - byId(collection, id)
 - collection(name) / singleton(name)
+- asset(name) / assetUrl(name)：按资产名返回 `{ name, src, type, note }` 或 `src`
 - wrapScript(text)
 
 也可以直接写 .txt / .html / .css 视图，插件只替换：
@@ -223,4 +247,4 @@ helpers 提供：
 - templates/content/lexicon/
 - templates/content/views-example/
 
-复制 schema 与数据后，用 mmd_content schema_set 写入，再用 record_* / singleton_* 编辑。
+复制 schema 与数据后，用 mmd_content schema_set 写入，再用 record_* / singleton_* / singleton_patch 编辑。

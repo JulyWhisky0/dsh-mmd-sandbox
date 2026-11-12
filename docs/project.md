@@ -54,6 +54,19 @@ projects/<slug>/
 - 单条规则 replaceString ≤ 20000 字符
 - 规则数 ≤ 130
 
+规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等）；例如真实项目 49 = 33 + 16。build / check 返回 `ruleCounts {total, project, runtime}`。`mmd_project action=rules` 仍只列项目规则。
+
+sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。示例见 [troubleshooting.md](troubleshooting.md#构建报规则会产出可见内容但匹配不到)。
+
+## SBK 运行时
+
+`src/sbk/` 在建卡时从插件复制，之后随卡冻结。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
+
+- `assets`：模块文件名数组。装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`，仍按固定顺序输出；省略时全量 19 个模块。写错模块名或运行时缺文件会在构建期报 ERROR。
+- `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。
+
+构建返回 `runtime { total, explicit, bundled, auto, skipped }`，同时写到 `.mmd/sbk-runtime.json`；它与 `ruleCounts.runtime`（运行时规则条数）不是一个东西。
+
 ## 资产表
 
 `src/artwork.json`：
@@ -68,7 +81,7 @@ projects/<slug>/
 }
 ```
 
-类型按扩展名 / data URL 推断，也可以显式写 `type`：`image`、`audio`、`video`、`other`。无扩展名的 CDN 地址建议显式写类型。图片在构建时生成 `{{art:名}}` 规则；音频、视频、其他只登记地址，由正文、规则或配置直接引用。
+类型按扩展名 / data URL 推断，也可以显式写 `type`：`image`、`audio`、`video`、`other`。无扩展名的 CDN 地址建议显式写类型。地址只在资产表维护一次：内容 `asset` 字段写 `@资产名`，其他内容 / SBK 字符串写 `{{asset:资产名}}`，构建时展开；未知名字会报错。构建不为资产生成任何规则：图片需要 `{{art:名}}` 时用 `mmd_asset action=rule` 生成候选规则并写进场景规则；其余类型只登记地址，由正文、规则或配置引用。
 
 只接受 `http(s)://` 外链或 data URL；项目不保存 `assets/` 本地文件。
 

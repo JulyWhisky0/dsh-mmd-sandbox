@@ -41,7 +41,9 @@ project.json：
 
 字段类型：
 
-text / longtext / number / boolean / select / multiselect / list / ref / asset / color / json
+text / longtext / number / boolean / select / multiselect / tags / list / ref / asset / color / json
+
+`tags` 是字符串数组：每项非空、数组内不重复；`options` / `vocabulary` 只是建议项，任何非空标签都能写入，可用 `minItems` / `maxItems` 限制项数。`select` / `multiselect` 的 options 是白名单，两者语义不同。
 
 字段 key 不能是 id，不能含空白。
 
@@ -59,7 +61,27 @@ text / longtext / number / boolean / select / multiselect / list / ref / asset /
 }
 ```
 
-未知字段默认报错。json 只给真正不透明的配置，不当垃圾桶。ref 必须存在；primary 在集合非空时恰好一条；asset 必须是外链或 data URL。
+未知字段默认报错。json 只给真正不透明的配置，不当垃圾桶。ref 必须存在；primary 在集合非空时恰好一条；asset 字段可以写 `@资产名` 或外链 / data URL。
+
+## 资产引用
+
+地址只在 `artwork.json` 里维护一次；内容数据不要复制 URL。
+
+- asset 字段写 `@立绘`：构建、检查、内容写入前按当前项目的资产表解析成 `src`；未知名字报 `引用不存在的资产`。工作台保存的仍是 `@立绘`。
+- 其他字符串或 json 内部写 `{{asset:BGM}}`：构建 / 检查时展开成地址；未知名字直接报错，不会留下占位。源 `content.json` 不会被改写。
+- 也继续接受 `https://` / `http://` / `data:` 地址，旧数据不用改。
+
+## 顺序
+
+数组顺序是唯一真源：新记录追加到末尾，构建与视图按数组顺序读取，没有单独的 order 字段。
+
+```text
+mmd_content action=record_move collection=characters id=alan to=0
+mmd_content action=record_move collection=characters id=alan before=baizhi
+mmd_content action=record_move collection=characters id=alan after=baizhi
+```
+
+`to` 是移动后的 0-based 最终下标；`before` / `after` 用另一条记录定位，三种方式互斥。返回新顺序的 id 列表。工作台记录列表可以直接拖拽，松开后只改本地顺序，点「保存数据」才写入 content.json。
 
 ## 工具
 
@@ -70,11 +92,17 @@ mmd_content action=summary
 mmd_content action=record_get collection=characters id=alan
 mmd_content action=record_put collection=characters record={...}
 mmd_content action=record_delete collection=characters id=alan
+mmd_content action=record_move collection=characters id=alan to=0
+mmd_content action=record_move collection=characters id=alan before=baizhi
+mmd_content action=record_move collection=characters id=alan after=baizhi
 mmd_content action=singleton_put singleton=guide singletonValue={...}
+mmd_content action=singleton_patch singleton=guide singletonPatch={...}
 mmd_content action=validate
 ```
 
 写前校验，失败不落盘。schema_set 会创建空数据文件并切换 project.json。
+
+`singleton_patch` 用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；合并后整体校验，失败不落盘，成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
 
 ## 视图
 
@@ -92,9 +120,9 @@ export default function render({ schema, data, helpers }) {
 }
 ```
 
-构建时先校验 schema/数据，再渲染视图，按 inject 写入 sceneRules，最后追加资产规则。
+构建时先解析 sceneRules 与 @file，并展开配置里的 `{{asset:名}}`；再校验内容数据（asset 字段的 `@名` 会检查资产是否存在），把数据里的 `@名` / `{{asset:名}}` 解析成地址，渲染视图，按 inject 写入 sceneRules；资产规则不会自动追加（需要时用 mmd_asset action=rule 按需生成）。
 
-helpers：json / esc / js / quote / byId / collection / singleton / wrapScript。
+helpers：json / esc / js / quote / byId / collection / singleton / wrapScript / asset / assetUrl。`asset(名)` 返回 `{ name, src, type, note }`，`assetUrl(名)` 返回 `src`；视图拿到的 data 已经解析过资产引用。
 
 .txt / .html / .css 视图支持 {{json}}、{{schema}}、{{data}}、{{collection:名字}}、{{singleton:名字}}、{{field:集合:记录id:字段}}。
 

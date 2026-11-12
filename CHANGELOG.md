@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.7.4
+
+- `src/sbk.config.json` 新增可选 `assets`（模块文件名数组）：只装配列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`，按固定装载顺序输出，书写顺序不影响产物；依赖闭包自动补齐并写进构建日志（`bundled N/19, auto: …`）。未知模块名或运行时缺文件在构建期报 ERROR，不再静默带病出包。
+- 省略 `assets` 时仍是全量 19 个模块，产物与 0.7.3 逐字节相同；按需装配的清单写到 `runtime` 清单文件，`mmd_build` 返回的 `runtime` / `projectSummary.runtime` 与构建日志给出 bundled / auto / skipped，`mmd_project action=inspect` 回模块清单。裁掉 `protocol.js` 时 `sbk-boot` 不再下发 `protocolTag`，避免每条消息在控制台打一条启动 WARN；全量构建的 boot payload 与 0.7.3 逐字节不变。
+- `statusRenderer`（`"sbk"` 默认 / `"custom"`）：声明状态面板由卡自己渲染。`custom` 要求 `modes.status=false`，跳过「`modes.status` 关着但 `sbk-snap` 仍产出 `--raw` 外壳」的 ERROR 与「协议块没有渲染出口」的 WARN，改为检查至少一条场景规则的 `findRegex` 含 `protocolTag`，没有则 WARN；非法取值报配置 ERROR 并回退 `sbk`。
+- `lib/vendor/sbk` 19 个模块与 `base.css` 的注释按契约重写：文件头只写职责 / 公开 / 依赖 / 坑，正文只留不变量与反直觉约束；删除外部资料引用、修复史、用户反馈叙事与体积史。剥掉注释后 19/19 文件字节与改前相同，`base.css` 剥注释字节相同；注释行 1018 → 291、注释字节占比 34.1% → 12.2%、emoji 109 → 0。风格约定见 `docs/comment-style.md`。
+- 测试：新增按需装配（默认一致、闭包补齐、未知模块、缺文件）与 `statusRenderer`（合法跳过、非法报错、无协议规则 WARN）用例；`npm test` 与 `npm run check:public` 通过。
+- 文档：`knowledge/sbk.md` 补 `assets` / `statusRenderer`，`docs/project.md` 补配置字段，README 与路线图同步。
+
+## 0.7.3
+
+- `sceneRules` 新增可选 `dynamicTrigger`（字符串或字符串数组）：它表示该可见规则由模型在运行时产出触发串，构建 / 检查只跳过这条规则自己的 dead-rule WARN；字符串不能为空、数组项不能为空，空数组等同未标注。
+- 注记不进入 `regex_scripts`，不改变 regex / worldbook / persona 任何产物字节，也不跳过 error、长度、语法、CSP、净化、预算等检查；没有注记时行为不变，不硬编码任何 scriptName。
+- 构建 / 检查报告的规则数拆成项目规则与 SBK 运行时规则：例如 49 = 33 + 16；build / check 返回 `ruleCounts {total, project, runtime}`，报告文案为「规则数 49 / 130（项目 33 / SBK 运行时 16）」。`mmd_project rules` 仍只列项目规则。
+- 工作台构建与静态检查卡片显示规则数拆分；`mmd_project action=rules|rule` 回显已标注规则的 `dynamicTrigger`（未标注省略），只读信息、不改产物；`dynamicTrigger` 的示例与「误标会掩盖真死规则」写入 skill knowledge、README 与排错文档。
+- 新增回归测试：无注记仍报 1 条 WARN，有注记只掉这条 WARN、三产物字节不变、regex 规则仍恰好四键、非法注记报错、`ruleCounts` 与 `projectRules` 一致。
+- 文档：协议标记不再「一律方括号」，改为「信封 + 字段」两层——默认信封 `<状态>…</状态>` 只给场景规则看（剥壳后标签消失），字段 `[键=值]` 剥壳不动、规则没命中也能按行解析；交给 SBK 原生 status / pinned / hydrate 的块仍用 `[状态]` + `键: 值`，因为那些路径读 textContent。选择表在 `knowledge/platform.md` §7.1，`SKILL.md`、`persona-opening.md`、`sbk.md`、`quality.md`、`build_sbk.py` 与 `lib/vendor/sbk/协议说明.md` §1.1 同步。
+
+## 0.7.2
+
+- 资产地址改为单一真源：schema 的 `asset` 字段支持 `@资产名`，内容数据任意字符串与 `sbk.config.json`（含 `sceneRules.replaceString`、`statusbar`）支持 `{{asset:资产名}}`；构建 / 检查按 `src/artwork.json` 解析成 `src`，未知名字报错，内容源文件不被改写。
+- 解析顺序固定为「先解析 `@file` 与 `sceneRules`，再展开资产占位」，规则文件里的占位同样生效；继续接受 http(s) / data URL。
+- `renderViews` helpers 增加 `asset(name)` / `assetUrl(name)`，视图收到的 data 已解析资产引用。
+- `mmd_content` 新增 `singleton_patch`（JSON Merge Patch）：对象递归合并、`null` 删除键、数组整体替换；合并后整体校验，失败不落盘，返回 `{ singleton, value, ...saved }`；`singleton_put` 仍为整份替换。
+- 工作台资产字段编辑器改为 `@资产名` 输入 + 当前项目资产建议列表 + 解析预览，保存仍写 `@资产名` 原值。
+- 工作台页与 `preview-inner.html` 顶部使用 `icon.svg` 的内联 data URI 作为 favicon，不依赖 `/favicon.ico` 路由。
+- 同步更新 `knowledge/artwork.md`、`knowledge/content.md`、`SKILL.md`、README、docs 与测试。
+
+## 0.7.1
+
+- 新增 `tags` 字段类型：值是字符串数组，每项非空且不重复；`options` / `vocabulary` 只作建议项，任何非空标签都能写入；支持 `minItems` / `maxItems`。
+- 工作台字段控件新增 tags 编辑器：已选标签胶囊可移除，未选建议项可一键添加，也可自由输入回车添加；字段表与字段详情显示建议 / 词表信息，字段编辑支持项数上下限。
+- `multiselect` 仍是白名单，本次不改其校验语义；文档补充 tags 与 multiselect 的区别。
+
+## 0.7.0
+
+- 资产表改为纯登记簿：构建、检查、预览不再为 `image` 资产生成 `mmd-art-*` 规则，也不再追加到 `sceneRules`；依赖自动规则的项目需要自己补规则，或改用 `mmd_asset action=rule` 按需生成。
+- `mmd_content` 新增 `record_move`（`to` 或 `before` / `after`）：数组顺序是唯一真源，返回新顺序；工作台记录列表支持拖拽排序并显示真实序号，保存链路不变。
+- `mmd_asset` 增加 `action`（默认 `list`）：`action=rule` 按资产名返回可直接写入 `sceneRules` 的 `{{art:名}}` 候选规则，支持 `template` / `className` / `alt` / `loading`；只读、不落盘，只接受 `image` 资产。
+- 引擎新增 `assetRule(root, slug, opts)`；`mmd_build` 工具描述明确「资产表只校验、不生成规则」。
+- `knowledge/artwork.md`、`SKILL.md`、`knowledge/regex.md`、README、docs 与工作台资产页提示同步为「登记簿 + 按需生成」。
+
 ## 0.6.0
 
 - 移除 legacy 内容库运行时、旧内容编辑器与旧内容渲染器：插件只支持 schema 内容库。

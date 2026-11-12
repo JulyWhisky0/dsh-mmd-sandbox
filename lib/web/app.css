@@ -140,6 +140,10 @@ textarea.code{width:100%;min-height:520px;resize:vertical;padding:14px 16px;font
 .char .cn{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .char .cm{font-size:10px;color:var(--dim)}
 .char .badge{font-size:9px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:4px;padding:0 4px;margin-left:5px}
+.char[draggable="true"]{cursor:grab}
+.char.dragging{opacity:.45}
+.char.drop-before{box-shadow:0 -2px 0 var(--accent)}
+.char.drop-after{box-shadow:0 2px 0 var(--accent)}
 .field-card{border:1px solid var(--line);border-radius:10px;padding:11px 12px;background:#12151a}
 .field-card .fh{display:flex;align-items:center;gap:8px}
 .field-card .fh b{font-size:12.5px}
