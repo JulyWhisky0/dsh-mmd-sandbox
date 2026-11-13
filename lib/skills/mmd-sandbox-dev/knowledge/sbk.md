@@ -44,7 +44,9 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 
 - 例：`"assets": ["core.js","core-store.js","core-boot.js","theme.js","theme-panel.js","ui.js","ui-panel.js","ui-nav.js","ui-icon.js"]` 只打包 9 个模块，模板卡运行时规则从 17 条降到 10 条、产物约 195KB → 98KB。
 - sbk-css（base.css）与 sbk-boot 恒在，不随 assets 变化；没有任何 ui-* 模块时 sbk-ui 规则整条省略。
-- 报告里记一条说明：`按需装配：bundled 9/19, auto: …（自动补齐的）, skipped: …`；`mmd_project` inspect 与 `mmd_build` 的报告都有 `runtime: {total, explicit, bundled, auto, skipped}` 模块清单（和按规则条数算的 `ruleCounts.runtime` 不是一回事）。
+- 报告里记一条说明：`按需装配：bundled 9/19, auto: …（自动补齐的）, skipped: …`；`mmd_project` inspect、`mmd_build` 与 `mmd_check` 顶层都有 `runtimeModules`（即 bundled 清单）和 `pluginVersion`；这和按规则条数算的 `ruleCounts.runtime` 不是一回事。
+- 构建开始时，`src/sbk/` 缺失的运行时文件会从插件补齐（已有文件不覆盖）；成功构建后只保留本次 bundled 的 `.js`，`base.css`、`协议说明.md` 与自定义文件不动，失败构建不裁剪。成功后 `restored` 只列 prune 后仍留在 `src/sbk/` 的文件；`pruned` 是完整删除清单。失败构建保留完整 `restored`、`pruned` 为 `[]`。
+- `runtime` 字段：`schemaVersion`、`pluginVersion`、`total`、`explicit`、`bundled`、`auto`、`skipped`、`hashes`（每个 bundled 模块的 sha256）、`restored`、`pruned`（本次补入 / 裁掉的文件名）。这些字段同时写进 `.mmd/sbk-runtime.json` 与 `.mmd/build.json`。`mmd_check` 发现清单里的 `pluginVersion` 与当前插件不同时给 `runtime-version` 警告（只看不改），重新构建后消失。
 - 显式白名单不静默跳过：assets 不是数组、空数组、含未知模块名、或 src/sbk 里缺了列出的文件，都直接 ERROR（未知模块会给近似名建议）。
 - modes.status 开着却没打包 hud.js / hud-render.js → WARN：SBK.ui.snapshot 不存在，气泡内状态面板不会渲染。要么把这两个加进 assets，要么关掉 modes.status。
 
@@ -211,6 +213,7 @@ build_sbk.py 产出一个 6 键 JSON：chatVersion=1、pageDepth=2、statusbar�
 - 自动拆条：splitThreshold 默认 18000 UTF-16 单位，按完整 IIFE / 完整 CSS 规则边界装箱，保持顺序；单模块或最终规则超 18000 直接 ERROR。
 - 所有正式产物剥注释；--force 不能绕过宿主 CSS 校验或 18000 门禁。
 - 构建报告把规则数拆成「项目 / SBK 运行时」：项目规则来自 sceneRules，运行时规则由 SBK（css/core/ui/hud/boot 等）生成；例如 49 = 33 + 16。build/check 的 `ruleCounts` 为 `{total, project, runtime}`；`mmd_project rules` 仍只列项目规则。
+- 报告返回 `artifacts`（三个产物的项目内路径、字节数、sha256）和 `ruleDiff`（相对上次构建的 added / removed / changed / unchanged；`mmd_build diff=true` 额外给逐条 entries），同样写入 `.mmd/build.json`（不含 entries）。`problems` 用稳定 `origin` / `code` 分类错误，`origin=rules` 的 `rule-dead` / `rule-script-syntax` / `rule-size` 是排查重点；构建器 ERROR 的 `x ` 行现在会被解析，`checkProject(build=true)` 失败时记 `build-failed` 并合并这些 problems，不再把失败构建报成 0 error。
 - 交付前跑 validate.py <out.json> --type regex --platform mmdsandbox，要求 0 错。
 - 产物走分离式路线，导入创卡页「导入正则」；personality 导入页不读，要手工粘贴。
 - 走 v2 整卡时：regex_scripts → data.extensions.regex_scripts、personality → data.description、世界书 → character_book。

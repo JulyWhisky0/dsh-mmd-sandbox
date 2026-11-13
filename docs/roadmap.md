@@ -11,46 +11,83 @@
 | 0.7.2 | `@资产名` 与 `{{asset:名}}` 单一引用、内容渲染 helpers 的 `asset()` / `assetUrl()`、`singleton_patch`、内置 favicon |
 | 0.7.3 | `dynamicTrigger` 注记（只抑制对应 dead-rule WARN）、`ruleCounts` 拆分为项目规则 / SBK 运行时规则 |
 | 0.7.4 | SBK 运行时 `assets` 按需装配（依赖闭包自动补齐、装配清单进构建报告）、`statusRenderer` 自管状态面板声明、SBK 模块注释契约化 |
+| 0.7.5 | 资产 `tags` 与 `list` / `group` 查询、`record_list` 分页投影排序过滤、build / check / inspect 统一 `ruleCounts` + `assetCount`、预览稳定 class 与 `mmd:ready` |
+| 0.7.6 | SBK 运行时自动补缺与按装配裁剪、显式资产组（`groups` / `groups_set` / `assetGroup`）、`singleton_patch` 的 `pointer` / `dryRun`、`mmd_project action=test_rule` |
+| 0.8.0 | 构建产物指纹 `artifacts` 与 `ruleDiff`（可选逐条 `entries`）、稳定错误分类 `problems`（origin / code，含 `build-failed` 与 `asset-json-invalid` 收口）、工作台 asset 前置校验与缩略图选择器、`pluginVersion` / `runtimeModules` 与 `runtime-version` 警告 |
 
 ## 计划
 
-### P0 资产分类：插件给能力，模型做判断
+### P0 资产元数据与查询（0.7.5 已交付）
 
-资产表目前只有 `type`（image / audio / video / other，按文件类型分）。卡侧还需要「用途」维度（立绘、表情差分、场景、Logo、BGM…），但各卡维度不同，插件不预置分类法。
+资产表目前只有 `type`（image / audio / video / other，按文件类型分）。卡侧需要「用途」维度（立绘、表情差分、场景、Logo、BGM…），但各卡维度不同，插件不预置分类法。
 
-- 资产条目新增可选 `tags: string[]`：自由字符串，不做枚举校验、不去重以外的归一化；缺省表示未分类。
-- `mmd_asset` 增加按 `tags` 过滤与分组动作（如 `group` / `filter`），返回时带 `tags` 与 `type`，由模型自己决定某个资产属于哪一类、要在哪里用。
-- 文档写明推荐流程：先 `mmd_asset` 读清单 → 模型按本卡需要定分类 → 用 `mmd_asset action=...` 或工作台写回 tags，再决定是否 `action=rule` 生成正文图片规则。
-- 验收：未分类的资产不影响构建；按 tags 过滤能取到目标资产；示例里出现一次完整的「模型自行分类」流程。
+- 资产条目新增可选 `tags: string[]` 与 `note`；tags 是自由字符串，不做枚举校验，缺省表示未分类。
+- `mmd_asset action=list` 支持按 `type` / `tag` / 关键词过滤；`action=group` 按标签或类型分组返回。
+- 工作台资产条目加标签编辑；文档写明「模型读清单 → 自行分类 → 写回 tags」的流程。
+- 验收：未打标签的资产照常构建；按标签能筛出目标资产；分类由模型判断。
 
-### P1 资产组（立绘组）
+### P0 内容批量读取（0.7.5 已交付）
 
-现在一张卡的多立绘靠内容字段 `portrait` + `portraitAlt` 两槽，视图拼数组，第三张就要改 schema 和视图。
+- `mmd_content action=record_list`：`collection` + `offset` / `limit` + `fields` 投影 + `sort` / `order` + 简单过滤，返回 `total` / `items` / `nextOffset`。
+- 验收：批量核对几十条记录时不再整份读 `content.json`；分页边界与空集合有测试。
 
-- 资产 / 内容字段支持「一组图」：顺序、默认位、可选标题；内容数据引用组名而不是逐个字段。
-- 视图 helpers 提供组的解析结果（数组 + 默认项），切换逻辑留在卡侧。
-- 验收：三张以上立绘不改 schema；构建产物与现有两槽写法兼容。
+### P0 统计口径统一（0.7.5 已交付）
 
-### P1 内容读取
+- `mmd_project action=inspect` 返回与 `build` / `check` 同源的 `ruleCounts`（total / project / runtime），并补 `assetCount`。
+- 验收：同一项目三个入口的规则数完全一致。
 
-- `mmd_content action=record_list`：分页、字段投影、按字段排序，供批量核对（如 37 个角色逐字段回归），不必整份读 `content.json`。
-
-### P1 预览可测试性
+### P0 预览可测试性（0.7.5 已交付）
 
 预览是唯一能验证渲染与交互的入口，但自动化只能靠 DOM 结构猜层级（如 `sbk-dk__tab` 与 `.cm-tab` 同名不同层）。
 
-- 为 SBK 与工作台分区提供稳定的分区 class（按角色而不是样式命名），或暴露 `sbk:ready` 就绪事件。
-- 净化会删除自写 `data-*`，所以只约定 class 与事件，不引入测试专用属性。
+- 预览侧没有额外的 `document.querySelector` 补丁；`mmdsandbox-sim.js` 里的是平台 message scope 模拟，保留。给内容区、页签、面板加按角色命名的稳定 class。
+- boot 完成后派发 `mmd:ready` 事件；`mmd_preview` 返回就绪事件名与推荐选择器。
+- 净化会删除自写 `data-*`，只约定 class 与事件。
+- 验收：自动化脚本无需 `document.body.querySelector` 兜底；稳定 class 在各分区可用。
 
-### P1 报告口径
+### P1 运行时按装配结果落盘（0.7.6 已交付）
 
-- `mmd_project action=inspect` 返回 `ruleCounts`，与 `build` / `check` 一致，避免同一项目三种规则条数。
+- `src/sbk/` 只保留 `assets` 闭包内的模块；缺失模块在构建时从插件补入（不覆盖本地修改），成功构建后裁剪未打包的 `.js`，失败不裁剪；`runtime` 记录每个 bundled 模块的 sha256 与本次 restored / pruned。
+- 验收：默认构建字节不变；`src/sbk/` 从 19 个文件降到实际模块数；给 `assets` 加一个模块能自动补文件并成功构建。
 
-### P2 细节
+### P1 资产组（0.7.6 已交付）
 
-- `singleton_patch` 支持 JSON Pointer 路径与 `dryRun`，减少整份替换的风险。
-- 工作台 asset 字段即时校验 `@引用`，不必等 build 才报「引用不存在的资产」。
-- 预览首屏 skeleton，避免几十张卡图同时解码时的空白与布局跳动。
+- `artwork.json` 顶层 `groups` 支持有序组（`key` / 可选 `label` / 可选 `default` / `items`），视图 helper `assetGroup(key)` 返回 `{ key, label, items, default }`，切换逻辑留在卡侧。
+- `mmd_asset action=group groupBy=group` 查询，`action=groups_set` 只改 `groups`；`saveArtwork` 省略 `groups` 时保留并过滤。
+- 验收：三张以上立绘不改 schema；现有两槽写法保持兼容。
+
+### P1 `singleton_patch` 精确路径与 dry run（0.7.6 已交付）
+
+- 支持 RFC 6901 `pointer` 与 `op=set|remove|add`；`dryRun: true` 返回 `wouldChange` / `changes` 但不落盘。
+- 验收：非法路径与校验失败时文件不变；dry run 结果与真实写入一致。
+
+### P1 规则样例验证（0.7.6 已交付）
+
+- `mmd_project action=test_rule`：传入样例文本，返回匹配区间、捕获组、全量 matchCount 与替换后可见内容，并对账 expectedMatches；可与 `dynamicTrigger` 注记配合。
+- 验收：普通规则与运行时规则都能给出可复现结果，不改产物。
+
+### P2 构建报告补产物指纹（0.8.0 已交付）
+
+- `mmd_build` 返回 `artifacts`（路径、字节数、sha256）与规则变更摘要；可选 `diff` 只报告变化，不重写产物。
+- 0.7.6 元数据收口：成功构建后 `runtime.restored` 只记录 prune 后仍存在的文件，`pruned` 保持完整；失败构建保留完整 `restored`、`pruned=[]`。
+
+### P2 错误分类（0.8.0 已交付）
+
+- errors / warnings 增加稳定的 `origin`（schema / content / sbk / rules / assets）与 `code`，自动化不再靠匹配中文文案。
+
+### P2 工作台前置校验（0.8.0 已交付）
+
+- asset 字段输入 `@名` 时即时查资产表；资产选择器带缩略图；标签编辑与 `vocabularies` 建议分离。
+
+### P2 版本可见（0.8.0 已交付）
+
+- build / check 返回 `pluginVersion` 与实际装配的模块清单；卡内运行时与插件版本不一致时给一条 warn，只提示，不自动改卡。
+
+### 建议节奏
+
+- **0.7.5（已交付）**：资产元数据与查询、内容批量读取、统计口径统一、预览可测试性。
+- **0.7.6（已交付）**：运行时按装配落盘、资产组、`singleton_patch` 精确路径、规则样例验证。
+- **0.8.0（已交付）**：构建报告、错误分类、工作台前置校验、版本可见。
 
 ## 不做
 

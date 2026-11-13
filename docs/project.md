@@ -44,7 +44,64 @@ projects/<slug>/
 - `.mmd/worldbook.json`
 - `.mmd/regex.json`
 
-直接导入 MMD 沙盒模式。`.mmd/` 不进 git，随时可重建。
+直接导入 MMD 沙盒模式。`.mmd/` 不进 git，随时可重建。构建返回 `artifacts`，每项为 `{ name, file, bytes, sha256 }`（`file` 是项目内相对路径，如 `.mmd/regex.json`），并写进 `.mmd/build.json` 供后续核对：
+
+```json
+{
+  "artifacts": [
+    { "name": "regex.json", "file": ".mmd/regex.json", "bytes": 581458, "sha256": "…" },
+    { "name": "worldbook.json", "file": ".mmd/worldbook.json", "bytes": 170687, "sha256": "…" },
+    { "name": "persona.txt", "file": ".mmd/persona.txt", "bytes": 10467, "sha256": "…" }
+  ]
+}
+```
+
+同一份文件有字节数或 sha256 变化就说明产物被实际改动；用它可以区分「构建成功但内容没变」和「真的变了」。
+
+## 构建报告与错误分类
+
+`mmd_build` 与 `mmd_check` 都返回稳定的 `problems` 数组，每项：
+
+```json
+{
+  "level": "error",
+  "origin": "rules",
+  "code": "rule-script-syntax",
+  "message": "规则[broken-script] 脚本语法错误：…",
+  "rule": "broken-script",
+  "line": 3
+}
+```
+
+- `level` 只有 `error` / `warning`。
+- `origin` 固定枚举：`project`（人设 / 开场白 / 世界书）、`schema`（内容库结构）、`content`（内容数据与视图）、`assets`（资产表与资产组）、`rules`（场景规则与脚本语法）、`sbk`（SBK 配置与运行时装配）、`build`（构建器与产物）、`runtime`（卡内运行时版本）、`preview`（预览）。
+- `code` 至少覆盖 `rule-dead`、`rule-script-syntax`、`rule-size`、`asset-problem`、`content-problem`、`sbk-problem`、`build-problem`、`build-failed`、`asset-json-invalid`、`runtime-version`；自动化按 `origin + code` 分支，不匹配中文文案。
+- `rule` / `line` 仅在能定位时出现；`message` 保留可读文案，用于展示。
+
+构建器日志里的 `WARNING` 与 `ERROR` 都会被解析；规则名、资产名等会被归到对应 `origin`。构建器只给了数量而没给逐条文案时，会出现一条 `build-problem`，message 为「构建器报告 N 条错误（见 build.log）」，不会静默。 `mmd_build` 工具遇到可分类失败会返回 `ok=false` 与 `problems`，不写新产物；脚本语法错误时构建器仍会跑完（保留 dead-rule 等 WARN），随后恢复旧的 `.mmd/regex.json` / `worldbook.json` / `persona.txt` / `sbk-runtime.json`，只更新 `.mmd/build.log` 与失败 `.mmd/build.json`。只有无法分类的环境异常才抛出。`build_sbk.py` 以非零退出（例如配置错误）时也会写 `.mmd/build.log`，`buildProject` 的异常带 `problems`；`mmd_check build=true` 会合并这些分类，同时保留一条 `build-failed`。
+
+`checkProject` 的每项 `checks` 也带 `origin`，顶层 `problems` 是所有非 ok 检查的映射。`mmd_check` 带 `build=true` 时，构建失败会记 `build-failed`（`origin=build`）并合并构建器 `problems`；构建成功才记 `ok`。资产表 JSON 损坏时 `mmd_build` 直接失败（`origin=assets`、`code=asset-json-invalid`），不继续构建、不覆盖旧产物。
+
+## 规则变更摘要
+
+构建前会读旧的 `.mmd/regex.json`，按 `scriptName` 为每条规则算指纹 `sha256(JSON.stringify({ findRegex, replaceString }))`；构建后返回 `ruleDiff`：
+
+```json
+{
+  "firstBuild": false,
+  "total": 49,
+  "added": 1,
+  "removed": 0,
+  "changed": 1,
+  "unchanged": 47,
+  "addedRules": ["new-rule"],
+  "removedRules": [],
+  "changedRules": ["mmd-snap"],
+  "truncated": false
+}
+```
+
+规则名数组各最多 50 条，超出时 `truncated: true`。`mmd_build` 传 `diff: true` 时额外返回 `entries`，逐条给 `{ scriptName, kind: "added" | "removed" | "changed", before?, after? }`，`before` / `after` 是指纹前 12 位；`diff` 只影响返回值，不写文件、不改产物。`.mmd/build.json` 只保存摘要，不保存 `entries`。
 
 ## 平台上限
 
@@ -54,7 +111,7 @@ projects/<slug>/
 - 单条规则 replaceString ≤ 20000 字符
 - 规则数 ≤ 130
 
-规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等）；例如真实项目 49 = 33 + 16。build / check 返回 `ruleCounts {total, project, runtime}`。`mmd_project action=rules` 仍只列项目规则。
+规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等）；例如真实项目 49 = 33 + 16。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则。
 
 sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。示例见 [troubleshooting.md](troubleshooting.md#构建报规则会产出可见内容但匹配不到)。
 
@@ -65,7 +122,28 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 - `assets`：模块文件名数组。装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`，仍按固定顺序输出；省略时全量 19 个模块。写错模块名或运行时缺文件会在构建期报 ERROR。
 - `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。
 
-构建返回 `runtime { total, explicit, bundled, auto, skipped }`，同时写到 `.mmd/sbk-runtime.json`；它与 `ruleCounts.runtime`（运行时规则条数）不是一个东西。
+构建返回 `runtime`，同时写到 `.mmd/sbk-runtime.json`：
+
+```json
+{
+  "schemaVersion": 1,
+  "pluginVersion": "0.8.0",
+  "total": 19,
+  "explicit": false,
+  "bundled": ["core.js", "…"],
+  "auto": [],
+  "skipped": [],
+  "hashes": { "core.js": "sha256…" },
+  "restored": [],
+  "pruned": []
+}
+```
+
+- 构建开始时，`lib/vendor/sbk` 中缺失的文件会补进 `src/sbk/`，已有文件不覆盖；`restored` 记录本次补入、且构建成功后仍在 `src/sbk/` 的文件名。若补入的模块随后被 `assets` 裁剪，不会留在 `restored` 里。
+- 构建成功后，只保留本次 `assets` 闭包内的 `.js`；`base.css`、`协议说明.md` 与自定义文件保留，`pruned` 记录本次删掉的模块（完整清单，不受 `restored` 过滤影响）。构建失败不裁剪，`restored` 保留本次补入的全部文件名，`pruned` 为 `[]`。
+- `hashes` 是本次 `bundled` 模块在磁盘上的 sha256；`pluginVersion` 是写出这份清单时的插件版本（来自 `package.json`）。
+- 它与 `ruleCounts.runtime`（运行时规则条数）不是一个东西。`mmd_project action=inspect`、`mmd_build`、`mmd_check` 顶层都返回 `pluginVersion` 与 `runtimeModules`（即清单里的 `bundled`，没有清单时为 `[]`），便于核对卡内运行时是否与当前插件一致。
+- `mmd_check` 发现 `.mmd/sbk-runtime.json` 的 `pluginVersion` 与当前插件版本不同时，加一条 `runtime-version` 警告（`origin=runtime`）：「卡内运行时由插件 X 构建，当前插件 Y；重新构建可对齐」。只提示，不自动改卡；没有清单不报；重新构建后消失。
 
 ## 资产表
 
@@ -74,14 +152,29 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```json
 {
   "items": [
-    { "name": "邻居", "src": "https://example.com/neighbor.jpg" },
-    { "name": "BGM", "src": "https://example.com/bgm.mp3" },
+    { "name": "邻居", "src": "https://example.com/neighbor.jpg", "tags": ["立绘", "邻居"] },
+    { "name": "BGM", "src": "https://example.com/bgm.mp3", "tags": ["音乐"] },
     { "name": "开场", "src": "https://example.com/opening.mp4", "type": "video" }
+  ],
+  "groups": [
+    { "key": "cast", "label": "主演", "default": "邻居", "items": ["邻居"] },
+    { "key": "audio", "items": ["BGM"] }
   ]
 }
 ```
 
 类型按扩展名 / data URL 推断，也可以显式写 `type`：`image`、`audio`、`video`、`other`。无扩展名的 CDN 地址建议显式写类型。地址只在资产表维护一次：内容 `asset` 字段写 `@资产名`，其他内容 / SBK 字符串写 `{{asset:资产名}}`，构建时展开；未知名字会报错。构建不为资产生成任何规则：图片需要 `{{art:名}}` 时用 `mmd_asset action=rule` 生成候选规则并写进场景规则；其余类型只登记地址，由正文、规则或配置引用。
+
+`tags` 是可选的自由字符串数组：保存时 trim、拒绝空项、去重并保留首次顺序；它不参与构建，只用于 `mmd_asset action=list/group` 过滤与分组。标签没有词表白名单，`tags: []` 等同省略。
+
+`groups` 是可选的显式资产组，顺序即展示顺序：
+
+- 每组 `{ key, label?, default?, items }`；`key` 非空且全表唯一，`label` 省略时等于 `key`。
+- `items` 非空，引用 `items` 里已有的资产名，组内不能重复；一个资产可以属于多个组。
+- `default` 必须在组内；省略或失效时读取结果取组内第一项。
+- `mmd_asset action=group groupBy=group` 先套用 type/tag/keyword 过滤，再按组返回，过滤后空组省略；`default` 返回资产摘要或 null。
+- `mmd_asset action=groups_set` 只覆盖 `groups`，资产 `items` 原样写回；`saveArtwork` 显式传 `groups` 时严格校验，省略时保留现有组并过滤已删资产与空组，传 `[]` 清空。
+- 视图用 `helpers.assetGroup(key)` 取 `{ key, label, items, default }`；组不存在直接报错。
 
 只接受 `http(s)://` 外链或 data URL；项目不保存 `assets/` 本地文件。
 

@@ -98,12 +98,25 @@ tags 与 multiselect 是两种语义：tags 的值是字符串数组，options /
 
 资产地址只在 `src/artwork.json` 维护一次，内容数据里写名字而不是复制 URL。
 
-- **asset 字段**：值写 `@立绘`。构建、检查、内容写入前按当前项目的资产表解析成 `src`；名字不存在报 `引用不存在的资产`。工作台保存的仍是 `@立绘`。
+- **asset 字段**：值写 `@立绘`。构建、检查、内容写入前按当前项目的资产表解析成 `src`；名字不存在报 `引用不存在的资产`。工作台保存的仍是 `@立绘`。工作台里输入 `@名` 会即时标红缺失项，保存前还会扫描所有 asset 字段的 `@引用`，有缺失就提示并阻止保存。
 - **其他字符串 / json 内部**：写 `{{asset:BGM}}`。构建 / 检查时展开成地址，未知名字直接报错，不会静默留下占位；源 `content.json` 不会被改写。
 - **SBK 配置**：`sbk.config.json` 的任意字符串（含 `sceneRules` 的 `replaceString`、`statusbar`）也支持 `{{asset:名}}`。先解析 `@file` 规则与 `sceneRules`，再展开资产占位。
-- **视图**：构建把已经解析过资产引用的 data 交给视图；也可以调用 `helpers.asset(name)` / `helpers.assetUrl(name)` 按名字查表，缺失会报错。
+- **视图**：构建把已经解析过资产引用的 data 交给视图；也可以调用 `helpers.asset(name)` / `helpers.assetUrl(name)` 按名字查表，缺失会报错。`asset(name)` 返回 `{ name, src, type, note, tags }`，tags 始终是数组。
 
 `{{asset:名}}` 只展开成地址字符串，不生成规则；正文图片的 `{{art:名}}` 仍需按需生成规则。
+
+## 批量读取
+
+校对大量记录时用 `record_list`，不要整读 `content.json`：
+
+```text
+mmd_content action=record_list collection=characters
+mmd_content action=record_list collection=characters offset=0 limit=20 fields=[id,name,role]
+mmd_content action=record_list collection=characters sort=name order=desc
+mmd_content action=record_list collection=characters filter={role:"主角"}
+```
+
+返回 `{ total, offset, limit, items, nextOffset, fields }`；`total` 是过滤后的条数，`nextOffset=null` 表示末页。`offset` 默认 0，`limit` 默认 50（1..200），`fields` 投影自动包含 `id`，`sort` 支持顶层字段或 `id`，`order` 只接受 `asc` / `desc`（空值始终最后），`filter` 为等值过滤（数组字段传标量=包含、传数组=全部包含）。未知 collection / 字段或非法参数直接报错。
 
 ## 工具
 
@@ -111,6 +124,7 @@ tags 与 multiselect 是两种语义：tags 的值是字符串数组，options /
 mmd_content action=schema_get
 mmd_content action=schema_set schema={...}
 mmd_content action=summary
+mmd_content action=record_list collection=characters offset=0 limit=20
 mmd_content action=record_get collection=characters id=alan
 mmd_content action=record_put collection=characters record={...}
 mmd_content action=record_delete collection=characters id=alan
@@ -120,13 +134,19 @@ mmd_content action=record_move collection=characters id=alan after=baizhi
 mmd_content action=singleton_get singleton=guide
 mmd_content action=singleton_put singleton=guide singletonValue={...}
 mmd_content action=singleton_patch singleton=guide singletonPatch={...}
+mmd_content action=singleton_patch singleton=guide pointer=/data/intro value="新开场"
+mmd_content action=singleton_patch singleton=guide pointer=/data/moods/- op=add value="雨夜"
+mmd_content action=singleton_patch singleton=guide pointer=/data/old op=remove
+mmd_content action=singleton_patch singleton=guide pointer=/data/nested/b value=20 dryRun=true
 mmd_content action=validate
 ```
 
 - schema_set 会写 schema、创建空数据文件，并把 project.json 的 content 切到 schema 模式。
 - record_put 会按类型字段默认值和集合 defaults 补齐；没有 id 时用 idPrefix 生成。
 - record_put / singleton_put / singleton_patch 保存前跑 schema 校验；校验失败不落盘。
-- `singleton_patch` 用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
+- `singleton_patch` 默认用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
+- 也可以传 RFC 6901 `pointer` 精确改一处，`op` 取 `set`（默认）/ `remove` / `add`。`pointer` 与 `singletonPatch` 二选一；`op` 只能和 `pointer` 一起用。支持 `~` 转义、数组下标、`-` 追加与根路径（根只能替换为对象，不能 remove）。
+- `dryRun=true` 时完整归一化并跑 schema 校验，返回 `{ dryRun: true, wouldChange, changes, truncated }`；不返回整份单例、不写文件。`changes` 最多 50 条，`truncated=true` 表示还有更多。`changes` 的 path 用 JSON Pointer 形式。
 - record_move 用 `to`（0-based 最终下标）或 `before` / `after`（另一条记录）定位，三种方式互斥；越界、记录不存在都报错，返回新顺序的 id 列表。
 
 ## 工作台
@@ -136,6 +156,7 @@ mmd_content action=validate
 - **记录集合**：集合列表、记录搜索、新增、复制、上移/下移、拖拽排序、删除；列表显示真实序号，搜索过滤后仍按完整数组定位；复制主项时会清空 primary 字段，避免两个主项。
 - **导入 / 导出**：按集合导入 JSON 数组，同 id 覆盖、其余追加；导入只改当前编辑状态，点「保存数据」才落盘。
 - **单例文档**：说明、规则、配置等单例表单。
+- **字段控件**：asset 字段保留手动输入与 datalist，并带缩略图选择器（图片懒加载；音视频 / 其他显示图标或文字），点击写入 `@资产名`；tags 字段拆成「已选 / 建议 / 自由输入」三块，建议项点击加入，自由输入回车添加；multiselect 仍是白名单多选。
 - **视图**：列出 schema.views，直接编辑 src/views 下的文件，并显示每条视图被哪些 inject 规则引用；保存后重新构建生效。
 - **Schema**：类型 / 集合 / 单例 / JSON 四个页。
   - 类型：增删类型、继承、fieldSets、字段表、字段详情（类型、必填、唯一、options、vocabulary、ref、multiple、min/max、minItems/maxItems、默认值等）；tags 字段在字段表显示建议项数量或「自由」，在详情里可编辑建议项与项数上下限。
@@ -173,6 +194,8 @@ schema：
 
 资产表只是登记簿，构建不会自动追加资产规则；需要 `{{art:名}}` 时用 `mmd_asset action=rule` 按需生成。
 
+构建与检查返回统一的 `problems`：内容数据字段缺失或类型错误归 `origin=content`、`code=content`，schema 本身不合法归 `origin=schema`、`code=content-schema`，资产引用（`@名` / `{{asset:名}}`）不存在归 `origin=assets`、`code=asset-ref`。`mmd_check build=true` 构建失败时还会带 `build-failed`；按 `origin + code` 分支即可定位，不必匹配中文文案。
+
 helpers 提供：
 
 - json(value, indent)
@@ -180,7 +203,8 @@ helpers 提供：
 - js(text) / quote(text)
 - byId(collection, id)
 - collection(name) / singleton(name)
-- asset(name) / assetUrl(name)：按资产名返回 `{ name, src, type, note }` 或 `src`
+- asset(name) / assetUrl(name)：按资产名返回 `{ name, src, type, note, tags }` 或 `src`
+- assetGroup(key)：按显式资产组 key 返回 `{ key, label, items, default }`；items 是资产摘要数组，default 是摘要或 null；组不存在、key 为空都直接报错
 - wrapScript(text)
 
 也可以直接写 .txt / .html / .css 视图，插件只替换：

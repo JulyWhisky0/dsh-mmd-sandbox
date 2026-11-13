@@ -3511,6 +3511,30 @@ SANDBOX_PANEL_SCAFFOLD = (
     '</script>'
 )
 
+# 预览就绪契约：沙盒 sim 在 DOMContentLoaded 里 boot；这里再等两帧，确保
+# SDK、作者脚本和面板脚手架都跑完，再派发 mmd:ready 并打上稳定 class。
+# 自动化应使用这些 class / 事件，而不是靠 document.body.querySelector 兜底。
+SANDBOX_READY_SCAFFOLD = (
+    '<script data-preview-ready="1">'
+    "(function(){var D=document;var fired=false;"
+    "var SELECTORS={root:'.mmd-preview-root',page:'.mmd-preview-page',"
+    "tabs:'.mmd-preview-tabs',content:'.mmd-preview-content',"
+    "messages:'.mmd-preview-messages',composer:'.mmd-preview-composer',"
+    "panel:'.mmd-preview-panel'};"
+    "function mark(){if(fired)return;fired=true;"
+    "var panels=D.querySelectorAll('.pano-host-popup');"
+    "for(var i=0;i<panels.length;i++)panels[i].classList.add('mmd-preview-panel');"
+    "D.documentElement.classList.add('mmd-preview-ready');"
+    "window.__MMD_PREVIEW_READY__=true;"
+    "var detail={readyEvent:'mmd:ready',selectors:SELECTORS};"
+    "try{D.dispatchEvent(new CustomEvent('mmd:ready',{bubbles:true,detail:detail}));}catch(e){}"
+    "}"
+    "function later(){requestAnimationFrame(function(){requestAnimationFrame(mark);});}"
+    "if(D.readyState==='loading'){D.addEventListener('DOMContentLoaded',later);}else{later();}"
+    "})()"
+    '</script>'
+)
+
 
 def _host_popup(name, title, note, body=""):
     """历史布局样本移至外层宿主；开放根可经静态CSS转发换肤。"""
@@ -3924,9 +3948,9 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat"):
         page = (
             '%(runtime)s'
             '%(hoisted)s'
-            '<div class="pano-sandbox-host">'
-            '<div class="page"%(root)s>'
-            '<header class="topTabbar"%(header)s>'
+            '<div class="pano-sandbox-host mmd-preview-root">'
+            '<div class="page mmd-preview-page"%(root)s>'
+            '<header class="topTabbar mmd-preview-tabs"%(header)s>'
             '<button class="pano-head-back" type="button" title="返回"%(header_back)s>‹</button>'
             '<div%(header_title)s>SBK 沙盒预览</div>'
             '<div%(header_actions)s>'
@@ -3936,8 +3960,8 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat"):
             '<button class="pano-head-action" type="button" title="刷新">↻</button>'
             '</div>%(header_extra)s</header>'
             '%(statusbar)s'
-            '<main class="chat chat-bg pano-chat" id="pano-chat"%(messages)s>'
-            '<div class="chat-body"%(list)s>'
+            '<main class="chat chat-bg pano-chat mmd-preview-content" id="pano-chat"%(messages)s>'
+            '<div class="chat-body mmd-preview-messages"%(list)s>'
             # 顶部角色描述块（两态都显示）
             '%(roleintro)s'
             '<div data-chat="list-spacer"></div>'
@@ -3975,7 +3999,7 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat"):
             '%(historyloading)s'
             '<div data-slot="left"></div><div data-slot="right"></div>'
             '%(stage)s'
-            '<footer class="chat-bottom chat-input-scope pano-input-bar"%(composer)s>'
+            '<footer class="chat-bottom chat-input-scope pano-input-bar mmd-preview-composer"%(composer)s>'
             '%(toolbar)s'
             # 底栏：真实钩子名（[data-chat=shortcut] / instruction-bar / composer-row /
             # composer-field / assistant / model-chip / more），作者按手册写选择器能命中。
@@ -4029,12 +4053,14 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat"):
             '</div></div>'
             '%(sendscaffold)s'
             '%(panelscaffold)s'
+            '%(readyscaffold)s'
         ) % dict(hooks, runtime=runtime, tested=tested_content,
                  statusbar=statusbar_node, hoisted=hoisted,
                  sendscaffold=send_scaffold,
                  roleintro=SANDBOX_ROLE_INTRO, prologue=SANDBOX_PROLOGUE,
                  actuser=_sandbox_actions_html("user"), actai=_sandbox_actions_html("ai"),
                  panelscaffold=SANDBOX_PANEL_SCAFFOLD,
+                 readyscaffold=SANDBOX_READY_SCAFFOLD,
                  morepanel=SANDBOX_MORE_PANEL,
                  composertools=SANDBOX_COMPOSER_TOOLS,
                  summarybubble=SANDBOX_SUMMARY_BUBBLE,

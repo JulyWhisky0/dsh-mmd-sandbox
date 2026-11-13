@@ -108,3 +108,20 @@
 插件在 build / check 额外做：把每条规则里的 `<script>` 块交给 V8 编译（只编译、不执行），失败写进 `scriptErrors`，check 计 error；`mmd_project action="patch_rule"` 写前也会拒绝。
 
 构建器做 6 键、长度、匹配式、标签等结构检查；脚本语法由插件的 V8 编译补。交付前仍要跑一次 validate，并看 build 的 `scriptErrors`。
+
+build / check 的统一 `problems` 里，规则问题归 `origin=rules`：`rule-dead`（会产出可见内容但匹配不到）、`rule-script-syntax`（带规则名与行号）、`rule-size`（单条或模块超限）、`rule-problem`（其他规则错误）。构建器 ERROR 的 `x ` 行会被解析成 problems，不再只留在 build.log；`mmd_check build=true` 失败时另有 `build-failed`。构建返回的 `artifacts` 可核对产物 sha256，`ruleDiff` 可确认这次改规则到底 added / removed / changed 了哪些。
+
+## 9. 规则样例试跑
+
+改完一条规则，不必先构建整张卡，用 `mmd_project action=test_rule` 直接喂样例文本：
+
+```text
+mmd_project action=test_rule slug=rainy-store name=rain-options text="[选项]\n一、推门\n[/选项]"
+```
+
+- `findRegex` 按构建器同样的方式解析：`/body/flags` 或裸字面量；缺 `g` 自动补，裸字面量按字面转义。
+- 返回匹配区间、捕获组、命名组、全量 `matchCount`、替换后的 `replaced`、`changed`，以及规则声明了 `expectedMatches` 时的 `matchesExpected`。
+- 匹配最多列 20 条（`matchesTruncated`），替换结果最多 20000 字符（`replacedTruncated`），输入上限 100000 字符。
+- 只读：不改 `regex.json`、不改配置、不写任何文件。规则不存在或正则非法直接报错。
+
+先在小样上确认命中和 `$1` / 命名组替换，再构建完整卡；`dynamicTrigger` 规则的运行时触发串也可以这样试。

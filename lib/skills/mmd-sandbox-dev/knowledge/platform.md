@@ -32,6 +32,8 @@ MMD 沙盒模式（chatVersion: 1）。本文是插件内唯一平台事实源�
 
 沙盒是部署在 c<卡片ID>.sbx.<站点域> 的独立 Vue 应用，以跨源 iframe 嵌入宿主。作者节点 getRootNode() === document，不是 Shadow DOM。
 
+这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上（见 `docs/workbench.md`）。
+
 - Shadow DOM 在沙盒是纯负债：iframe 已经完成隔离，再套一层只会和平台的 querySelector 收窄、变量继承打架。
 - localStorage 可用，且按卡天然隔离（每张卡一个独立源），可放单卡本地偏好；不跨卡、不跨设备。
 - 外链 script：按书写顺序加载、同 URL 只加载一次、必须 https；历史源码未见应用层域名白名单，当前部署需按目标版本复验。默认自包含，不要只等 ready。
@@ -346,6 +348,8 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 | 世界书条目标题 | 20 字 | WARN |
 
 导入正则 JSON 顶层恰好 6 键：chatVersion、pageDepth、statusbar、beginning、personality、regex_scripts。出现 worldbook / entries / role 等 → ERROR。regex_scripts 为空且 personality 空白 → ERROR。
+
+构建与检查不再只给中文字符串：`problems` 每项有 `level`、`origin`、`code`、`message`，`origin` 固定为 project / schema / content / assets / rules / sbk / build / runtime / preview；超长、死规则、脚本语法、资产引用等都能按 `origin + code` 定位。构建返回 `artifacts`（字节数 + sha256）和 `ruleDiff`（规则变更摘要），`checkProject(build=true)` 失败时记 `build-failed`，资产表 JSON 损坏记 `asset-json-invalid`；不再出现「失败构建报 0 error」。卡内 SBK 运行时版本与当前插件不一致时给 `runtime-version` 警告，只提示、重新构建即对齐。
 
 ## 11. 交付与人设
 

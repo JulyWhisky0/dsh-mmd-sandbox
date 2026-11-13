@@ -6,15 +6,16 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
-  initProject, readArtwork, saveArtwork, assetRule, readProjectFile, writeProjectFile,
+  initProject, readArtwork, saveArtwork, assetRule, assetList, assetGroups, assetGroupsSet, readProjectFile, writeProjectFile,
   buildProject, checkProject, artifactPath, listProjects, projectSummary,
-  previewProject, previewInfo, previewAbsoluteUrl, projectRules, projectRule, patchProjectRule,
-  contentOverview, contentRead,
+  previewProject, previewInfo, previewAbsoluteUrl, projectRules, projectRule, projectTestRule, patchProjectRule,
+  contentOverview, contentRead, contentRecordList,
   contentSchemaSet, contentSchemaGet, contentRecordPut, contentRecordDelete, contentRecordMove,
   contentSingletonPut, contentSingletonPatch, contentValidate,
   worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint
 } from '../lib/engine/project.mjs'
-import { validateSchema, validateData, fieldsOf } from '../lib/engine/content-schema.mjs'
+import { validateSchema, validateData, fieldsOf, renderViews } from '../lib/engine/content-schema.mjs'
+import { toJsonSchema, toLosslessJson, registerTools } from '../lib/tools.mjs'
 
 function hasPython() {
   const candidates = process.platform === 'win32'
@@ -93,6 +94,54 @@ test('artwork manifest rejects local files and duplicate names', () => {
   ]), /重复/)
 })
 
+test('asset tags are optional free labels with filtering and grouping', () => {
+  initProject(root, { slug: 'asset-meta', name: '资产元数据卡' })
+  assert.throws(() => saveArtwork(root, 'asset-meta', [{ name: 'x', src: 'https://example.com/x.png', tags: '立绘' }]), /字符串数组/)
+  assert.throws(() => saveArtwork(root, 'asset-meta', [{ name: 'x', src: 'https://example.com/x.png', tags: null }]), /字符串数组/)
+  assert.throws(() => saveArtwork(root, 'asset-meta', [{ name: 'x', src: 'https://example.com/x.png', tags: ['立绘', 7] }]), /每一项必须是字符串/)
+  assert.throws(() => saveArtwork(root, 'asset-meta', [{ name: 'x', src: 'https://example.com/x.png', tags: ['  '] }]), /非空/)
+
+  const saved = saveArtwork(root, 'asset-meta', [
+    { name: '立绘一', src: 'https://example.com/a.png', tags: [' 立绘 ', '立绘', '主角'], note: '女主角' },
+    { name: '场景一', src: 'https://example.com/b.jpg', tags: ['场景'] },
+    { name: 'BGM 一', src: 'https://example.com/c.mp3', tags: ['Music'] },
+    { name: '无标签', src: 'https://example.com/d.webp', tags: [] }
+  ])
+  const savedItems = readArtwork(root, 'asset-meta').items
+  assert.equal(savedItems[0].tags.length, 2)
+  assert.deepEqual(savedItems[0].tags, ['立绘', '主角'])
+  assert.equal(savedItems[3].tags, undefined)
+  assert.deepEqual(savedItems[2].tags, ['Music'])
+
+  assert.equal(projectSummary(root, 'asset-meta').ruleCounts, null)
+  assert.equal(projectSummary(root, 'asset-meta').assetCount, 4)
+
+  const all = assetList(root, 'asset-meta')
+  assert.equal(all.length, 4)
+  assert.deepEqual(all.find((x) => x.name === '无标签').tags, [])
+  assert.deepEqual(assetList(root, 'asset-meta', { type: 'image' }).map((x) => x.name), ['立绘一', '场景一', '无标签'])
+  assert.deepEqual(assetList(root, 'asset-meta', { type: 'audio' }).map((x) => x.name), ['BGM 一'])
+  assert.deepEqual(assetList(root, 'asset-meta', { tag: '立绘' }).map((x) => x.name), ['立绘一'])
+  assert.deepEqual(assetList(root, 'asset-meta', { tag: 'music' }).map((x) => x.name), ['BGM 一'])
+  assert.deepEqual(assetList(root, 'asset-meta', { keyword: '女主角' }).map((x) => x.name), ['立绘一'])
+  assert.deepEqual(assetList(root, 'asset-meta', { keyword: 'MUSIC' }).map((x) => x.name), ['BGM 一'])
+  assert.deepEqual(assetList(root, 'asset-meta', { type: 'image', tag: '主角' }).map((x) => x.name), ['立绘一'])
+  assert.throws(() => assetList(root, 'asset-meta', { type: 'sound' }), /type 只能是/)
+
+  const byType = assetGroups(root, 'asset-meta', { groupBy: 'type' })
+  assert.equal(byType.total, 4)
+  assert.deepEqual(byType.groups.map((x) => [x.key, x.count]), [['image', 3], ['audio', 1]])
+  assert.deepEqual(byType.groups[0].assets.map((x) => x.name), ['立绘一', '场景一', '无标签'])
+
+  const byTag = assetGroups(root, 'asset-meta')
+  assert.equal(byTag.groupBy, 'tag')
+  assert.deepEqual(byTag.groups.map((x) => [x.key, x.label, x.count]), [
+    ['立绘', '立绘', 1], ['主角', '主角', 1], ['场景', '场景', 1], ['music', 'Music', 1], ['__untagged__', '未打标签', 1]
+  ])
+  assert.equal(byTag.groups.find((x) => x.key === '__untagged__').assets[0].name, '无标签')
+  assert.throws(() => assetGroups(root, 'asset-meta', { groupBy: 'letter' }), /groupBy/)
+})
+
 test('rules can live in src/rules and patch validates syntax', { skip: !PYTHON && 'python3 not available' }, async () => {
   initProject(root, { slug: 'rule-card', name: '规则卡' })
   const ruleFile = 'src/rules/kit.js'
@@ -122,6 +171,243 @@ test('rules can live in src/rules and patch validates syntax', { skip: !PYTHON &
   assert.match(kit.replaceString, /var a = 2/)
 })
 
+test('build reports artifact fingerprints and rule diffs without extra files', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'diff-card'
+  initProject(root, { slug, name: '指纹卡' })
+  const dir = path.join(root, 'projects', slug)
+  const cfgPath = path.join(dir, 'src', 'sbk.config.json')
+  const readCfg = () => JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  const writeCfg = (cfg) => fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
+
+  const first = await buildProject(root, slug, {}, { diff: true })
+  assert.equal(first.ok, true)
+  assert.deepEqual(first.artifacts.map((item) => item.name), ['regex.json', 'worldbook.json', 'persona.txt'])
+  for (const item of first.artifacts) {
+    const file = path.join(dir, item.file)
+    assert.equal(item.file, '.mmd/' + item.name)
+    assert.equal(item.bytes, fs.statSync(file).size, item.name)
+    assert.equal(item.sha256, sha(fs.readFileSync(file)), item.name)
+  }
+  const firstRuleCount = JSON.parse(fs.readFileSync(path.join(dir, '.mmd', 'regex.json'), 'utf8')).regex_scripts.length
+  assert.equal(first.ruleDiff.firstBuild, true)
+  assert.equal(first.ruleDiff.total, firstRuleCount)
+  assert.equal(first.ruleDiff.added, firstRuleCount)
+  assert.equal(first.ruleDiff.removed, 0)
+  assert.equal(first.ruleDiff.changed, 0)
+  assert.equal(first.ruleDiff.unchanged, 0)
+  assert.equal(first.ruleDiff.entries.length, firstRuleCount)
+  assert.ok(first.ruleDiff.entries.every((entry) => entry.kind === 'added' && /^[0-9a-f]{12}$/.test(entry.after)))
+  const mmdFiles = fs.readdirSync(path.join(dir, '.mmd')).sort()
+  const stored = JSON.parse(fs.readFileSync(path.join(dir, '.mmd', 'build.json'), 'utf8'))
+  assert.deepEqual(stored.artifacts, first.artifacts)
+  assert.equal(Object.hasOwn(stored.ruleDiff, 'entries'), false, 'entries 只属于返回值')
+
+  const second = await buildProject(root, slug, {}, { diff: true })
+  assert.equal(second.ruleDiff.firstBuild, false)
+  assert.equal(second.ruleDiff.changed, 0)
+  assert.equal(second.ruleDiff.unchanged, second.ruleDiff.total)
+  assert.equal(second.ruleDiff.added, 0)
+  assert.equal(second.ruleDiff.removed, 0)
+  assert.deepEqual(second.ruleDiff.entries, [])
+
+  const changedCfg = readCfg()
+  const snap = changedCfg.sceneRules.find((rule) => rule.scriptName === 'mmd-snap')
+  snap.replaceString += '<!-- changed -->'
+  writeCfg(changedCfg)
+  const changed = await buildProject(root, slug, {}, { diff: true })
+  assert.equal(changed.ruleDiff.changed, 1)
+  assert.ok(changed.ruleDiff.changedRules.includes('mmd-snap'))
+  const changeEntry = changed.ruleDiff.entries.find((entry) => entry.scriptName === 'mmd-snap')
+  assert.equal(changeEntry.kind, 'changed')
+  assert.match(changeEntry.before, /^[0-9a-f]{12}$/)
+  assert.match(changeEntry.after, /^[0-9a-f]{12}$/)
+
+  // Keep the status shell rule: this project relies on modes.status, so removing
+  // mmd-snap is a build error rather than a useful diff fixture.
+  const addCfg = readCfg()
+  addCfg.sceneRules.push({ scriptName: 'extra-rule', findRegex: '/extra-rule-xyz/', replaceString: 'extra' })
+  writeCfg(addCfg)
+  const added = await buildProject(root, slug, {}, { diff: false })
+  assert.equal(added.ok, true)
+  assert.equal(added.ruleDiff.added, 1)
+  assert.equal(added.ruleDiff.removed, 0)
+  assert.equal(added.ruleDiff.entries, undefined)
+
+  const nextCfg = readCfg()
+  nextCfg.sceneRules = nextCfg.sceneRules.filter((rule) => rule.scriptName !== 'extra-rule')
+  nextCfg.sceneRules.push({ scriptName: 'extra-rule-2', findRegex: '/extra-rule-2-xyz/', replaceString: 'extra2' })
+  writeCfg(nextCfg)
+  const addedRemoved = await buildProject(root, slug, {}, { diff: false })
+  assert.equal(addedRemoved.ok, true)
+  assert.equal(addedRemoved.ruleDiff.added, 1)
+  assert.equal(addedRemoved.ruleDiff.removed, 1)
+  assert.equal(addedRemoved.ruleDiff.changed, 0)
+  assert.ok(addedRemoved.ruleDiff.addedRules.includes('extra-rule-2'))
+  assert.ok(addedRemoved.ruleDiff.removedRules.includes('extra-rule'))
+  assert.equal(addedRemoved.ruleDiff.entries, undefined)
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.mmd')).sort(), mmdFiles)
+})
+
+test('build and check classify problems and fail closed on malformed artwork', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'problem-card'
+  initProject(root, { slug, name: '问题卡' })
+  const dir = path.join(root, 'projects', slug)
+  const cfgPath = path.join(dir, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.sceneRules = [...cfg.sceneRules,
+    { scriptName: 'dead-rule', findRegex: '/never-appears-xyz/', replaceString: 'dead' },
+    { scriptName: 'broken-script', findRegex: '/broken-xyz/', replaceString: '<script>function (</script>' }
+  ]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  const build = await buildProject(root, slug, {})
+  assert.equal(build.ok, false)
+  const dead = build.problems.find((problem) => problem.code === 'rule-dead')
+  assert.ok(dead, JSON.stringify(build.problems))
+  assert.equal(dead.level, 'warning')
+  assert.equal(dead.origin, 'rules')
+  const syntax = build.problems.find((problem) => problem.code === 'rule-script-syntax')
+  assert.ok(syntax, JSON.stringify(build.problems))
+  assert.equal(syntax.level, 'error')
+  assert.equal(syntax.origin, 'rules')
+  assert.equal(syntax.rule, 'broken-script')
+  assert.ok(build.errorMessages.some((message) => /脚本语法/.test(message)))
+
+  const checked = await checkProject(root, slug, {}, { build: true })
+  assert.equal(checked.ok, false)
+  assert.ok(checked.problems.some((problem) => problem.code === 'build-failed' && problem.origin === 'build'))
+  assert.equal(checked.problems.filter((problem) => problem.code === 'rule-script-syntax').length, 1)
+  assert.ok(checked.checks.some((row) => row.code === 'build-failed' && row.level === 'error'))
+  assert.ok(checked.checks.every((row) => typeof row.origin === 'string' && row.origin.length > 0))
+
+  const contentSlug = 'content-problem-card'
+  initProject(root, { slug: contentSlug, name: '内容问题卡' })
+  contentSchemaSet(root, contentSlug, {
+    version: 1,
+    types: { note: { label: '笔记', fields: [{ key: 'title', label: '标题', type: 'text', required: true }] } },
+    collections: { notes: { label: '笔记', type: 'note' } }
+  })
+  writeProjectFile(root, contentSlug, 'src/content.json', JSON.stringify({ version: 1, collections: { notes: [{ id: 'bad', title: '' }] } }) + '\n')
+  const contentCheck = await checkProject(root, contentSlug, {}, {})
+  assert.ok(contentCheck.problems.some((problem) => problem.origin === 'content' && problem.code === 'content'), JSON.stringify(contentCheck.problems))
+
+  const badSlug = 'bad-artwork-card'
+  initProject(root, { slug: badSlug, name: '坏资产卡' })
+  const badDir = path.join(root, 'projects', badSlug)
+  const good = await buildProject(root, badSlug, {})
+  assert.equal(good.ok, true)
+  const regexBefore = fs.readFileSync(path.join(badDir, '.mmd', 'regex.json'))
+  writeProjectFile(root, badSlug, 'src/artwork.json', '{')
+  const bad = await buildProject(root, badSlug, {})
+  assert.equal(bad.ok, false)
+  assert.equal(bad.errors, 1)
+  assert.deepEqual(bad.artifacts, [])
+  const artworkProblem = bad.problems.find((problem) => problem.code === 'asset-json-invalid')
+  assert.ok(artworkProblem, JSON.stringify(bad.problems))
+  assert.equal(artworkProblem.origin, 'assets')
+  assert.ok(bad.errorMessages.some((message) => /artwork\.json/.test(message)))
+  assert.deepEqual(fs.readFileSync(path.join(badDir, '.mmd', 'regex.json')), regexBefore)
+  assert.ok(fs.existsSync(path.join(badDir, '.mmd', 'build.json')))
+  const badChecked = await checkProject(root, badSlug, {}, {})
+  assert.ok(badChecked.problems.some((problem) => problem.code === 'asset-json-invalid'), JSON.stringify(badChecked.problems))
+
+  // build_sbk.py exits 1 for configuration errors. buildProject keeps rejecting,
+  // but must attach the parsed ERROR lines so check(build=true) can classify them.
+  const runnerSlug = 'runner-problem-card'
+  initProject(root, { slug: runnerSlug, name: '构建器问题卡' })
+  const runnerCfgPath = path.join(root, 'projects', runnerSlug, 'src', 'sbk.config.json')
+  const runnerCfg = JSON.parse(fs.readFileSync(runnerCfgPath, 'utf8'))
+  runnerCfg.assets = ['ui-typo.js']
+  fs.writeFileSync(runnerCfgPath, JSON.stringify(runnerCfg, null, 2) + '\n')
+  await assert.rejects(buildProject(root, runnerSlug, {}), /未知模块/)
+  assert.ok(fs.existsSync(path.join(root, 'projects', runnerSlug, '.mmd', 'build.log')))
+  const runnerChecked = await checkProject(root, runnerSlug, {}, { build: true })
+  assert.equal(runnerChecked.ok, false)
+  assert.equal(runnerChecked.problems.filter((problem) => problem.code === 'build-failed').length, 1)
+  const sbkProblem = runnerChecked.problems.find((problem) => problem.code === 'sbk-problem')
+  assert.ok(sbkProblem, JSON.stringify(runnerChecked.problems))
+  assert.equal(sbkProblem.origin, 'sbk')
+  assert.match(sbkProblem.message, /未知模块/)
+})
+
+test('failed script build restores previous artifacts and keeps classified problems', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'script-fail-card'
+  initProject(root, { slug, name: '脚本失败卡' })
+  const dir = path.join(root, 'projects', slug)
+  const first = await buildProject(root, slug, {})
+  assert.equal(first.ok, true)
+  const productNames = ['regex.json', 'worldbook.json', 'persona.txt', 'sbk-runtime.json']
+  const before = Object.fromEntries(productNames.map((name) => [name, fs.readFileSync(path.join(dir, '.mmd', name))]))
+
+  const cfgPath = path.join(dir, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.sceneRules.push({
+    scriptName: 'bad-script',
+    findRegex: '/<bad-script>/g',
+    replaceString: '<script>function (</script>'
+  })
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  const failed = await buildProject(root, slug, {})
+  assert.equal(failed.ok, false)
+  assert.equal(failed.errors, 1)
+  assert.deepEqual(failed.artifacts, [])
+  assert.equal(failed.ruleDiff, null)
+  const syntax = failed.problems.find((problem) => problem.code === 'rule-script-syntax' && problem.rule === 'bad-script')
+  assert.ok(syntax, JSON.stringify(failed.problems))
+  assert.equal(syntax.origin, 'rules')
+  assert.match(syntax.message, /脚本语法/)
+  for (const name of productNames) {
+    assert.deepEqual(fs.readFileSync(path.join(dir, '.mmd', name)), before[name], name + ' 必须保持旧字节')
+  }
+  assert.ok(fs.existsSync(path.join(dir, '.mmd', 'build.log')))
+  const stored = JSON.parse(fs.readFileSync(path.join(dir, '.mmd', 'build.json'), 'utf8'))
+  assert.equal(stored.ok, false)
+  assert.deepEqual(stored.problems, failed.problems)
+
+  const checked = await checkProject(root, slug, {}, { build: true })
+  assert.equal(checked.ok, false)
+  assert.ok(checked.problems.some((problem) => problem.code === 'rule-script-syntax' && problem.rule === 'bad-script'))
+  assert.ok(checked.problems.some((problem) => problem.code === 'build-failed' && problem.origin === 'build'))
+  assert.deepEqual(fs.readFileSync(path.join(dir, '.mmd', 'regex.json')), before['regex.json'], 'check(build=true) 也必须恢复旧 regex')
+})
+
+test('plugin version and runtime modules are visible from every build entry point', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'version-card'
+  initProject(root, { slug, name: '版本卡' })
+  const dir = path.join(root, 'projects', slug)
+  const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+  const build = await buildProject(root, slug, {})
+  assert.equal(build.ok, true)
+  assert.equal(build.pluginVersion, version)
+  assert.deepEqual(build.runtimeModules, build.runtime.bundled)
+  const checked = await checkProject(root, slug, {}, {})
+  assert.equal(checked.pluginVersion, version)
+  assert.deepEqual(checked.runtimeModules, build.runtime.bundled)
+  const summary = projectSummary(root, slug)
+  assert.equal(summary.pluginVersion, version)
+  assert.deepEqual(summary.runtimeModules, build.runtime.bundled)
+  assert.ok(!checked.problems.some((problem) => problem.code === 'runtime-version'))
+
+  const manifestPath = path.join(dir, '.mmd', 'sbk-runtime.json')
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  manifest.pluginVersion = '0.0.1'
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+  const stale = await checkProject(root, slug, {}, {})
+  const warning = stale.problems.find((problem) => problem.code === 'runtime-version')
+  assert.ok(warning, JSON.stringify(stale.problems))
+  assert.equal(warning.level, 'warning')
+  assert.equal(warning.origin, 'runtime')
+  assert.match(warning.message, /0\.0\.1/)
+  assert.match(warning.message, new RegExp(version.replace(/\./g, '\\.')))
+
+  const rebuilt = await buildProject(root, slug, {})
+  assert.equal(rebuilt.pluginVersion, version)
+  const fresh = await checkProject(root, slug, {}, {})
+  assert.ok(!fresh.problems.some((problem) => problem.code === 'runtime-version'), JSON.stringify(fresh.problems))
+})
+
 test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON && 'python3 not available' }, async () => {
   const first = await previewProject(root, 'demo-card', {})
   assert.equal(first.cached, false)
@@ -131,6 +417,19 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   assert.ok(innerHtml.startsWith('<link rel="icon"'), '无 head 的预览片段应把 favicon 放在最前面')
   const appHtml = fs.readFileSync(new URL('../lib/web/app.html', import.meta.url), 'utf8')
   assert.match(appHtml, /<link[^>]+rel="icon"/)
+  for (const cls of ['mmd-preview-root', 'mmd-preview-page', 'mmd-preview-tabs', 'mmd-preview-content', 'mmd-preview-messages', 'mmd-preview-composer']) {
+    assert.ok(innerHtml.includes(cls), '预览缺少稳定 class：' + cls)
+  }
+  assert.match(innerHtml, /__MMD_PREVIEW_READY__/)
+  assert.match(innerHtml, /CustomEvent\('mmd:ready'/)
+  const ready = previewInfo(root, 'demo-card')
+  assert.equal(ready.previewVersion, 2)
+  assert.equal(ready.readyEvent, 'mmd:ready')
+  assert.deepEqual(ready.recommendedSelectors, {
+    root: '.mmd-preview-root', page: '.mmd-preview-page', tabs: '.mmd-preview-tabs',
+    content: '.mmd-preview-content', messages: '.mmd-preview-messages',
+    composer: '.mmd-preview-composer', panel: '.mmd-preview-panel'
+  })
   fs.writeFileSync(innerPath, innerHtml.replace(/^<link[^\n]*\n/, ''))
   const repaired = await previewProject(root, 'demo-card', {})
   assert.equal(repaired.cached, true)
@@ -150,6 +449,11 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   const rebuilt = await previewProject(root, 'demo-card', {})
   assert.equal(rebuilt.rebuilt, true)
   assert.equal(rebuilt.cached, false)
+  const metaPath = path.join(root, 'projects', 'demo-card', '.mmd', 'preview.json')
+  const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'))
+  meta.previewVersion = 1
+  fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2) + '\n')
+  assert.equal(previewInfo(root, 'demo-card').stale, true, '旧预览版本缺少就绪契约时应重建')
 })
 
 test('image assets generate rules on demand without touching the project', () => {
@@ -336,12 +640,148 @@ test('singleton_patch applies JSON Merge Patch and leaves invalid patches unwrit
   assert.throws(() => contentSingletonPatch(root, 'patch-card', { singleton: 'guide', patch: { count: 'x' } }), /有限数字/)
   assert.equal(fs.readFileSync(dataFile, 'utf8'), after)
   assert.throws(() => contentSingletonPatch(root, 'patch-card', { singleton: 'nope', patch: {} }), /找不到 singleton/)
-  assert.throws(() => contentSingletonPatch(root, 'patch-card', { singleton: 'guide', patch: null }), /对象补丁/)
+  assert.throws(() => contentSingletonPatch(root, 'patch-card', { singleton: 'guide', patch: null }), /需要 patch 或 pointer/)
   assert.throws(() => contentSingletonPatch(root, 'patch-card', { singleton: 'guide', patch: [] }), /对象补丁/)
   assert.deepEqual(contentSingletonPatch(root, 'patch-card', { singleton: 'guide', patch: {} }).value, patched.value)
 
   contentSingletonPut(root, 'patch-card', { singleton: 'guide', value: { title: '整份替换' } })
   assert.deepEqual(contentRead(root, 'patch-card', { singleton: 'guide' }).value, { title: '整份替换' })
+})
+
+test('singleton_patch pointer edits are precise, dry-run safe and validated', () => {
+  initProject(root, { slug: 'pointer-card', name: '指针卡' })
+  contentSchemaSet(root, 'pointer-card', {
+    version: 1,
+    singletons: {
+      guide: {
+        label: '指南',
+        fields: [
+          { key: 'title', label: '标题', type: 'text', required: true },
+          { key: 'count', label: '计数', type: 'number' },
+          { key: 'data', label: '数据', type: 'json' }
+        ]
+      }
+    }
+  })
+  contentSingletonPut(root, 'pointer-card', {
+    singleton: 'guide',
+    value: { title: '根', count: 1, data: { nested: { a: 1, b: 2 }, list: [1, 2, 3], keep: 'x', 'a/b': { '~key': 1 } } }
+  })
+  const dataFile = path.join(root, 'projects', 'pointer-card', 'src', 'content.json')
+  const beforeDryRun = fs.readFileSync(dataFile, 'utf8')
+  const dry = contentSingletonPatch(root, 'pointer-card', {
+    singleton: 'guide', pointer: '/data/nested/b', value: 20, dryRun: true
+  })
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.wouldChange, true)
+  assert.ok(dry.changes.some((row) => row.path === '/data/nested/b' && row.after === 20))
+  assert.equal(fs.readFileSync(dataFile, 'utf8'), beforeDryRun)
+  assert.deepEqual(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data.nested, { a: 1, b: 2 })
+
+  contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', pointer: '/data/list/1', value: 9 })
+  assert.deepEqual(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data.list, [1, 9, 3])
+  contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', pointer: '/data/list/-', op: 'add', value: 4 })
+  assert.deepEqual(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data.list, [1, 9, 3, 4])
+  contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', pointer: '/data/list/0', op: 'add', value: 0 })
+  assert.deepEqual(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data.list, [0, 1, 9, 3, 4])
+  contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', pointer: '/data/list/2', op: 'remove' })
+  assert.deepEqual(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data.list, [0, 1, 3, 4])
+  contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', pointer: '/data/a~1b/~0key', value: 2 })
+  assert.equal(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data['a/b']['~key'], 2)
+
+  const stable = fs.readFileSync(dataFile, 'utf8')
+  const reject = (opts, pattern) => {
+    assert.throws(() => contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', ...opts }), pattern)
+    assert.equal(fs.readFileSync(dataFile, 'utf8'), stable)
+  }
+  reject({ pointer: '/data/x', patch: {} }, /patch 与 pointer 只能二选一/)
+  reject({}, /需要 patch 或 pointer/)
+  reject({ patch: {}, op: 'remove' }, /op 只能与 pointer 一起使用/)
+  reject({ pointer: '/data/x', op: 'merge' }, /op 只能是 set \/ remove \/ add/)
+  reject({ pointer: 1, value: 1 }, /pointer 必须是字符串/)
+  reject({ pointer: 'data/x', value: 1 }, /pointer 必须以 \/ 开头/)
+  reject({ pointer: '/data/~2x', value: 1 }, /非法 JSON Pointer 转义/)
+  reject({ pointer: '/data/list/01', value: 1 }, /数组下标不合法/)
+  reject({ pointer: '/data/list/99', value: 1 }, /数组下标越界/)
+  reject({ pointer: '/data/nope', op: 'remove' }, /目标不存在/)
+  reject({ pointer: '', op: 'remove' }, /不能 remove 根/)
+  reject({ pointer: '', value: 'x' }, /根替换需要对象/)
+  reject({ pointer: '/data/list/0/x', value: 1 }, /无法进入非对象\/数组/)
+  reject({ pointer: '/missing/x', value: 1 }, /父路径不存在/)
+  reject({ pointer: '/data/list/+1', value: 1 }, /数组下标不合法/)
+  reject({ pointer: '/title', value: null }, /内容数据校验失败/)
+
+  const replaced = contentSingletonPatch(root, 'pointer-card', { singleton: 'guide', pointer: '', value: { title: '换根', data: {} } })
+  assert.equal(replaced.value.title, '换根')
+  assert.deepEqual(contentRead(root, 'pointer-card', { singleton: 'guide' }).value.data, {})
+})
+
+test('test_rule reports matches, captures and replacements without writing', () => {
+  initProject(root, { slug: 'test-rule-card', name: '规则试跑卡' })
+  const cfgPath = path.join(root, 'projects', 'test-rule-card', 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.sceneRules = [
+    ...(cfg.sceneRules || []),
+    { scriptName: 'test-slash', findRegex: '/名字[:：](.+)/', replaceString: '名字：$1（已替换）' },
+    { scriptName: 'test-named', findRegex: '/(?<who>.+)/', replaceString: '[$<who>]' },
+    { scriptName: 'test-literal', findRegex: 'a.b', replaceString: 'X' },
+    { scriptName: 'test-upper', findRegex: '/x/i', replaceString: 'Q' },
+    { scriptName: 'test-count', findRegex: '/x/g', replaceString: 'y', expectedMatches: 3 },
+    { scriptName: 'test-count2', findRegex: '/x/g', replaceString: 'y', expectedMatches: 2 },
+    { scriptName: 'test-lines', findRegex: '/^/gm', replaceString: '#' },
+    { scriptName: 'test-many', findRegex: '/x/g', replaceString: 'y' },
+    { scriptName: 'test-big', findRegex: '/Y/', replaceString: 'Z'.repeat(25000) },
+    { scriptName: 'test-bad', findRegex: '/(/', replaceString: '' }
+  ]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const sourceBefore = fs.readFileSync(cfgPath, 'utf8')
+
+  const slash = projectTestRule(root, 'test-rule-card', 'test-slash', '名字：阿岚')
+  assert.equal(slash.matchCount, 1)
+  assert.deepEqual(slash.matches[0].groups, ['阿岚'])
+  assert.equal(slash.replaced, '名字：阿岚（已替换）')
+  assert.equal(slash.changed, true)
+  assert.equal(slash.flags, 'g')
+  const named = projectTestRule(root, 'test-rule-card', 'test-named', '阿岚')
+  assert.deepEqual(named.matches[0].groups, ['阿岚'])
+  assert.deepEqual(named.matches[0].named, { who: '阿岚' })
+  assert.equal(named.replaced, '[阿岚]')
+
+  const literal = projectTestRule(root, 'test-rule-card', 'test-literal', 'a.b')
+  assert.equal(literal.patternKind, 'literal')
+  assert.equal(literal.matchCount, 1)
+  assert.equal(projectTestRule(root, 'test-rule-card', 'test-literal', 'axb').matchCount, 0)
+  const upper = projectTestRule(root, 'test-rule-card', 'test-upper', 'X')
+  assert.equal(upper.flags, 'ig')
+  assert.equal(upper.replaced, 'Q')
+
+  const counted = projectTestRule(root, 'test-rule-card', 'test-count', 'xxx')
+  assert.equal(counted.matchCount, 3)
+  assert.equal(counted.matchesExpected, true)
+  assert.equal('expectedMatches' in literal, false, '未配置的 expectedMatches 不得以 undefined 出现')
+  assert.equal(literal.matchesExpected, null)
+  assert.equal(projectTestRule(root, 'test-rule-card', 'test-count2', 'xxx').matchesExpected, false)
+  const lines = projectTestRule(root, 'test-rule-card', 'test-lines', 'a\nb')
+  assert.equal(lines.matchCount, 2)
+  assert.deepEqual(lines.matches.map((row) => row.index), [0, 2])
+  const many = projectTestRule(root, 'test-rule-card', 'test-many', 'x'.repeat(50))
+  assert.equal(many.matchCount, 50)
+  assert.equal(many.matches.length, 20)
+  assert.equal(many.matchesTruncated, true)
+  const big = projectTestRule(root, 'test-rule-card', 'test-big', 'Y')
+  assert.equal(big.replacedLength, 25000)
+  assert.equal(big.replaced.length, 20000)
+  assert.equal(big.replacedTruncated, true)
+
+  assert.throws(() => projectTestRule(root, 'test-rule-card', 'nope', 'x'), /找不到规则：nope/)
+  assert.throws(() => projectTestRule(root, 'test-rule-card', 'test-bad', 'x'), /正则表达式无效/)
+  assert.throws(() => projectTestRule(root, 'test-rule-card', 'test-slash', 1), /需要字符串 text/)
+  assert.throws(() => projectTestRule(root, 'test-rule-card', 'test-slash', 'x'.repeat(100001)), /不能超过 100000 字符/)
+  cfg.sceneRules.push({ scriptName: 'test-slash', findRegex: '/dup/', replaceString: 'dup' })
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  assert.throws(() => projectTestRule(root, 'test-rule-card', 'test-slash', 'x'), /规则名重复/)
+  fs.writeFileSync(cfgPath, sourceBefore)
+  assert.equal(fs.readFileSync(cfgPath, 'utf8'), sourceBefore)
 })
 
 test('worldbook editing goes through validation', { skip: !PYTHON && 'python3 not available' }, () => {
@@ -431,6 +871,21 @@ test('schema content supports typed records, singletons, refs, views and inject'
   assert.match(dataRule.replaceString, /rain-city/)
   const check = await checkProject(root, 'schema-card', {}, {})
   assert.equal(check.errors, 0)
+  // The inject rule above proves views do not inflate the project rule count.
+  // All three entry points must report the exact same numbers for one build.
+  assert.deepEqual(check.ruleCounts, build.ruleCounts)
+  assert.deepEqual(projectSummary(root, 'schema-card').ruleCounts, build.ruleCounts)
+  assert.equal(build.assetCount, 0)
+  assert.equal(check.assetCount, 0)
+  assert.equal(projectSummary(root, 'schema-card').assetCount, 0)
+
+  // check / summary read the counts recorded by the build, not a later edit of
+  // sbk.config.json: the built regex has not changed, so the numbers must not.
+  const edited = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  edited.sceneRules.push({ scriptName: 'not-built-yet', findRegex: '/not-built-yet/', replaceString: 'stub' })
+  fs.writeFileSync(cfgPath, JSON.stringify(edited, null, 2) + '\n')
+  assert.deepEqual((await checkProject(root, 'schema-card', {}, {})).ruleCounts, build.ruleCounts)
+  assert.deepEqual(projectSummary(root, 'schema-card').ruleCounts, build.ruleCounts)
 
   assert.throws(() => contentRecordPut(root, 'schema-card', { collection: 'characters', record: { id: 'hero', role: '路人' } }), /不在选项里/)
   assert.throws(() => contentRecordPut(root, 'schema-card', { collection: 'characters', record: { id: 'bad', role: '配角', extra: 1 } }), /未知字段/)
@@ -514,6 +969,169 @@ test('tags fields persist through build as arrays', { skip: !PYTHON && 'python3 
   assert.ok(fs.existsSync(path.join(dir, '.mmd', 'regex.json')))
 })
 
+test('explicit asset groups validate, persist, and drive grouped queries', async () => {
+  initProject(root, { slug: 'group-card', name: '资产组卡' })
+  const ITEMS = [
+    { name: '雨巷', src: 'https://example.com/rain.jpg', note: '主角立绘', tags: ['人物', '主角'] },
+    { name: '灯影', src: 'https://example.com/lamp.jpg', tags: ['人物'] },
+    { name: '片尾', src: 'https://example.com/end.mp3', tags: ['音乐'] },
+    { name: '旧稿', src: 'https://example.com/old.png' }
+  ]
+  saveArtwork(root, 'group-card', ITEMS)
+  assert.equal(readArtwork(root, 'group-card').groups.length, 0)
+
+  saveArtwork(root, 'group-card', ITEMS, [
+    { key: 'cast', label: '主演', items: ['雨巷', '灯影'], default: '灯影' },
+    { key: 'scene', items: ['雨巷'] }
+  ])
+  const art = readArtwork(root, 'group-card')
+  assert.deepEqual(art.groups.map((g) => [g.key, g.label, g.items, g.default]), [
+    ['cast', '主演', ['雨巷', '灯影'], '灯影'],
+    ['scene', 'scene', ['雨巷'], '雨巷']
+  ])
+  const rawPath = path.join(root, 'projects', 'group-card', 'src', 'artwork.json')
+  const raw = JSON.parse(fs.readFileSync(rawPath, 'utf8'))
+  assert.deepEqual(raw.groups, [
+    { key: 'cast', label: '主演', items: ['雨巷', '灯影'], default: '灯影' },
+    { key: 'scene', items: ['雨巷'] }
+  ])
+  assert.equal(projectSummary(root, 'group-card').artwork.groups, 2)
+  const checked = await checkProject(root, 'group-card', {}, {})
+  assert.ok(checked.checks.some((row) => row.code === 'artwork-groups' && row.level === 'ok' && /2 组/.test(row.message)))
+
+  const grouped = assetGroups(root, 'group-card', { groupBy: 'group' })
+  assert.equal(grouped.total, 4)
+  assert.deepEqual(grouped.groups.map((g) => [g.key, g.label, g.count]), [['cast', '主演', 2], ['scene', 'scene', 1]])
+  assert.deepEqual(grouped.groups[0].items.map((item) => item.name), ['雨巷', '灯影'])
+  assert.equal(grouped.groups[0].default.name, '灯影')
+  assert.equal(grouped.groups[1].default.name, '雨巷')
+  assert.deepEqual(assetGroups(root, 'group-card', { groupBy: 'group', type: 'audio' }).groups, [])
+  assert.equal(assetGroups(root, 'group-card', { groupBy: 'group', tag: '人物' }).total, 2)
+  assert.equal(assetGroups(root, 'group-card', { groupBy: 'group', keyword: '片尾' }).total, 1)
+  assert.throws(() => assetGroups(root, 'group-card', { groupBy: 'nope' }), /tag \/ type \/ group/)
+
+  const itemsBefore = JSON.parse(fs.readFileSync(rawPath, 'utf8')).items
+  const set = assetGroupsSet(root, 'group-card', [
+    { key: 'scene', label: '场景', items: ['雨巷'], default: '雨巷' },
+    { key: 'cast', label: '主演', items: ['灯影', '雨巷'] }
+  ])
+  assert.equal(set.count, 2)
+  assert.deepEqual(readArtwork(root, 'group-card').groups.map((g) => g.key), ['scene', 'cast'])
+  assert.deepEqual(JSON.parse(fs.readFileSync(rawPath, 'utf8')).items, itemsBefore)
+  assert.throws(() => assetGroupsSet(root, 'group-card', undefined), /groups_set 需要 groups 数组/)
+  assert.throws(() => assetGroupsSet(root, 'group-card', [{ key: 'x', items: ['不存在'] }]), /引用了不存在的资产/)
+
+  // Saving only items (tags/notes) must keep the groups and their order.
+  saveArtwork(root, 'group-card', ITEMS.map((item) => item.name === '片尾' ? { ...item, tags: ['音乐', '片尾'] } : item))
+  assert.deepEqual(readArtwork(root, 'group-card').groups.map((g) => [g.key, g.label, g.items, g.default]), [
+    ['scene', '场景', ['雨巷'], '雨巷'],
+    ['cast', '主演', ['灯影', '雨巷'], '灯影']
+  ])
+
+  const snapshot = fs.readFileSync(rawPath, 'utf8')
+  const rejectSave = (groups, pattern) => assert.throws(() => saveArtwork(root, 'group-card', ITEMS, groups), pattern)
+  rejectSave('x', /groups 必须是数组/)
+  rejectSave([{ key: 'cast', items: ['雨巷'] }, { key: 'cast', items: ['灯影'] }], /资产组 key 重复：cast/)
+  rejectSave([{ key: 'empty', items: [] }], /items 不能为空/)
+  rejectSave([{ key: 'missing', items: ['不存在'] }], /引用了不存在的资产：不存在/)
+  rejectSave([{ key: 'cast', items: ['雨巷'], default: '灯影' }], /default 不在组内：灯影/)
+  rejectSave([{ key: 'cast', items: ['雨巷', '雨巷'] }], /items 重复：雨巷/)
+  rejectSave([{ key: ' ', items: ['雨巷'] }], /缺少 key/)
+  rejectSave([{ key: 'cast', items: ['雨巷'], label: 1 }], /label 必须是字符串/)
+  rejectSave([{ key: 'cast', items: ['雨巷'], default: ' ' }], /default 必须是非空字符串/)
+  assert.equal(fs.readFileSync(rawPath, 'utf8'), snapshot)
+
+  // Read stays tolerant of a hand-edited duplicate; check reports the exact group.
+  const broken = JSON.parse(snapshot)
+  broken.groups.push({ key: 'cast', items: ['雨巷'] })
+  fs.writeFileSync(rawPath, JSON.stringify(broken, null, 2) + '\n')
+  assert.equal(readArtwork(root, 'group-card').groups.length, 2)
+  const bad = await checkProject(root, 'group-card', {}, {})
+  const groupError = bad.checks.find((row) => row.code === 'artwork-groups' && row.level === 'error')
+  assert.ok(groupError)
+  assert.match(groupError.message, /资产组 key 重复：cast/)
+  const groupProblem = bad.problems.find((problem) => problem.code === 'artwork-groups')
+  assert.ok(groupProblem)
+  assert.equal(groupProblem.origin, 'assets')
+  assert.equal(groupProblem.level, 'error')
+  await assert.rejects(buildProject(root, 'group-card', {}), /资产组配置错误：[\s\S]*key 重复：cast/)
+  fs.writeFileSync(rawPath, snapshot)
+
+  // Deleting a referenced asset filters it out, lets a removed default fall
+  // back, and drops a group that has no members left.
+  saveArtwork(root, 'group-card', [ITEMS[0]])
+  assert.deepEqual(readArtwork(root, 'group-card').groups.map((g) => [g.key, g.items, g.default]), [
+    ['scene', ['雨巷'], '雨巷'],
+    ['cast', ['雨巷'], '雨巷']
+  ])
+  saveArtwork(root, 'group-card', [])
+  assert.deepEqual(readArtwork(root, 'group-card').groups, [])
+  assert.equal('groups' in JSON.parse(fs.readFileSync(rawPath, 'utf8')), false)
+})
+
+test('assetGroup view helper resolves configured groups and fails loudly', async () => {
+  const src = path.join(root, 'group-view-src')
+  fs.mkdirSync(src, { recursive: true })
+  fs.writeFileSync(path.join(src, 'group.mjs'), [
+    'export default function render({ helpers }) {',
+    '  const group = helpers.assetGroup("cast")',
+    '  return JSON.stringify({ key: group.key, label: group.label, default: group.default.name, names: group.items.map((item) => item.name), tags: group.items[0].tags })',
+    '}'
+  ].join('\n'))
+  fs.writeFileSync(path.join(src, 'missing.mjs'), 'export default ({ helpers }) => JSON.stringify(helpers.assetGroup("nope"))\n')
+  fs.writeFileSync(path.join(src, 'empty.mjs'), 'export default ({ helpers }) => JSON.stringify(helpers.assetGroup(" "))\n')
+  const assets = new Map([
+    ['雨巷', { name: '雨巷', src: 'https://example.com/rain.jpg', type: 'image', tags: ['人物'] }],
+    ['灯影', { name: '灯影', src: 'https://example.com/lamp.jpg', type: 'image' }]
+  ])
+  const options = {
+    assets,
+    assetGroups: [
+      { key: 'cast', label: '主演', items: ['雨巷', '灯影'], default: '灯影' },
+      { key: 'empty', label: '空组', items: [] }
+    ]
+  }
+  const data = { collections: {}, singletons: {} }
+  const out = await renderViews(src, { version: 1, views: { group: 'group.mjs' } }, data, options)
+  assert.deepEqual(JSON.parse(out.group), { key: 'cast', label: '主演', default: '灯影', names: ['雨巷', '灯影'], tags: ['人物'] })
+  await assert.rejects(renderViews(src, { version: 1, views: { missing: 'missing.mjs' } }, data, options), /找不到资产组：nope/)
+  await assert.rejects(renderViews(src, { version: 1, views: { empty: 'empty.mjs' } }, data, options), /需要资产组 key/)
+})
+
+test('assetGroup view helper is injected by build', { skip: !PYTHON && 'python3 not available' }, async () => {
+  initProject(root, { slug: 'group-render-card', name: '资产组渲染卡' })
+  saveArtwork(root, 'group-render-card', [
+    { name: '雨巷', src: 'https://example.com/rain.jpg', tags: ['人物'] },
+    { name: '灯影', src: 'https://example.com/lamp.jpg' }
+  ], [
+    { key: 'cast', label: '主演', items: ['雨巷', '灯影'], default: '灯影' }
+  ])
+  const cfgPath = path.join(root, 'projects', 'group-render-card', 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.sceneRules = [...(cfg.sceneRules || []), { scriptName: 'group-view', findRegex: '/group-view/', replaceString: 'old' }]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  writeProjectFile(root, 'group-render-card', 'src/views/group.mjs', [
+    'export default function render({ helpers }) {',
+    '  return helpers.wrapScript("window.__GROUP__ = " + helpers.json(helpers.assetGroup("cast")))',
+    '}'
+  ].join('\n'))
+  contentSchemaSet(root, 'group-render-card', {
+    version: 1,
+    singletons: { guide: { label: '说明', fields: [{ key: 'intro', label: '引子', type: 'longtext' }] } },
+    views: { group: 'views/group.mjs' },
+    inject: [{ rule: 'group-view', view: 'group' }]
+  })
+  const build = await buildProject(root, 'group-render-card', {})
+  assert.equal(build.errors, 0)
+  assert.equal(build.content.views, 1)
+  const regex = JSON.parse(fs.readFileSync(path.join(root, 'projects', 'group-render-card', '.mmd', 'regex.json'), 'utf8'))
+  const rule = regex.regex_scripts.find((row) => row.scriptName === 'group-view')
+  assert.ok(rule)
+  assert.match(rule.replaceString, /__GROUP__/)
+  assert.match(rule.replaceString, /主演/)
+  assert.match(rule.replaceString, /灯影/)
+})
+
 test('content record_move reorders by index or anchor and persists', () => {
   initProject(root, { slug: 'move-card', name: '排序卡' })
   contentSchemaSet(root, 'move-card', {
@@ -568,6 +1186,82 @@ test('content record_move reorders by index or anchor and persists', () => {
 })
 
 
+test('content record_list paginates, projects, filters and sorts', () => {
+  initProject(root, { slug: 'list-card', name: '批量读取卡' })
+  contentSchemaSet(root, 'list-card', {
+    version: 1,
+    types: { item: { label: '条目', fields: [
+      { key: 'name', label: '名称', type: 'text' },
+      { key: 'role', label: '职业', type: 'select', options: ['mage', 'knight'] },
+      { key: 'tags', label: '标签', type: 'tags' },
+      { key: 'score', label: '分数', type: 'number' }
+    ] } },
+    collections: {
+      items: { label: '条目', type: 'item', idPrefix: 'row', titleField: 'name' },
+      empty: { label: '空集合', type: 'item' }
+    }
+  })
+  const put = (id, name, role, tags, score) => contentRecordPut(root, 'list-card', {
+    collection: 'items', record: score === undefined ? { id, name, role, tags } : { id, name, role, tags, score }
+  })
+  put('r1', 'Charlie', 'mage', ['red', 'blue'], 30)
+  put('r2', 'Alpha', 'knight', ['red'], 10)
+  put('r3', 'Bravo', 'mage', ['blue'], 20)
+  put('r4', 'Echo', 'knight', ['red', 'blue'])
+  put('r5', 'Delta', 'mage', [], 10)
+  put('r6', 'Foxtrot', 'knight', ['green'], 40)
+
+  const page = contentRecordList(root, 'list-card', { collection: 'items' })
+  assert.equal(page.total, 6)
+  assert.equal(page.offset, 0)
+  assert.equal(page.limit, 50)
+  assert.equal(page.nextOffset, null)
+  assert.equal(page.fields, null)
+  assert.deepEqual(page.items.map((row) => row.id), ['r1', 'r2', 'r3', 'r4', 'r5', 'r6'])
+  assert.equal(page.file, 'src/content.json')
+
+  const empty = contentRecordList(root, 'list-card', { collection: 'empty' })
+  assert.deepEqual(empty.items, [])
+  assert.equal(empty.total, 0)
+  assert.equal(empty.nextOffset, null)
+
+  const second = contentRecordList(root, 'list-card', { collection: 'items', offset: 2, limit: 2 })
+  assert.deepEqual(second.items.map((row) => row.id), ['r3', 'r4'])
+  assert.equal(second.nextOffset, 4)
+  const third = contentRecordList(root, 'list-card', { collection: 'items', offset: 4, limit: 2 })
+  assert.deepEqual(third.items.map((row) => row.id), ['r5', 'r6'])
+  assert.equal(third.nextOffset, null)
+  const tail = contentRecordList(root, 'list-card', { collection: 'items', offset: 6, limit: 2 })
+  assert.deepEqual(tail.items, [])
+  assert.equal(tail.total, 6)
+  assert.equal(tail.nextOffset, null)
+
+  const projected = contentRecordList(root, 'list-card', { collection: 'items', fields: ['name', 'score'], limit: 1 })
+  assert.deepEqual(projected.fields, ['id', 'name', 'score'])
+  assert.deepEqual(projected.items, [{ id: 'r1', name: 'Charlie', score: 30 }])
+
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', filter: { role: 'mage' } }).items.map((row) => row.id), ['r1', 'r3', 'r5'])
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', filter: { tags: 'red' } }).items.map((row) => row.id), ['r1', 'r2', 'r4'])
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', filter: { tags: ['red', 'blue'] } }).items.map((row) => row.id), ['r1', 'r4'])
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', filter: { role: 'mage', tags: 'blue' } }).items.map((row) => row.id), ['r1', 'r3'])
+  assert.equal(contentRecordList(root, 'list-card', { collection: 'items', filter: { name: 'nobody' } }).total, 0)
+
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', sort: 'score' }).items.map((row) => row.id), ['r2', 'r5', 'r3', 'r1', 'r6', 'r4'])
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', sort: 'score', order: 'desc' }).items.map((row) => row.id), ['r6', 'r1', 'r3', 'r2', 'r5', 'r4'])
+  assert.deepEqual(contentRecordList(root, 'list-card', { collection: 'items', sort: 'id', order: 'DESC', limit: 2 }).items.map((row) => row.id), ['r6', 'r5'])
+
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'nope' }), /找不到 collection/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', fields: [] }), /非空数组/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', fields: ['nope'] }), /未知字段/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', filter: { nope: 1 } }), /未知字段/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', sort: 'nope' }), /未知字段/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', order: 'up' }), /order/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', offset: -1 }), /offset/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', offset: 1.5 }), /offset/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', limit: 0 }), /limit/)
+  assert.throws(() => contentRecordList(root, 'list-card', { collection: 'items', limit: 201 }), /limit/)
+})
+
 test('dynamicTrigger suppresses only dead-rule warning and stays out of artifacts', { skip: !PYTHON && 'python3 not available' }, async () => {
   initProject(root, { slug: 'dynamic-trigger-card', name: '动态注记卡' })
   const slug = 'dynamic-trigger-card'
@@ -614,6 +1308,7 @@ test('dynamicTrigger suppresses only dead-rule warning and stays out of artifact
   assert.equal(listedNote.dynamicTrigger, '<动态注记>', '规则列表应回显 dynamicTrigger')
   assert.equal(projectRule(root, slug, 'runtime-note').dynamicTrigger, '<动态注记>', '规则详情应回显 dynamicTrigger')
   assert.equal('dynamicTrigger' in projectRules(root, slug).rules.find((r) => r.scriptName === 'mmd-snap'), false, '未标注的规则不伪造字段')
+  assert.equal('expectedMatches' in projectRules(root, slug).rules.find((r) => r.scriptName === 'mmd-snap'), false, '未配置的 expectedMatches 不得以 undefined 出现')
 
   const annotatedCheck = await checkProject(root, slug, {}, {})
   assert.equal(annotatedCheck.errors, 0)
@@ -707,7 +1402,18 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(full.errors, 0)
   assert.equal(fullBytes.length, 12150)
   assert.equal(sha(fullBytes), 'a4e2b70abade5bb4b1bdf0b6fd57c6004117d7c26c91d3bbfd0768f64fa6d8cb')
-  assert.deepEqual(full.runtime, { total: 19, explicit: false, bundled: MODULES, auto: [], skipped: [] })
+  assert.equal(full.runtime.schemaVersion, 1)
+  assert.equal(typeof full.runtime.pluginVersion, 'string')
+  assert.equal(full.runtime.total, 19)
+  assert.equal(full.runtime.explicit, false)
+  assert.deepEqual(full.runtime.bundled, MODULES)
+  assert.deepEqual(full.runtime.auto, [])
+  assert.deepEqual(full.runtime.skipped, [])
+  assert.deepEqual(full.runtime.restored, [])
+  assert.deepEqual(full.runtime.pruned, [])
+  for (const name of MODULES) {
+    assert.equal(full.runtime.hashes[name], sha(fs.readFileSync(path.join(sbkDir, name))), name)
+  }
 
   // 显式列出全部 19 个（倒序）：顺序仍取 ASSET_ORDER，产物与默认一致。
   setCfg((cfg) => { cfg.assets = MODULES.slice().reverse() })
@@ -723,6 +1429,8 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.deepEqual(nine.runtime.bundled, NINE)
   assert.deepEqual(nine.runtime.auto, [])
   assert.equal(nine.runtime.skipped.length, 10)
+  assert.equal(nine.runtime.pruned.length, 10)
+  assert.deepEqual(fs.readdirSync(sbkDir).filter((name) => name.endsWith('.js')).sort(), NINE.slice().sort())
   assert.ok(nineBytes.length < fullBytes.length)
   const nineText = nineBytes.toString('utf8')
   for (const gone of ['protocol.js', 'hud.js', 'hud-render.js', 'ui-dock.js', 'ui-stage.js']) {
@@ -741,6 +1449,15 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.deepEqual(dock.runtime.bundled, ['core.js', 'core-boot.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js'])
   assert.deepEqual(dock.runtime.auto, ['core.js', 'core-boot.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js'])
   assert.match(dock.log, /按需装配：bundled 8\/19, auto: core\.js, core-boot\.js, ui\.js/)
+  // 最小构建之后，被裁掉的插件文件按需从 vendor 补齐；显式白名单仍只打包 8 个。
+  // A successful build filters restored down to files that survived the prune.
+  assert.ok(!dock.runtime.restored.includes('ui-stage.js'))
+  assert.ok(dock.runtime.restored.includes('ui-dock.js'))
+  assert.equal(dock.runtime.pruned.length, 11)
+  const dockAgain = await buildProject(root, slug, {})
+  assert.deepEqual(dockAgain.runtime.restored, [])
+  assert.equal(dockAgain.runtime.pruned.length, 11)
+  assert.ok(dockAgain.runtime.pruned.includes('ui-stage.js'))
   // 裁掉 protocol.js 时不下发 protocolTag：boot 拿不到 SBK.parse，否则每条消息
   // 都会在控制台打一条 "protocol layer not loaded" WARN。
   assert.ok(!bytes().toString('utf8').includes('protocolTag'), 'dock 构建不应下发 protocolTag')
@@ -755,7 +1472,68 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   await assert.rejects(buildProject(root, slug, {}), /未知模块 'ui-typo\.js'/)
   fs.rmSync(path.join(sbkDir, 'ui-icon.js'))
   setCfg((cfg) => { cfg.assets = NINE })
-  await assert.rejects(buildProject(root, slug, {}), /ui-icon\.js 不存在/)
+  const repaired = await buildProject(root, slug, {})
+  assert.equal(repaired.errors, 0)
+  assert.ok(repaired.runtime.restored.includes('ui-icon.js'), repaired.runtime.restored.join(','))
+  assert.deepEqual(repaired.runtime.bundled, NINE)
+  assert.equal(repaired.runtime.pruned.length, 10)
+})
+
+test('SBK runtime restores missing modules, prunes unused ones and keeps a failed build intact', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'sbk-repair-card'
+  initProject(root, { slug, name: '修复卡' })
+  const dir = path.join(root, 'projects', slug)
+  const cfgPath = path.join(dir, 'src', 'sbk.config.json')
+  const sbkDir = path.join(dir, 'src', 'sbk')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  const writeCfg = () => fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const jsFiles = () => fs.readdirSync(sbkDir).filter((name) => name.endsWith('.js')).sort()
+  const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+
+  // A local edit must survive the restore pass (missing files only).
+  fs.appendFileSync(path.join(sbkDir, 'core.js'), '\n// local edit\n')
+  const coreHash = sha(path.join(sbkDir, 'core.js'))
+  for (const name of ['ui-stage.js', 'base.css', '协议说明.md']) fs.rmSync(path.join(sbkDir, name))
+
+  cfg.assets = ['core.js']
+  writeCfg()
+  const first = await buildProject(root, slug, {})
+  assert.equal(first.errors, 0)
+  assert.deepEqual(first.runtime.restored, ['base.css', '协议说明.md'])
+  // core.js pulls the boot module through the dependency closure; every other
+  // vendor module is pruned, including the ui-stage.js just restored.
+  assert.deepEqual(jsFiles(), first.runtime.bundled.slice().sort())
+  assert.deepEqual(first.runtime.bundled.slice().sort(), ['core-boot.js', 'core.js'])
+  assert.equal(first.runtime.pruned.length, 17)
+  assert.ok(first.runtime.pruned.includes('ui-stage.js'))
+  assert.ok(first.runtime.pruned.includes('ui.js'))
+  assert.ok(!first.runtime.pruned.includes('core-boot.js'))
+  assert.ok(fs.existsSync(path.join(sbkDir, 'base.css')))
+  assert.ok(fs.existsSync(path.join(sbkDir, '协议说明.md')))
+  assert.equal(sha(path.join(sbkDir, 'core.js')), coreHash)
+  assert.equal(first.runtime.hashes['core.js'], coreHash)
+
+  // A later whitelist restores every missing vendor module, then prunes again.
+  cfg.assets = ['ui-dock.js']
+  writeCfg()
+  const dock = await buildProject(root, slug, {})
+  assert.equal(dock.errors, 0)
+  assert.equal(dock.runtime.restored.length, 6)
+  assert.ok(dock.runtime.restored.includes('ui-icon.js'))
+  assert.ok(!dock.runtime.restored.includes('ui-stage.js'))
+  assert.deepEqual(jsFiles(), dock.runtime.bundled.slice().sort())
+  assert.equal(dock.runtime.pruned.length, 11)
+
+  // A failing build still restores the skeleton but never prunes it.
+  cfg.sceneRules = [...(cfg.sceneRules || []), { scriptName: 'broken-script', findRegex: '/broken/', replaceString: '<script>function (</script>' }]
+  writeCfg()
+  const failed = await buildProject(root, slug, {})
+  assert.equal(failed.ok, false)
+  assert.ok(failed.errors > 0)
+  assert.equal(failed.runtime.restored.length, 11)
+  assert.deepEqual(failed.runtime.pruned, [])
+  assert.equal(jsFiles().length, 19)
+  assert.deepEqual(failed.runtime.bundled, dock.runtime.bundled)
 })
 
 test('assets whitelist shrinks runtime rules on the real module set', { skip: !PYTHON && 'python3 not available' }, async () => {
@@ -821,4 +1599,64 @@ test('preview URL is made absolute when a base is known', () => {
   assert.equal(previewAbsoluteUrl({}, '/mmd/preview/x/'), null)
   if (savedWebUrl === undefined) delete process.env.DSH_WEB_URL
   else process.env.DSH_WEB_URL = savedWebUrl
+})
+
+test('every tool parameter descriptor declares a type', () => {
+  // The compact map is compiled locally before ctx.tools.register; a missing
+  // type must fail here at registration instead of reaching the host.
+  const source = fs.readFileSync(new URL('../lib/tools.mjs', import.meta.url), 'utf8')
+  const bad = source.split('\n').map((line, index) => ({ line, number: index + 1 })).filter(({ line }) =>
+    /^ {6}\w+: \{/.test(line) && !/\btype\s*:/.test(line) && !/\.\.\./.test(line))
+  assert.deepEqual(bad, [], 'parameter descriptors without type:\n' + bad.map(({ line, number }) => number + ': ' + line.trim()).join('\n'))
+})
+
+test('tool layer does not depend on the host schema DSL', () => {
+  const source = fs.readFileSync(new URL('../lib/tools.mjs', import.meta.url), 'utf8')
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(source.includes('@deepseek-ai/dsh-tools'), false)
+  assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh-tools'], undefined)
+  assert.equal(pkg.dependencies?.['@deepseek-ai/dsh-tools'], undefined)
+  assert.match(pkg.dsh.engines.dsh, /^>=0\.2\.2-rc\.1$/)
+})
+
+test('tool results are lossless JSON', () => {
+  assert.deepEqual(toLosslessJson({ a: 1, b: undefined, c: [undefined], d: { e: undefined, f: 2 } }), {
+    a: 1,
+    c: [null],
+    d: { f: 2 }
+  })
+  assert.equal(toLosslessJson(undefined), null)
+})
+
+test('tool layer compiles to host JSON Schema and validates arguments locally', async () => {
+  assert.deepEqual(toJsonSchema({ a: { type: 'string', required: true }, b: { type: 'json' } }), {
+    type: 'object',
+    additionalProperties: false,
+    properties: { a: { type: 'string' }, b: {} },
+    required: ['a']
+  })
+  const defs = []
+  const ctx = {
+    tools: { register(definition) { defs.push(definition); return () => {} } },
+    effect() { return () => {} }
+  }
+  registerTools(ctx, {})
+  assert.equal(defs.length, 8)
+  for (const definition of defs) {
+    assert.equal(definition.parameters.type, 'object', definition.name)
+    assert.equal(definition.parameters.additionalProperties, false, definition.name)
+    assert.equal(typeof definition.execute, 'function', definition.name)
+  }
+  const content = defs.find((definition) => definition.name === 'mmd_content')
+  assert.deepEqual(content.parameters.required, ['slug', 'action'])
+  assert.equal(content.parameters.properties.value.type, undefined, 'json 参数是开放的 {} schema')
+  await assert.rejects(() => content.execute({}, {}), /缺少参数：slug/)
+  await assert.rejects(() => content.execute({ slug: 1, action: 'summary' }, {}), /类型错误/)
+  await assert.rejects(() => content.execute({ slug: 'x', action: 'summary', nope: 1 }, {}), /未知参数：nope/)
+  const asset = defs.find((definition) => definition.name === 'mmd_asset')
+  assert.deepEqual(asset.parameters.properties.groups.items, { type: 'object', additionalProperties: true })
+  const project = defs.find((definition) => definition.name === 'mmd_project')
+  const listedRules = await project.execute({ slug: 'demo-card', action: 'rules' }, { agent: { cwd: root } })
+  assert.deepEqual(listedRules, JSON.parse(JSON.stringify(listedRules)), 'tool result must not contain undefined values')
+  assert.equal('expectedMatches' in listedRules.rules[0], false)
 })

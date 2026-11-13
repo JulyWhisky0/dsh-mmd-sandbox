@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.8.0
+
+- 兼容 DSH 0.2.2-rc.2 / rc.3：根因是宿主 `defineTool` 在注册阶段按 schema DSL 校验每个参数，`mmd_content` 的 `value` 原先只有 `description`、没有 `type`，会抛 `JsonSchemaError: parameters.value.type must be ...`，导致插件 `apply` 中断、工具/工作台/技能全部不注册。本轮不再依赖宿主 `defineTool`：`lib/tools.mjs` 把紧凑参数表编译成标准 JSON Schema（`value` 编译为开放的 `{}`），通过稳定的 `ctx.tools.register` 注册，并在本地校验必填、类型与未知参数；移除 `@deepseek-ai/dsh-tools` peer，`dsh.engines.dsh` 放宽到 `>=0.2.2-rc.1`。测试覆盖 JSON Schema 编译、8 个工具注册与缺参/类型/未知参数，参数描述符缺 `type` 的静态守卫保留，并新增守卫禁止重新引入 `@deepseek-ai/dsh-tools` 依赖。
+- 构建报告新增产物指纹与规则变更摘要：`mmd_build` 返回 `artifacts`（`regex.json` / `worldbook.json` / `persona.txt` 的项目内路径、字节数、sha256）与 `ruleDiff`（`firstBuild`、`total`、`added` / `removed` / `changed` / `unchanged`、最多 50 条规则名与 `truncated`）；`diff=true` 时额外返回逐条 `entries`（`added` / `removed` / `changed`，before / after 为指纹前 12 位），只影响返回值，不写文件、不改产物。`.mmd/build.json` 同步保存 `artifacts` 与不含 `entries` 的摘要。
+- 构建与检查增加稳定错误分类：`problems` 每项为 `{ level, origin, code, message, rule?, line? }`，`origin` 固定为 `project` / `schema` / `content` / `assets` / `rules` / `sbk` / `build` / `runtime` / `preview`；`checkProject.checks` 每项也带 `origin`。覆盖 `rule-dead`、`rule-script-syntax`、`rule-size`、`asset-problem`、`content-problem`、`sbk-problem`、`build-problem` 等 code；保留 `errorMessages` / `warningMessages` 字符串数组兼容旧调用方。
+- 修复构建错误被静默吞掉：`parseBuildMessages` 同时解析构建器的 WARNING `! ` 与 ERROR `x ` 行；`checkProject(build=true)` 在构建失败时记 `build-failed` 并合并构建器 `problems`，不再把失败构建报成 0 error。资产表 JSON 损坏时 `buildProject` 明确失败（`origin=assets`、`code=asset-json-invalid`），不继续构建、不覆盖旧产物；`.mmd/build.json` 记录该失败。`build_sbk.py` 非零退出时写 `.mmd/build.log` 并把解析出的真实 `problems` 附到异常上，`checkProject(build=true)` 合并这些分类，同时保留一条 `build-failed`。 `mmd_build` 工具遇到带 `problems` 的失败返回 `ok=false` 的结构化结果（不写新产物）；脚本语法错误会先备份再恢复旧的 `regex.json` / `worldbook.json` / `persona.txt` / `sbk-runtime.json`，只更新 `.mmd/build.log` 与失败 `.mmd/build.json`，旧产物字节与 sha256 不变。无法分类的环境异常仍抛出。
+- 工作台前置校验：asset 字段输入 `@名` 即时查当前资产表，缺失时输入框标红、预览显示「资产表里没有」，并阻止保存内容数据；资产选择器带图片缩略图（音视频 / 其他用图标或文字），点击写入 `@资产名`，保留手填 URL 与 datalist；tags 字段拆成「已选 / 建议 / 自由输入」三块；multiselect 白名单语义不变。
+- 版本可见：`buildProject` / `checkProject` / `projectSummary` 返回顶层 `pluginVersion` 与 `runtimeModules`（SBK manifest 的 `bundled`，无 manifest 为 `[]`）；`checkProject` 读 `.mmd/sbk-runtime.json`，插件版本与当前 `package.json` 不一致时给 `runtime-version` warn（`origin=runtime`），只提示、不自动改卡；重新构建后警告消失。
+- 0.7.6 收口：成功构建后的 `runtime.restored` 只保留 prune 后仍存在的文件，`pruned` 保持完整清单；失败构建保留完整 `restored`、`pruned=[]`。
+- 修复 PTC 工具结果不是 lossless JSON：未配置 `expectedMatches` 的规则曾以 `undefined` 自有属性出现在 `mmd_project action=rules|rule` 的返回值里，DSH 0.2.2-rc.3 的 PTC 绑定会拒绝并报 `tool "mmd_project" returned invalid output: value is not lossless JSON`。规则列表 / 详情改为仅在配置存在时输出该字段；`lib/tools.mjs` 在工具边界统一做一次 JSON 往返，剔除对象里的 `undefined`（数组中的 `undefined` 按 JSON 语义变 `null`），防止同类输出再次打到宿主。新增引擎层与工具层回归测试。
+- 文档与工具描述同步；`npm test`、`npm run check:public`、`node --check` 通过。
+## 0.7.6
+
+- SBK 运行时按装配结果落盘：构建开始时把 `lib/vendor/sbk` 中缺失的文件补进 `src/sbk/`（不覆盖已有文件），成功构建后只保留本次 `assets` 闭包内的 `.js`，`base.css`、`协议说明.md` 与自定义文件不动；构建失败不裁剪。`runtime` 清单增加 `schemaVersion`、`pluginVersion`、每个模块的 `sha256`、本次 `restored` / `pruned`，并同时写进 `.mmd/sbk-runtime.json` 与 `build.json`。全量默认构建的产物字节不变。
+- 资产组：`artwork.json` 顶层新增可选 `groups`，有序、可设 `label` 与 `default`；`key` 非空唯一，`items` 非空且引用已有资产、组内不重复，`default` 必须在组内（省略时取第一项）。`readArtwork` 返回补齐 label/default 的有效组；`saveArtwork` 显式传 `groups` 时严格校验，省略时保留现有组并过滤已删资产与空组，传 `[]` 清空；`assetGroupsSet` 只改 `groups`、`items` 原样写回；`checkProject` 用 `artwork-groups` 校验并定位组与资产名。`mmd_asset` 新增 `action=groups_set`，`action=group` 支持 `groupBy=group`（先套用过滤，空组省略，`default` 返回资产摘要或 null）。视图 helpers 新增 `assetGroup(key)`，返回 `{ key, label, items, default }`。工作台保存资产时保留 `groups`，本期不提供组编辑 UI。
+- `singleton_patch` 新增 RFC 6901 `pointer` 与 `op=set|remove|add`，与 `patch` 二选一；支持数组 `-` 追加、`~` 转义与根替换；`dryRun=true` 完整计算、归一化与校验，返回 `wouldChange` / `changes`（最多 50 条、带 `truncated`），不返回整份单例、不写文件。`pointer` 编辑在快照之后派生，修复了 dry run 恒报未变化的问题。
+- `mmd_project` 新增 `action=test_rule`：传入 `name` 与样例 `text`，按 slash / 裸字面量解析 `findRegex`，返回匹配区间、捕获组、命名组、全量 `matchCount`、替换结果、`changed` 和 `expectedMatches` 对账；匹配最多列 20 条、替换结果最多 20000 字符、输入上限 100000 字符，只读不写。规则不存在、正则非法、文本类型或长度非法都直接报错。
+- 预览文档修正：工作台 `/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，稳定 class、`html.mmd-preview-ready`、`window.__MMD_PREVIEW_READY__` 与 `mmd:ready` 都在顶层，不需要进 frame；`preview.html` 只是带外层 iframe 的下载包装。0.7.5 条目里「前六类在 iframe 内、面板在外层」的说法已按此修正。
+- 文档：README、CHANGELOG、docs/project、docs/content、docs/workbench、docs/roadmap、docs/troubleshooting、knowledge/artwork、knowledge/content、knowledge/regex、knowledge/sbk、knowledge/platform 与 SKILL 工具面同步；`npm test` 与 `npm run check:public` 通过。
+
+## 0.7.5
+
+- 资产条目新增可选 `tags`（字符串数组）：保存时 trim、拒绝空项、去重并保留首次顺序，空数组等同省略；`readArtwork` / `assetList` / 视图 `asset()` 回显 tags。未打标签的资产照常构建，tags 不参与构建。
+- `mmd_asset` 新增 `action=list` 的 `type` / `tag` / `keyword` 组合过滤与 `action=group`（`groupBy=tag|type`）；tag 精确匹配且不区分大小写，keyword 在 name/src/note/tags 中做包含匹配，未打标签归入 `__untagged__`。查询只读，不写项目。
+- `mmd_content` 新增 `action=record_list`：`collection` + `offset` / `limit`、`fields` 投影（自动含 id）、`sort` / `order`、等值 `filter`（数组字段按包含），返回 `total` / `items` / `nextOffset`；分页、空集合、未知 collection / 字段与非法参数都有测试。
+- 统计口径统一：`projectSummary` 增加 `ruleCounts` 与 `assetCount`，build / check / inspect 对同一已构建项目返回完全一致的数值；优先读 `.mmd/build.json`，无构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 null。
+- 预览可测试性：根节点、内容区、页签、消息区、输入区、面板加 `.mmd-preview-*` 稳定 class。工作台把 `preview-inner.html` 作为顶层文档提供，这些 class 都在顶层；boot 后给 `document.documentElement` 加 `mmd-preview-ready`、设 `window.__MMD_PREVIEW_READY__ = true` 并派发 `mmd:ready`，`previewInfo` / `mmd_preview` 返回 `readyEvent` 与 `recommendedSelectors`。`preview.html` 只是带外层 iframe 的下载包装，不是工作台预览的作用域。`mmdsandbox-sim.js` 的平台 message scope 模拟保留，预览侧没有额外查询补丁要删。
+- 工作台资产行新增 tags 编辑：建议胶囊、已选胶囊移除、自由输入回车，改动即时保存；标签只用于检索与分组。
+- 文档：README、`knowledge/artwork.md`、`knowledge/content.md`、SKILL、docs 同步；`npm test` 与 `npm run check:public` 通过。
+
 ## 0.7.4
 
 - `src/sbk.config.json` 新增可选 `assets`（模块文件名数组）：只装配列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`，按固定装载顺序输出，书写顺序不影响产物；依赖闭包自动补齐并写进构建日志（`bundled N/19, auto: …`）。未知模块名或运行时缺文件在构建期报 ERROR，不再静默带病出包。

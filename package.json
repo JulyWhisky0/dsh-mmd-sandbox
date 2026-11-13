@@ -1,6 +1,6 @@
 {
   "name": "dsh-mmd-sandbox",
-  "version": "0.7.4",
+  "version": "0.8.0",
   "description": "MMD 沙盒角色卡工作台：脚手架、构建、静态门禁、预览，以及在浏览器里编辑人设、世界书、SBK 与素材。",
   "type": "module",
   "main": "lib/index.js",
@@ -64,7 +64,6 @@
   },
   "homepage": "https://github.com/JulyWhisky0/dsh-mmd-sandbox#readme",
   "peerDependencies": {
-    "@deepseek-ai/dsh-tools": "^0.2.2-rc.1",
     "@deepseek-ai/cordis": "^4.0.5"
   },
   "license": "MIT"

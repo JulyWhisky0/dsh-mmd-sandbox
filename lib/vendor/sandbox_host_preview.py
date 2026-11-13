@@ -212,7 +212,7 @@ def popup(name, title, note, body=''):
     cls = 'pano-host-sheet' + (' summary-sheet theme-dark' if root == 'summary' else '')
     if root == 'summary':
         body = SUMMARY_BODY
-    return ('<div class="pano-host-popup" data-host-popup="%s" data-open="off">'
+    return ('<div class="pano-host-popup mmd-preview-panel" data-host-popup="%s" data-open="off">'
             '<div class="pano-host-mask" data-host-close="%s"></div>'
             '<div class="%s"%s><button class="pano-host-close" type="button" data-host-close="%s">×</button>'
             '<span class="pano-host-tag">宿主 CSS 预览 · 静态转发</span>'

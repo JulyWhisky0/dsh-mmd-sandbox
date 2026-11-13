@@ -9,7 +9,7 @@
 ```json
 {
   "items": [
-    { "name": "雨夜", "src": "https://example.com/rain.jpg" },
+    { "name": "雨夜", "src": "https://example.com/rain.jpg", "tags": ["背景", "雨"] },
     { "name": "BGM", "src": "https://example.com/night.mp3" },
     { "name": "开场动画", "src": "https://example.com/opening.mp4" }
   ]
@@ -22,10 +22,64 @@
 | src | `https://` / `http://` 外链，或 `data:image/...`、`data:audio/...`、`data:video/...` 内联数据 |
 | type | `image` / `audio` / `video` / `other`；省略时按地址推断，无扩展名的 CDN 地址在工作台里手动选类型 |
 | note | 可选备注，不参与构建 |
+| tags | 可选自由标签，字符串数组；只用于检索与分组，不参与构建 |
 
 只按文件类型分，不按用途分：同一个图片资产可以出现在正文、状态栏、选项栏、图鉴、脚本或内容数据里，资产表不规定它属于谁。
 
-## 2. 类型与构建行为
+## 2. 标签与检索
+
+tags 是登记簿上的自由标签，不是枚举，也没有固定词表：
+
+```json
+{ "name": "雨夜", "src": "https://example.com/rain.jpg", "type": "image", "tags": ["背景", "雨"] }
+```
+
+- 必须是字符串数组；每一项 trim 后不能为空，重复项保存时去重并保留首次顺序；空数组等于没写，字段会省略。
+- 不校验标签含义，也不要求项目里先定义词表；`立绘`、`主角`、`第一章` 都可以。
+- 查询时 tag 精确匹配且不区分大小写，存储保留原始写法。
+
+资产多起来以后，先过滤再分组，不要靠模型记住整张表：
+
+```text
+mmd_asset action=list type=image tag=背景 keyword=雨夜
+mmd_asset action=group groupBy=tag
+mmd_asset action=group groupBy=type
+```
+
+- `list` 的三个过滤可组合：`type` 只能是 image / audio / video / other；`tag` 精确匹配；`keyword` 在 name、src、note、tags 里做不区分大小写包含。
+- `group` 先套用同样的过滤，再分组。`groupBy=tag`（默认）时一个资产可以出现在多个组，没打标签的进 `__untagged__`；`groupBy=type` 只返回非空类型组。
+- 返回 `{ total, groups: [{ key, label, count, assets }] }`；资产条目都带 `tags` 数组（没标签时为空数组），可以直接喂给下一步分类或写回。
+- 资产表不分页：通常几十条，过滤后一次返回即可。
+
+### 显式资产组
+
+标签是自由分类，同一个资产可以出现在多个 tag 组。需要固定顺序、固定成员、带默认项的场景（例如三张立绘选一张作封面），在 `artwork.json` 顶层写 `groups`：
+
+```json
+{
+  "items": [
+    { "name": "立绘A", "src": "https://example.com/a.jpg" },
+    { "name": "立绘B", "src": "https://example.com/b.jpg" },
+    { "name": "BGM", "src": "https://example.com/bgm.mp3" }
+  ],
+  "groups": [
+    { "key": "cast", "label": "主演立绘", "default": "立绘A", "items": ["立绘A", "立绘B"] },
+    { "key": "audio", "items": ["BGM"] }
+  ]
+}
+```
+
+- 每组 `{ key, label?, default?, items }`：`key` 非空且全表唯一；`label` 省略时等于 `key`。
+- `items` 非空，只能引用资产表里已有的名字，组内不能重复；一个资产可以属于多个组。
+- `default` 必须在组内；省略或失效时，读取结果取组内第一项。
+- 数组顺序就是展示顺序；`groups` 省略表示没有显式组。
+- 查询：`mmd_asset action=group groupBy=group`，先套用 type/tag/keyword 过滤，过滤后空组省略。返回 `{ total, groups: [{ key, label, default, items, count }] }`，`default` 是资产摘要或 null，`items` 是资产摘要数组。
+- 写入：`mmd_asset action=groups_set groups=[...]` 只覆盖 `groups`，资产 `items` 原样写回；`saveArtwork` 显式传 `groups` 时严格校验，省略时保留现有组并过滤已删资产与空组，传 `[]` 清空。
+- 校验：`mmd_check` 用 `artwork-groups` 报组错误，错误里带组 key 与资产名。
+
+推荐的整理流程：`action=list` 读全表 → 模型按用途/章节自己分类 → 把 `tags` 写回 `artwork.json`（工作台会自动保存，引擎层是 `saveArtwork`）。没打标签的资产照常构建。
+
+## 3. 类型与构建行为
 
 | type | 扩展名示例 | 构建时 |
 | --- | --- | --- |
@@ -38,11 +92,11 @@
 - 资产表仍然会被校验（名字唯一、地址必须是外链或 data URL），仍然出现在工作台「资产」页。
 - 资产地址怎么用，由卡自己的规则、状态栏、脚本或内容数据决定。
 
-## 3. 单一引用：@资产名 与 {{asset:名}}
+## 4. 单一引用：@资产名 与 {{asset:名}}
 
 地址只在 `artwork.json` 里维护一次。卡里的字段、规则、状态栏需要地址时，优先写资产名，让构建去解析；不要把同一个 URL 抄到多处。
 
-### 3.1 asset 字段：`@资产名`
+### 4.1 asset 字段：`@资产名`
 
 schema 里 `type: "asset"` 的字段，值可以写 `@立绘`：
 
@@ -55,7 +109,7 @@ schema 里 `type: "asset"` 的字段，值可以写 `@立绘`：
 - `@` 后为空或名字不在资产表会报错；构建 / 检查还会拒绝没有地址的资产。错误里带字段位置。
 - 工作台表单保存的仍是 `@立绘` 原值，预览时按当前资产表显示地址。
 
-### 3.2 任意字符串：`{{asset:名}}`
+### 4.2 任意字符串：`{{asset:名}}`
 
 内容数据的任意字符串，以及 `sbk.config.json` 里的字符串（`statusbar`、`sceneRules[].replaceString`、`beginning` / `personality` 等），都可以写：
 
@@ -70,18 +124,19 @@ schema 里 `type: "asset"` 的字段，值可以写 `@立绘`：
 - `{{asset:名}}` 只替换成地址字符串，不生成任何规则、不补 HTML 标签；要正文图片规则用下一节的 `{{art:名}}`。
 - 内容数据里的占位在构建时解析，不会改写 `content.json` 源文件。
 
-### 3.3 视图 helpers
+### 4.3 视图 helpers
 
 `renderViews` 的 helpers 增加：
 
 | helper | 返回 |
 | --- | --- |
-| `asset(name)` | `{ name, src, type, note }` |
+| `asset(name)` | `{ name, src, type, note, tags }`；tags 始终是数组 |
 | `assetUrl(name)` | 资产的 `src` |
+| `assetGroup(key)` | 显式组的 `{ key, label, items, default }`；items 是摘要数组，default 是摘要或 null；组不存在、key 为空都报错 |
 
 构建会把已经解析过 `@名` / `{{asset:名}}` 的数据交给视图，通常直接读 `data` 即可；视图需要按名字查表时用 helper，名字不存在会直接报错。
 
-### 3.4 适用位置
+### 4.4 适用位置
 
 | 位置 | 推荐写法 | 展开时机 |
 | --- | --- | --- |
@@ -91,7 +146,7 @@ schema 里 `type: "asset"` 的字段，值可以写 `@立绘`：
 | `.mjs` 视图 | 直接读已解析的 `data`，或 `helpers.assetUrl(名)` | 构建渲染时 |
 | 正文图片规则 | `{{art:名}}` + `mmd_asset action=rule` | 规则匹配时，见下一节 |
 
-## 4. 正文图片：{{art:名}}（按需生成）
+## 5. 正文图片：{{art:名}}（按需生成）
 
 构建不再自动生成 `{{art:名}}` 规则。正文要用图片时，先判断值不值得占一条规则，再让插件生成候选：
 
@@ -139,9 +194,9 @@ mmd_asset(action="rule", slug="rainy-store", name="雨夜", className="scene-art
 - 规则数有 130 条上限：一张图一条规则很容易吃光额度；图片多时改用一条 JS 映射，按名字查表。
 - 引擎层同一个能力是 `assetRule(root, slug, opts)`；模型侧用 `mmd_asset` 就够。
 
-## 5. 非正文位置：直接引用
+## 6. 非正文位置：直接引用
 
-资产表是登记簿，不是注入器。图片之外的资产，以及不放在正文里的图片，都由卡自己引用；需要地址时优先写 `{{asset:名}}`（见 §3），不要把 URL 复制到多处。
+资产表是登记簿，不是注入器。图片之外的资产，以及不放在正文里的图片，都由卡自己引用；需要地址时优先写 `{{asset:名}}`（见 §4），不要把 URL 复制到多处。
 
 **状态栏 / 场景规则里的图片**
 
@@ -174,7 +229,7 @@ bgm.loop = true
 
 内容数据、图鉴或角色页是项目自己的数据结构：asset 字段写 `@名`，其他字符串写 `{{asset:名}}`；`.mjs` 视图直接读已解析的 data，或调用 `helpers.assetUrl(名)`。插件只校验资产表本身，不规定内容结构。
 
-## 6. 地址规则
+## 7. 地址规则
 
 | 形态 | 是否接受 | 说明 |
 | --- | --- | --- |
@@ -189,19 +244,22 @@ bgm.loop = true
 - 不要用 `javascript:`、`blob:` 作为资产地址。
 - 地址按原文展开，脚本里直接赋值即可；不要再 `encodeURI`，那会把地址里的 `%20` 二次编码成 `%2520`，服务端 404、浏览器报 `ERR_BLOCKED_BY_ORB`，表现为载入后播放失败。需要拼参数时只对参数段用 `encodeURIComponent`。
 
-## 7. 工作台
+## 8. 工作台
 
-「资产」页只做三件事：
+「资产」页做四件事：
 
 - 填名字和地址，添加外链；
 - 按图片 / 音频 / 视频 / 其他分组列出；
+- 每行下方编辑 tags：点建议胶囊添加，点已选胶囊的 × 移除，或输入任意标签回车；改动即时保存；
+- 保存资产时保留 `groups`，但本期没有组编辑 UI；要改组用 `mmd_asset action=groups_set`；
 - 点「预览」看图片、听音频、播视频，或新窗口打开。
 
-没有上传，没有本地文件，没有 `assets/`，也没有「生成规则」按钮：要正文图片规则，用 `mmd_asset(action="rule")` 或自己写规则。保存时检查名字唯一、地址是外链或 data URL。
+tags 的建议来自固定常用词与当前项目已有标签，但不受词表限制。建议用 `mmd_asset action=list/group` 先看清资产再打标签；工作台不提供「生成规则」按钮，要正文图片规则用 `mmd_asset(action="rule")` 或自己写规则。保存时检查名字唯一、地址是外链或 data URL、tags 是合法字符串数组。
 
-## 8. 校验
+## 9. 校验
 
-- `mmd_check` 会解析 `artwork.json`；地址不合法、名字重复时保存就会失败。
+- `mmd_check` 会解析 `artwork.json`；地址不合法、名字重复、tags 不是字符串数组或含空项时保存就会失败；显式资产组校验 key 唯一、items 非空且引用存在、组内不重复、default 在组内。
+- 构建与检查的 `problems` 里，资产表 / 资产组问题归 `origin=assets`：`asset-problem`（组或条目）、`asset-ref`（内容引用缺失）、`asset-json-invalid`（JSON 解析失败，构建直接停止且不覆盖旧产物）。资产表损坏不会再被当成空表继续构建。
 - 资产不进入构建产物：只改资产表不会改变 `regex.json`；改了引用资产地址的规则才需要重建。
 - 单条规则 20000 字符上限仍然适用（data URL 太大时换外链或压图）。
 - 规则数超过 130 时，合并图片规则、删掉死规则，或改成 JS 映射。
