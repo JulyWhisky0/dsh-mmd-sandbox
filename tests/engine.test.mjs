@@ -5,8 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import {
-  initProject, readArtwork, saveArtwork, assetRule, assetList, assetGroups, assetGroupsSet, readProjectFile, writeProjectFile,
+  initProject, readArtwork, saveArtwork, assetRule, assetList, assetGroups, assetGroupsSet, readProjectFile, writeProjectFile, treeProject,
   buildProject, checkProject, artifactPath, listProjects, projectSummary,
   previewProject, previewInfo, previewAbsoluteUrl, projectRules, projectRule, projectTestRule, patchProjectRule,
   contentOverview, contentRead, contentRecordList,
@@ -14,7 +15,9 @@ import {
   contentSingletonPut, contentSingletonPatch, contentValidate,
   worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint
 } from '../lib/engine/project.mjs'
-import { validateSchema, validateData, fieldsOf, renderViews } from '../lib/engine/content-schema.mjs'
+import { validateSchema, validateData, fieldsOf, renderViews, viewPath } from '../lib/engine/content-schema.mjs'
+import { scriptSyntaxErrors } from '../lib/engine/rules.mjs'
+import { writeAtomic, writeAtomicMany } from '../lib/engine/fs-safe.mjs'
 import { toJsonSchema, toLosslessJson, registerTools } from '../lib/tools.mjs'
 
 function hasPython() {
@@ -1463,6 +1466,31 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.ok(!bytes().toString('utf8').includes('protocolTag'), 'dock 构建不应下发 protocolTag')
   assert.ok(fullBytes.toString('utf8').includes('protocolTag'), '全量构建仍下发 protocolTag')
 
+  // auto：按 modes 推导内置模块，再补依赖闭包；关掉界面后运行时规则随之缩。
+  setCfg((cfg) => { cfg.assets = 'auto' })
+  const auto = await buildProject(root, slug, {})
+  assert.equal(auto.errors, 0)
+  assert.equal(auto.runtime.explicit, true)
+  assert.deepEqual(auto.runtime.bundled, [
+    'core.js', 'core-store.js', 'core-boot.js', 'theme.js', 'theme-panel.js',
+    'protocol.js', 'hud.js', 'hud-render.js', 'ui.js', 'ui-panel.js',
+    'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js'
+  ])
+  assert.deepEqual(auto.runtime.auto, ['ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js'])
+  assert.ok(auto.ruleCounts.runtime > 0)
+
+  setCfg((cfg) => {
+    cfg.assets = 'auto'
+    cfg.modes = { status: false, chrome: false, pinned: false }
+    cfg.sceneRules = []
+  })
+  const bareAuto = await buildProject(root, slug, {})
+  assert.equal(bareAuto.errors, 0)
+  assert.deepEqual(bareAuto.runtime.bundled, ['core.js', 'core-store.js', 'core-boot.js', 'theme.js'])
+  assert.ok(bareAuto.ruleCounts.runtime > 0)
+  assert.ok(bareAuto.ruleCounts.runtime < auto.ruleCounts.runtime)
+  assert.ok(!bytes().toString('utf8').includes('protocolTag'))
+
   // 非法形态与缺文件都不静默跳过。
   setCfg((cfg) => { cfg.assets = 'ui.js' })
   await assert.rejects(buildProject(root, slug, {}), /assets 必须是模块文件名数组/)
@@ -1659,4 +1687,305 @@ test('tool layer compiles to host JSON Schema and validates arguments locally', 
   const listedRules = await project.execute({ slug: 'demo-card', action: 'rules' }, { agent: { cwd: root } })
   assert.deepEqual(listedRules, JSON.parse(JSON.stringify(listedRules)), 'tool result must not contain undefined values')
   assert.equal('expectedMatches' in listedRules.rules[0], false)
+})
+
+function pythonCommand() {
+  const candidates = process.platform === 'win32'
+    ? [['py', ['-3']], ['python3', []], ['python', []]]
+    : [['python3', []], ['python', []]]
+  for (const [cmd, args] of candidates) {
+    try {
+      if (spawnSync(cmd, [...args, '-c', 'print(1)'], { stdio: 'ignore', timeout: 20000 }).status === 0) return { cmd, args }
+    } catch {}
+  }
+  return null
+}
+
+test('module scene rules fail with an actionable message', () => {
+  const moduleErrors = scriptSyntaxErrors('<script type="module">import x from "x"</script>')
+  assert.equal(moduleErrors.length, 1)
+  assert.match(moduleErrors[0].message, /type=module/)
+  assert.match(moduleErrors[0].message, /经典脚本/)
+  assert.match(scriptSyntaxErrors('<script type="MODULE">import x from "x"</script>')[0].message, /type=module/)
+  const classic = scriptSyntaxErrors('<script>const = 1</script>')
+  assert.equal(classic.length, 1)
+  assert.doesNotMatch(classic[0].message, /type=module/)
+  assert.match(classic[0].message, /Unexpected token|Unexpected end/)
+  assert.deepEqual(scriptSyntaxErrors('<script>const ok = 1</script>'), [])
+})
+
+test('filesystem access refuses junction escapes and atomic failures preserve old bytes', () => {
+  const slug = 'integrity-fs'
+  initProject(root, { slug, name: '完整性文件' })
+  const dir = path.join(root, 'projects', slug)
+  const src = path.join(dir, 'src')
+  const outside = path.join(root, 'fs-outside')
+  fs.mkdirSync(outside)
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'outside secret')
+  const link = path.join(src, 'escape')
+  let linked = false
+  try {
+    fs.symlinkSync(outside, link, 'junction')
+    linked = true
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) throw error
+  }
+  if (linked) {
+    assert.throws(() => readProjectFile(root, slug, 'src/escape/secret.txt'), /越界/)
+    assert.throws(() => writeProjectFile(root, slug, 'src/escape/new.txt', 'x'), /越界/)
+    assert.throws(() => treeProject(root, slug, 'src/escape'), /越界/)
+    assert.throws(() => viewPath(src, 'escape'), /view 路径越界/)
+  }
+
+  const first = path.join(root, 'atomic-first.txt')
+  fs.writeFileSync(first, 'old')
+  const originalRename = fs.renameSync
+  try {
+    fs.renameSync = () => { throw new Error('injected') }
+    assert.throws(() => writeAtomic(first, 'new'), /injected/)
+  } finally {
+    fs.renameSync = originalRename
+  }
+  assert.equal(fs.readFileSync(first, 'utf8'), 'old')
+  assert.deepEqual(fs.readdirSync(root).filter((name) => name.endsWith('.tmp')), [])
+
+  const second = path.join(root, 'atomic-second.txt')
+  fs.writeFileSync(second, 'old-second')
+  let calls = 0
+  try {
+    fs.renameSync = (from, to) => {
+      calls += 1
+      if (calls === 2) throw new Error('injected-second')
+      return originalRename(from, to)
+    }
+    assert.throws(() => writeAtomicMany([
+      { file: first, data: 'new-first' },
+      { file: second, data: 'new-second' }
+    ]), /injected-second/)
+  } finally {
+    fs.renameSync = originalRename
+  }
+  assert.equal(fs.readFileSync(first, 'utf8'), 'old')
+  assert.equal(fs.readFileSync(second, 'utf8'), 'old-second')
+  assert.deepEqual(fs.readdirSync(root).filter((name) => name.endsWith('.tmp')), [])
+})
+
+test('custom content paths persist and schema migrations are transactional', () => {
+  const slug = 'integrity-content'
+  initProject(root, { slug, name: '完整性内容' })
+  const dir = path.join(root, 'projects', slug)
+  const metaFile = path.join(dir, 'project.json')
+  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
+  meta.content = { schema: 'content.schema.json', file: 'data/content.json' }
+  fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2) + '\n')
+  const schema1 = {
+    version: 1,
+    types: { note: { label: '笔记', fields: [{ key: 'title', label: '标题', type: 'text', required: true }] } },
+    collections: { notes: { label: '笔记', type: 'note', titleField: 'title' } }
+  }
+  const first = contentSchemaSet(root, slug, schema1)
+  assert.equal(first.ok, true)
+  assert.equal(first.file, 'data/content.json')
+  const dataPath = path.join(dir, 'src', 'data', 'content.json')
+  const schemaPath = path.join(dir, 'src', 'content.schema.json')
+  assert.ok(fs.existsSync(dataPath))
+  contentRecordPut(root, slug, { collection: 'notes', record: { id: 'n1', title: '雨夜' } })
+  assert.equal(projectSummary(root, slug).content.file, 'data/content.json')
+  assert.doesNotThrow(() => writeProjectFile(root, slug, 'src/data/content.json', fs.readFileSync(dataPath, 'utf8')))
+  assert.throws(() => writeProjectFile(root, slug, 'src/data/other.json', 'x'), /只允许/)
+
+  const schemaBytes = fs.readFileSync(schemaPath)
+  const dataBytes = fs.readFileSync(dataPath)
+  const metaBytes = fs.readFileSync(metaFile)
+  const schema2 = JSON.parse(JSON.stringify(schema1))
+  schema2.types.note.fields.push({ key: 'age', label: '年龄', type: 'number', required: true })
+  const rejected = contentSchemaSet(root, slug, schema2)
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.written, false)
+  assert.ok(rejected.dataProblems.length > 0)
+  assert.deepEqual(fs.readFileSync(schemaPath), schemaBytes)
+  assert.deepEqual(fs.readFileSync(dataPath), dataBytes)
+  assert.deepEqual(fs.readFileSync(metaFile), metaBytes)
+
+  const schema3 = JSON.parse(JSON.stringify(schema1))
+  schema3.types.note.fields.push({ key: 'age', label: '年龄', type: 'number' })
+  const accepted = contentSchemaSet(root, slug, schema3)
+  assert.equal(accepted.ok, true)
+  assert.equal(accepted.written, true)
+  assert.ok(contentSchemaGet(root, slug).schema.types.note.fields.some((field) => field.key === 'age'))
+  assert.match(fs.readFileSync(metaFile, 'utf8'), /data\/content\.json/)
+})
+
+test('build_sbk rejects every project input outside src', { skip: !PYTHON && 'python3 not available' }, () => {
+  const python = pythonCommand()
+  assert.ok(python, 'python command')
+  const slug = 'integrity-builder'
+  initProject(root, { slug, name: '完整性构建器' })
+  const src = path.join(root, 'projects', slug, 'src')
+  const base = JSON.parse(fs.readFileSync(path.join(src, 'sbk.config.json'), 'utf8'))
+  base.beginning = '开场'
+  base.personality = '人设'
+  base.presets = []
+  const outsidePreset = path.join(root, 'outside-preset.json')
+  const outsideCss = path.join(root, 'outside.css')
+  fs.writeFileSync(outsidePreset, '{ this is not json')
+  fs.writeFileSync(outsideCss, '.outside { color: red }')
+  const outsideAssets = path.join(root, 'outside-assets')
+  fs.mkdirSync(outsideAssets)
+  fs.writeFileSync(path.join(outsideAssets, 'evil.js'), 'window.__LEAK__ = 1')
+  const builder = fileURLToPath(new URL('../lib/vendor/build_sbk.py', import.meta.url))
+  fs.writeFileSync(path.join(src, 'legal-host.css'), '[data-host="models"] .title { color: #123456; }\n')
+  fs.writeFileSync(path.join(src, 'legal-preset.json'), JSON.stringify({
+    name: '测试包',
+    palette: {
+      dark: { bg: '#101010', surface: '#202020', text: '#ffffff', accent: '#ff77aa', border: '#888888' },
+      light: { bg: '#ffffff', surface: '#f5f5f5', text: '#111111', accent: '#aa3366', border: '#777777' }
+    },
+    layout: { dark: {}, light: {} },
+    ui: { dark: {}, light: {} },
+    font: { dark: {}, light: {} },
+    cohesion: { dark: {}, light: {} },
+    decoration: { dark: {}, light: {} }
+  }, null, 2) + '\n')
+  const run = (name, mutate) => {
+    const cfg = JSON.parse(JSON.stringify(base))
+    mutate(cfg)
+    const configPath = path.join(src, 'build-case-' + name + '.json')
+    const out = path.join(root, 'build-case-' + name + '.json')
+    fs.writeFileSync(configPath, JSON.stringify(cfg, null, 2))
+    const runResult = spawnSync(python.cmd, [...python.args, builder, configPath, '--out', out], {
+      encoding: 'utf8',
+      timeout: 120000,
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    })
+    return { status: runResult.status, text: (runResult.stdout || '') + (runResult.stderr || ''), out }
+  }
+
+  const preset = run('preset', (cfg) => { cfg.presets = ['../outside-preset.json'] })
+  assert.notEqual(preset.status, 0)
+  assert.match(preset.text, /越界/)
+  assert.equal(fs.existsSync(preset.out), false)
+
+  const host = run('host', (cfg) => { cfg.hostStyles = ['../outside.css'] })
+  assert.notEqual(host.status, 0)
+  assert.match(host.text, /越界/)
+  assert.equal(fs.existsSync(host.out), false)
+
+  const assetDir = run('assetdir', (cfg) => { cfg.assetDir = '../outside-assets' })
+  assert.notEqual(assetDir.status, 0)
+  assert.match(assetDir.text, /assetDir 越界/)
+  assert.equal(fs.existsSync(assetDir.out), false)
+
+  const assetItem = run('assetitem', (cfg) => { cfg.assets = ['core.js', '../outside-assets/evil.js'] })
+  assert.notEqual(assetItem.status, 0)
+  assert.match(assetItem.text, /assets 项越界/)
+  assert.equal(fs.existsSync(assetItem.out), false)
+
+  const legal = run('legal', (cfg) => { cfg.assets = 'auto'; cfg.hostStyles = []; cfg.presets = [] })
+  assert.equal(legal.status, 0, legal.text.slice(-3000))
+  assert.ok(fs.existsSync(legal.out))
+
+  const absoluteAssetDir = run('absolute-assets', (cfg) => { cfg.assetDir = path.join(src, 'sbk') })
+  assert.equal(absoluteAssetDir.status, 0, absoluteAssetDir.text.slice(-3000))
+  assert.ok(fs.existsSync(absoluteAssetDir.out))
+
+  const bundledRuntime = path.join(path.dirname(builder), 'sbk')
+  const bundled = run('bundled-runtime', (cfg) => { cfg.assetDir = bundledRuntime; cfg.assets = ['core.js', 'core-boot.js'] })
+  assert.equal(bundled.status, 0, bundled.text.slice(-3000))
+  assert.ok(fs.existsSync(bundled.out))
+
+  const legalHost = run('legal-host', (cfg) => { cfg.hostStyles = ['legal-host.css'] })
+  assert.equal(legalHost.status, 0, legalHost.text.slice(-3000))
+  assert.ok(fs.existsSync(legalHost.out))
+
+  const legalPreset = run('legal-preset', (cfg) => { cfg.presets = ['legal-preset.json'] })
+  assert.equal(legalPreset.status, 0, legalPreset.text.slice(-3000))
+  assert.ok(fs.existsSync(legalPreset.out))
+
+  const link = path.join(src, 'sbk-link')
+  let linked = false
+  try {
+    fs.symlinkSync(outsideAssets, link, 'junction')
+    linked = true
+  } catch (error) {
+    if (!['EPERM', 'EACCES', 'ENOTSUP'].includes(error.code)) throw error
+  }
+  if (linked) {
+    const symlinkDir = run('asset-symlink', (cfg) => { cfg.assetDir = 'sbk-link' })
+    assert.notEqual(symlinkDir.status, 0)
+    assert.match(symlinkDir.text, /assetDir 越界/)
+    assert.equal(fs.existsSync(symlinkDir.out), false)
+  }
+})
+
+test('preview refuses a failed build and extracts the inner document from --inner-out', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'integrity-preview'
+  initProject(root, { slug, name: '完整性预览' })
+  const dir = path.join(root, 'projects', slug)
+  const src = path.join(dir, 'src')
+  const beginning = path.join(src, 'beginning.txt')
+  fs.appendFileSync(beginning, '\n{{probe}}\n')
+  const cfgPath = path.join(src, 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  const snap = cfg.sceneRules[0]
+  const probe = {
+    scriptName: 'probe',
+    findRegex: '/\\{\\{probe\\}\\}/g',
+    replaceString: '<div class="probe">A & B <b>X</b></div>'
+  }
+  cfg.sceneRules = [snap, probe]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const empty = previewInfo(root, slug)
+  assert.equal(empty.buildOk, null)
+  assert.equal(empty.exists, false)
+
+  const first = await buildProject(root, slug, {})
+  assert.equal(first.ok, true)
+  assert.equal(projectSummary(root, slug).built, true)
+  let info = previewInfo(root, slug)
+  assert.equal(info.buildOk, true)
+  assert.equal(info.stale, true)
+  const preview = await previewProject(root, slug, {})
+  assert.equal(preview.cached, false)
+  assert.equal(preview.exists, true)
+  assert.equal(preview.buildOk, true)
+  const innerPath = path.join(dir, '.mmd', 'preview-inner.html')
+  const inner = fs.readFileSync(innerPath, 'utf8')
+  assert.match(inner, /A & B <b>X<\/b>/)
+  const pano = fs.readFileSync(path.join(dir, '.mmd', 'preview.html'), 'utf8')
+  const embedded = pano.match(/srcdoc="([\s\S]*?)"/)
+  assert.ok(embedded, 'preview.html should carry an escaped srcdoc')
+  const decode = (text) => text
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+  assert.equal(decode(embedded[1]), inner.replace(/^<link[^\n]*\n/, ''))
+
+  cfg.sceneRules[1].replaceString = '<script>const = 1</script>'
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const failed = await buildProject(root, slug, {})
+  assert.equal(failed.ok, false)
+  assert.equal(failed.errors, 1)
+  assert.equal(projectSummary(root, slug).built, false)
+  info = previewInfo(root, slug)
+  assert.equal(info.buildOk, false)
+  assert.equal(info.stale, true)
+  const previousInner = fs.readFileSync(innerPath)
+  await assert.rejects(() => previewProject(root, slug, {}), (error) => error.code === 'build-failed' && error.report && error.report.ok === false && Array.isArray(error.problems) && error.problems.length > 0)
+  assert.deepEqual(fs.readFileSync(innerPath), previousInner, 'failed preview must keep the previous inner document')
+
+  cfg.sceneRules = [probe]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  await assert.rejects(() => buildProject(root, slug, {}), /build_sbk|失败/)
+  assert.equal(projectSummary(root, slug).built, false)
+  assert.equal(previewInfo(root, slug).buildOk, false)
+
+  cfg.sceneRules = [snap, { ...probe, replaceString: '<div class="probe">A & B <b>X</b></div>' }]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const recovered = await previewProject(root, slug, {})
+  assert.equal(recovered.rebuilt, true)
+  assert.equal(recovered.cached, false)
+  assert.match(fs.readFileSync(innerPath, 'utf8'), /A & B <b>X<\/b>/)
 })

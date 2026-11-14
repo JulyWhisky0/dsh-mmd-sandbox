@@ -105,11 +105,11 @@
 
 要求 0 error。validate 会查：6 键白名单、id 负数、字段长度、匹配式形态、重复匹配式、空串匹配、HTML 白名单、自写 data-*、禁止写法。**它不编译 JS**，所以脚本语法不在这道门里。
 
-插件在 build / check 额外做：把每条规则里的 `<script>` 块交给 V8 编译（只编译、不执行），失败写进 `scriptErrors`，check 计 error；`mmd_project action="patch_rule"` 写前也会拒绝。
+插件在 build / check 额外做：把每条规则里的 `<script>` 块交给 V8 编译（只编译、不执行）；失败写进 `scriptErrors`，构建返回 `ok=false`，`problems` 为 `origin=rules` / `code=rule-script-syntax`；`mmd_project action="patch_rule"` 写前也会拒绝。
 
-构建器做 6 键、长度、匹配式、标签等结构检查；脚本语法由插件的 V8 编译补。交付前仍要跑一次 validate，并看 build 的 `scriptErrors`。
+构建器做 6 键、长度、匹配式、标签等结构检查；脚本语法由插件的 V8 编译补。平台把脚本按经典脚本执行，`<script type="module">` 不支持 `import` / `export`，构建会给出明确错误；交付前仍要跑一次 validate，并看 build 的 `scriptErrors`。
 
-build / check 的统一 `problems` 里，规则问题归 `origin=rules`：`rule-dead`（会产出可见内容但匹配不到）、`rule-script-syntax`（带规则名与行号）、`rule-size`（单条或模块超限）、`rule-problem`（其他规则错误）。构建器 ERROR 的 `x ` 行会被解析成 problems，不再只留在 build.log；`mmd_check build=true` 失败时另有 `build-failed`。构建返回的 `artifacts` 可核对产物 sha256，`ruleDiff` 可确认这次改规则到底 added / removed / changed 了哪些。
+build / check 的统一 `problems` 里，规则问题归 `origin=rules`：`rule-dead`（会产出可见内容但匹配不到）、`rule-script-syntax`（带规则名与行号）、`rule-size`（单条或模块超限）、`rule-problem`（其他规则错误）。构建器 ERROR 行会解析成 problems，同时留在 build.log；`mmd_check build=true` 失败时另有 `build-failed`。构建返回的 `artifacts` 可核对产物 sha256，`ruleDiff` 可确认这次改规则到底 added / removed / changed 了哪些。
 
 ## 9. 规则样例试跑
 

@@ -26,13 +26,13 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 
 产物在 .mmd/：persona.txt、worldbook.json、regex.json。
 
-读返回的 errors / warnings / scriptErrors / content / ruleCounts 统计。返回的 log 是尾部，完整日志在 `.mmd/build.log`；构建 exit 非 0 时先看 stderr 最后 6000 字，通常是配置字段缺失或规则超 18000；脚本语法错会进 scriptErrors，不会让构建 exit 非 0。
+先读 `ok`，再看 `problems` 的 origin / code、`errors` / `warnings`、`scriptErrors`、`content` 与 `ruleCounts`。`ok=false` 时不会写入新产物，已有产物原样保留；不要用 exit code 或产物 mtime 代替 `ok`。完整日志在 `.mmd/build.log`；构建器失败时同时看 stderr 尾部与 `problems`。脚本语法错误会进 `scriptErrors`，并让构建失败（`origin=rules`、`code=rule-script-syntax`）。
 
 ## 3. 预览
 
     mmd_preview(slug)
 
-改过以下任意一项，必须看一眼实际页面：statusbar、sceneRules、任何 replaceString、CSS、脚本、theme、markers、资产、布局。预览是提取出的聊天页本体，不含诊断外壳；源文件比 regex.json 新时会先自动重建，之后走缓存。
+改过以下任意一项，必须看一眼实际页面：statusbar、sceneRules、任何 replaceString、CSS、脚本、theme、markers、资产、布局。预览是提取出的聊天页本体，不含诊断外壳；源文件比 regex.json 新时会尝试重建，之后走缓存。**先单独 mmd_build 并确认 ok=true，再 mmd_preview**；不要用预览能打开来证明构建成功（构建失败时预览会返回 409，不会复用旧预览）。预览的 `localStorage` 是内存 shim，刷新即清空；存档、跨设备、二次进入的持久化必须回真实聊天页验证。
 
 ### 3.1 组件级测试
 
@@ -68,8 +68,8 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
-| 构建 exit 非 0 | 配置字段缺失 / 规则超 18000 | 读 stderr，逐条修 |
-| 构建成功但 scriptErrors 非空 | 某条规则的 <script> 语法错 | 用 mmd_project action="rule" 读出该条，修完 patch_rule 再 build |
+| 构建失败（ok=false 或 exit 非 0） | 配置字段缺失 / 规则超 18000 / 脚本语法错 | 读 problems，按 origin + code 逐条修 |
+| 构建失败且 scriptErrors 非空 | 某条规则的 <script> 语法错 | 用 mmd_project action="rule" 读出该条，修完 patch_rule 再 build |
 | validate 报 ERROR | 6 键白名单、id 非负、字段超限、重复匹配式 | 按报错改 JSON |
 | 工作台预览空白 | 还没构建 / 预览文件缺失 | 先 mmd_build 再 mmd_preview |
 | 页面样式全乱 | 缺 .sbk-snap / 多条 style 互相覆盖 | 补类名，加前缀排查顺序 |

@@ -2,7 +2,7 @@
 
 SBK（SandBox Kit）是沙盒模式的状态栏与界面基座：一套运行时模块 + 一个声明式生成器。做卡人只写配置和协议，生成器产出可导入的 6 键正则 JSON。
 
-只用于 chatVersion: 1 的沙盒新页。旧页与本地酒馆都不适用：运行时全程依赖 sdk，布局挂在 [data-chat="root"] / [data-slot="statusbar"] 上。
+只用于 chatVersion: 1 的沙盒新页。运行时全程依赖 sdk，布局挂在 [data-chat="root"] / [data-slot="statusbar"] 上；非新版聊天页与本地酒馆的运行时不同。
 
 ## 1. 文件与装载顺序
 
@@ -14,9 +14,20 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 
 侧边栏依赖方向：ui-nav / ui-icon / ui-fan 必须早于 ui-dock；ui-dock 必须晚于 ui-panel；ui-inject / ui-codex / ui-map 互不依赖，可单独裁剪省预算（见 §1.1）。
 
-### 1.1 按需装配：assets 白名单
+### 1.1 按需装配：assets 白名单 / auto
 
-默认打包全部 19 个模块。写成 `assets`（模块文件名数组）就只打包「列出的模块 ∪ 依赖闭包 ∪ core-boot.js」，顺序仍按上面的固定顺序——白名单的书写顺序不影响产物。省略 assets 时产物与 0.7.3 逐字节相同。裁掉 `protocol.js` 时 `sbk-boot` 不下发 `protocolTag`，避免启动时打「protocol layer not loaded」WARN。
+省略 `assets` 时打包全部 19 个模块。写成数组就只打包「列出的模块 ∪ 依赖闭包 ∪ core-boot.js」；写成字符串 `"auto"` 则按 `modes` 推导实际启用的内置模块，再补依赖闭包。顺序仍按上面的固定顺序，书写顺序不影响产物。裁掉 `protocol.js` 时 `sbk-boot` 不下发 `protocolTag`，避免启动时打「protocol layer not loaded」WARN。
+
+`"auto"` 的推导规则：
+
+| 条件 | 自动加入 |
+| --- | --- |
+| 恒在 | core.js, core-store.js, core-boot.js, theme.js |
+| modes.status=true 且 statusRenderer="sbk" | protocol.js, hud.js, hud-render.js |
+| modes.pinned=true（status 未启用时） | protocol.js |
+| modes.chrome=true | theme-panel.js, ui-dock.js（闭包再补 ui.js / ui-panel.js / ui-nav.js / ui-icon.js / ui-fan.js） |
+
+扩展组件 ui-bubble / ui-inject / ui-codex / ui-map / ui-stage 不会因 modes 自动加入：它们只有在卡自己的脚本或配置里被调用时才有意义，构建期无法推断。卡自己调 `SBK.ui.*` 时写显式数组，不要依赖 auto。新项目模板默认 `"assets": "auto"`；默认 status+chrome 得到 14 个模块，关掉界面后只留基础 4 个。
 
 依赖闭包（生成器自动补齐，并在构建报告里记账）：
 
@@ -42,12 +53,12 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 
 只收「缺了就失去存在意义」的依赖：ui-dock 缺 ui-bubble 会自己退回 drawer、缺 ui-fan 只是少一个扇面，这类有明示降级的可选增强不并进闭包。
 
-- 例：`"assets": ["core.js","core-store.js","core-boot.js","theme.js","theme-panel.js","ui.js","ui-panel.js","ui-nav.js","ui-icon.js"]` 只打包 9 个模块，模板卡运行时规则从 17 条降到 10 条、产物约 195KB → 98KB。
+- 例：`"assets": ["core.js","core-store.js","core-boot.js","theme.js","theme-panel.js","ui.js","ui-panel.js","ui-nav.js","ui-icon.js"]` 只打包这 9 个模块及其依赖闭包；实际规则数与产物体积按打包结果计算。
 - sbk-css（base.css）与 sbk-boot 恒在，不随 assets 变化；没有任何 ui-* 模块时 sbk-ui 规则整条省略。
 - 报告里记一条说明：`按需装配：bundled 9/19, auto: …（自动补齐的）, skipped: …`；`mmd_project` inspect、`mmd_build` 与 `mmd_check` 顶层都有 `runtimeModules`（即 bundled 清单）和 `pluginVersion`；这和按规则条数算的 `ruleCounts.runtime` 不是一回事。
 - 构建开始时，`src/sbk/` 缺失的运行时文件会从插件补齐（已有文件不覆盖）；成功构建后只保留本次 bundled 的 `.js`，`base.css`、`协议说明.md` 与自定义文件不动，失败构建不裁剪。成功后 `restored` 只列 prune 后仍留在 `src/sbk/` 的文件；`pruned` 是完整删除清单。失败构建保留完整 `restored`、`pruned` 为 `[]`。
 - `runtime` 字段：`schemaVersion`、`pluginVersion`、`total`、`explicit`、`bundled`、`auto`、`skipped`、`hashes`（每个 bundled 模块的 sha256）、`restored`、`pruned`（本次补入 / 裁掉的文件名）。这些字段同时写进 `.mmd/sbk-runtime.json` 与 `.mmd/build.json`。`mmd_check` 发现清单里的 `pluginVersion` 与当前插件不同时给 `runtime-version` 警告（只看不改），重新构建后消失。
-- 显式白名单不静默跳过：assets 不是数组、空数组、含未知模块名、或 src/sbk 里缺了列出的文件，都直接 ERROR（未知模块会给近似名建议）。
+- 显式白名单不静默跳过：assets 既不是数组也不是 "auto"、空数组、含未知模块名、或 src/sbk 里缺了列出的文件，都直接 ERROR（未知模块会给近似名建议）。auto 推导出的模块缺失同样报错，不会静默跳过。
 - modes.status 开着却没打包 hud.js / hud-render.js → WARN：SBK.ui.snapshot 不存在，气泡内状态面板不会渲染。要么把这两个加进 assets，要么关掉 modes.status。
 
 ## 2. 配置字段
@@ -75,7 +86,7 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 | sceneRules | 场景规则数组：{scriptName, findRegex, replaceString, expectedMatches?, allowNonWhitelistTags?, dynamicTrigger?}；replaceString 可写 @file:rules/<name>.js，把正文放到 src/rules/ |
 | idBase | 规则 id 起始负数，默认 -1 |
 | splitThreshold | 脚本拆条阈值，默认 18000，不能调高 |
-| assets | 可选白名单：模块文件名数组，见 §1.1。省略=全量（0.7.3 逐字节兼容）；写了只打包白名单 + 依赖闭包 + core-boot.js |
+| assets | 可选：模块文件名数组，或 "auto"。数组=白名单 + 依赖闭包 + core-boot.js；"auto"=按 modes 推导内置模块再补闭包；省略=全部 19 个。见 §1.1 |
 
 ## 3. modes：三件不同的事
 
@@ -85,9 +96,9 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 | chrome | 功能栏入口按钮组，不渲染业务数据 | [data-slot="statusbar"] | true |
 | pinned | 功能栏精简条，单行 1–3 项，不画进度条 | 功能栏，chrome 的兄弟 | false |
 
-1.0 的 {hud, snapshot} 是两个渲染器渲染同一份 schema，会同时出现两个一样的面板；2.0 按职责拆开。
+status 画气泡内状态面板，chrome 画功能栏入口，pinned 画功能栏精简条；三者职责不同，不要用同一个键互相替代。
 
-旧键仍接受但告警：snapshot → status；hud: true → pinned（不等价，旧 hud 是完整面板）。
+兼容别名（会告警）：snapshot 等同 status；hud: true 等同 pinned，但 pinned 不是完整面板。
 
 ### 3.1 statusRenderer：声明谁来画状态块
 
@@ -212,8 +223,8 @@ build_sbk.py 产出一个 6 键 JSON：chatVersion=1、pageDepth=2、statusbar�
 
 - 自动拆条：splitThreshold 默认 18000 UTF-16 单位，按完整 IIFE / 完整 CSS 规则边界装箱，保持顺序；单模块或最终规则超 18000 直接 ERROR。
 - 所有正式产物剥注释；--force 不能绕过宿主 CSS 校验或 18000 门禁。
-- 构建报告把规则数拆成「项目 / SBK 运行时」：项目规则来自 sceneRules，运行时规则由 SBK（css/core/ui/hud/boot 等）生成；例如 49 = 33 + 16。build/check 的 `ruleCounts` 为 `{total, project, runtime}`；`mmd_project rules` 仍只列项目规则。
-- 报告返回 `artifacts`（三个产物的项目内路径、字节数、sha256）和 `ruleDiff`（相对上次构建的 added / removed / changed / unchanged；`mmd_build diff=true` 额外给逐条 entries），同样写入 `.mmd/build.json`（不含 entries）。`problems` 用稳定 `origin` / `code` 分类错误，`origin=rules` 的 `rule-dead` / `rule-script-syntax` / `rule-size` 是排查重点；构建器 ERROR 的 `x ` 行现在会被解析，`checkProject(build=true)` 失败时记 `build-failed` 并合并这些 problems，不再把失败构建报成 0 error。
+- 构建报告把规则数拆成「项目 / SBK 运行时」：项目规则来自 sceneRules，运行时规则由 SBK（css/core/ui/hud/boot 等）生成；例如项目规则 33 条、SBK 运行时 16 条时，total 为 49。build/check 的 `ruleCounts` 为 `{total, project, runtime}`；`mmd_project rules` 只列项目规则。
+- 报告返回 `artifacts`（三个产物的项目内路径、字节数、sha256）和 `ruleDiff`（相对上次构建的 added / removed / changed / unchanged；`mmd_build diff=true` 额外给逐条 entries），同样写入 `.mmd/build.json`（不含 entries）。`problems` 用稳定 `origin` / `code` 分类错误，`origin=rules` 的 `rule-dead` / `rule-script-syntax` / `rule-size` 是排查重点；`checkProject(build=true)` 失败时记 `build-failed` 并合并这些 problems。
 - 交付前跑 validate.py <out.json> --type regex --platform mmdsandbox，要求 0 错。
 - 产物走分离式路线，导入创卡页「导入正则」；personality 导入页不读，要手工粘贴。
 - 走 v2 整卡时：regex_scripts → data.extensions.regex_scripts、personality → data.description、世界书 → character_book。
@@ -255,7 +266,7 @@ build_sbk.py 产出一个 6 键 JSON：chatVersion=1、pageDepth=2、statusbar�
 标签名要与 protocolTag 一致；schema 里声明的 key 必须能在模型输出里找到，否则面板没数据。
 ## 11. 改已有卡：只碰一条规则
 
-大卡的 sbk.config.json 可以到几百 KB，33 条 sceneRules 里每条都嵌着 <style>/<script>。不要整份读出再手写 JSON 字符串扫描，转义错一个字符就是整条规则静默失效。
+大卡的 sbk.config.json 可以到几百 KB，几十条 sceneRules 里每条都嵌着 <style>/<script>。不要整份读出再手写 JSON 字符串扫描，转义错一个字符就是整条规则静默失效。
 
 插件工具面：
 

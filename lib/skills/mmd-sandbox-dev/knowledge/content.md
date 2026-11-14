@@ -17,7 +17,7 @@
 ```text
 src/content.schema.json   结构
 src/content.json          数据
-src/views/*.mjs           渲染
+src/views/*               渲染（.mjs/.js 动态 import；.txt/.html/.css 按文本占位）
 ```
 
 project.json：
@@ -69,7 +69,7 @@ text / longtext / number / boolean / select / multiselect / tags / list / ref / 
 
 - asset 字段写 `@立绘`：构建、检查、内容写入前按当前项目的资产表解析成 `src`；未知名字报 `引用不存在的资产`。工作台保存的仍是 `@立绘`；输入 `@名` 时即时标红，保存内容数据前会扫描所有 asset 字段（含单例），有缺失就提示并阻止保存。工作台资产选择器带缩略图（图片懒加载，音视频 / 其他用图标或文字），点击写入 `@资产名`，手动输入 URL 仍保留。
 - 其他字符串或 json 内部写 `{{asset:BGM}}`：构建 / 检查时展开成地址；未知名字直接报错，不会留下占位。源 `content.json` 不会被改写。
-- 也继续接受 `https://` / `http://` / `data:` 地址，旧数据不用改。
+- asset 字段也接受 `https://` / `http://` / `data:` 地址；有对应资产名时优先写 `@名`，保持地址单一真源。
 
 ## 顺序
 
@@ -123,7 +123,7 @@ mmd_content action=singleton_patch singleton=guide pointer=/data/nested/b value=
 mmd_content action=validate
 ```
 
-写前校验，失败不落盘。schema_set 会创建空数据文件并切换 project.json。
+`record_put` / `singleton_put` / `singleton_patch` 写前校验，失败不落盘。`schema_set` 先校验新 schema，再用现有数据按新 schema 校验：不兼容时返回 `{ ok:false, written:false, dataProblems }`，schema、数据与 `project.json` 都不写；兼容时才把三者作为一次事务原子写入，没有数据文件时写空数据并切换 schema 模式。
 
 `singleton_patch` 默认用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；合并后整体校验，失败不落盘，成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
 
@@ -158,7 +158,7 @@ helpers：json / esc / js / quote / byId / collection / singleton / wrapScript /
 
 ## 角色模板
 
-不要让 32 个角色重复 26 个键：
+不要让大量角色记录重复同一组键：
 
 - type.character 定义一次；
 - fields 只写一次；

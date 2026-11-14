@@ -84,7 +84,7 @@
 
 沙盒 CSP 的 default-src 是 self，没有单独的 media-src；外部音频很可能被拦。
 
-- 要用音频，先在最简卡上实测 new Audio(url).play() 是否被 CSP 或自动播放策略拦。
+- 要用音频，先在最简卡上验证 new Audio(url).play() 是否被 CSP 或自动播放策略拦。
 - 自动播放必须等玩家手势；播放失败 .catch 并给静音提示。
 - 切歌按 [状态] 里的阶段字段，不要轮询 DOM。
 - 音频文件很小可以试 data URL；大文件优先考虑不做。
@@ -97,14 +97,14 @@
 
 ## 8. 3D / MUV
 
-沙盒实测通道：
+组件可用通道（按目标部署验证）：
 
 | 通道 | 结果 |
 | --- | --- |
-| fetch / XHR | 被拦，不能拉模型 |
-| script src（https CDN） | 通，是唯一模型通道 |
-| img | 通，贴图用 |
-| 内联 base64 + loader.parse | 通，体积极小才行 |
+| fetch / XHR | 受 connect-src 限制，不能作为外部模型通道 |
+| script src（https CDN） | 可用；模型数据走 script src |
+| img | 可用，贴图用 |
+| 内联 base64 + loader.parse | 可用，受体积限制 |
 
 模型要 base64 包成 .js（window.__M = "..."），用 script src 加载，再 loader.parse。
 

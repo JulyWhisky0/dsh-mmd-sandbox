@@ -1,0 +1,256 @@
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { registerWeb } from '../lib/web/server.mjs'
+import { initProject } from '../lib/engine/project.mjs'
+
+// 一个真实的本机 HTTP 服务：registerWeb 只需要 ctx.effect / ctx.get /
+// ctx.webServer.register 三个接口，这里用最小 fake 捕获 handler。
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-web-test-'))
+const demoDir = path.join(root, 'projects', 'demo')
+const previewFile = path.join(demoDir, '.mmd', 'preview-inner.html')
+const previewHtml = '<!doctype html><html><head><meta charset="utf-8"><title>preview</title></head>' +
+  '<body><p id="marker">preview-body</p>' +
+  '<script>window.__preview_ok = true; try { localStorage.setItem("k", "v") } catch (e) { window.__storage_error = String(e) }</script>' +
+  '</body></html>'
+
+fs.mkdirSync(demoDir, { recursive: true })
+fs.writeFileSync(path.join(demoDir, 'project.json'), JSON.stringify({ name: 'Demo', build: { presets: [] } }, null, 2) + '\n')
+fs.mkdirSync(path.dirname(previewFile), { recursive: true })
+fs.writeFileSync(previewFile, previewHtml)
+
+let server = null
+let port = 0
+let token = ''
+let cookie = ''
+
+function fakeCtx() {
+  const box = { handler: null }
+  return {
+    box,
+    ctx: {
+      effect(fn) { fn() },
+      get() { return null },
+      webServer: { register(def) { box.handler = def.handler; return () => {} } }
+    }
+  }
+}
+
+async function request(pathname, options = {}) {
+  const { method = 'GET', headers = {}, body } = options
+  const payload = body === undefined ? null : (Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)))
+  const finalHeaders = { ...headers }
+  if (payload) finalHeaders['content-length'] = String(payload.length)
+  const response = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: pathname, method, headers: finalHeaders }, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') }))
+    })
+    req.on('error', reject)
+    if (payload) req.write(payload)
+    req.end()
+  })
+  let json = null
+  try { json = JSON.parse(response.text) } catch {}
+  return { ...response, json }
+}
+
+before(async () => {
+  const { ctx, box } = fakeCtx()
+  registerWeb(ctx, { root })
+  server = http.createServer((req, res) => {
+    Promise.resolve(box.handler(req, res)).catch((error) => {
+      if (!res.headersSent) { res.writeHead(500); res.end('test handler failed') }
+      else { try { res.destroy() } catch {} }
+    })
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  port = server.address().port
+  const shell = await request('/mmd/')
+  assert.equal(shell.status, 200)
+  const line = (shell.headers['set-cookie'] || []).find((value) => value.startsWith('mmd_token=')) || ''
+  const match = line.match(/mmd_token=([a-f0-9]+)/)
+  assert.ok(match, '工作台页面必须下发 mmd_token Cookie')
+  token = match[1]
+  cookie = 'mmd_token=' + token
+})
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve))
+  try { fs.rmSync(root, { recursive: true, force: true }) } catch {}
+})
+
+test('GET /mmd/ 下发 HttpOnly SameSite=Strict 的随机 token', async () => {
+  const r = await request('/mmd/')
+  assert.equal(r.status, 200)
+  assert.equal(r.headers['content-type'], 'text/html; charset=utf-8')
+  assert.match(r.text, /<title>MMD 沙盒工作台<\/title>/)
+  const cookies = r.headers['set-cookie'] || []
+  assert.ok(cookies.length === 1, '只下发一个 Cookie')
+  const line = cookies[0]
+  assert.match(line, /^mmd_token=[a-f0-9]{64};/)
+  assert.match(line, /Path=\/mmd/)
+  assert.match(line, /HttpOnly/)
+  assert.match(line, /SameSite=Strict/)
+  assert.doesNotMatch(line, /Secure/)
+  assert.equal(line.match(/mmd_token=([a-f0-9]+)/)[1].length, 64)
+})
+
+test('API 必须带 token：缺 token 401，Cookie / x-mmd-token 均可用', async () => {
+  const missing = await request('/mmd/api/roots')
+  assert.equal(missing.status, 401)
+  assert.ok(missing.json && missing.json.error)
+
+  const viaCookie = await request('/mmd/api/roots', { headers: { cookie } })
+  assert.equal(viaCookie.status, 200)
+  assert.ok(viaCookie.json.roots.includes(fs.realpathSync(root)))
+  assert.equal(viaCookie.json.default, fs.realpathSync(root))
+
+  const viaHeader = await request('/mmd/api/roots', { headers: { 'x-mmd-token': token } })
+  assert.equal(viaHeader.status, 200)
+
+  const wrong = await request('/mmd/api/roots', { headers: { 'x-mmd-token': 'f'.repeat(64) } })
+  assert.equal(wrong.status, 401)
+
+  const shortToken = await request('/mmd/api/roots', { headers: { 'x-mmd-token': 'abc' } })
+  assert.equal(shortToken.status, 401)
+
+  const staticNoToken = await request('/mmd/app.js')
+  assert.equal(staticNoToken.status, 401)
+  const staticWithCookie = await request('/mmd/app.js', { headers: { cookie } })
+  assert.equal(staticWithCookie.status, 200)
+})
+
+test('Host 只允许回环地址', async () => {
+  const evil = await request('/mmd/', { headers: { host: 'evil.example' } })
+  assert.equal(evil.status, 403)
+  const ipv4 = await request('/mmd/api/roots', { headers: { cookie, host: '127.0.0.1:' + port } })
+  assert.equal(ipv4.status, 200)
+  const localhost = await request('/mmd/api/roots', { headers: { cookie, host: 'localhost:' + port } })
+  assert.equal(localhost.status, 200)
+  const rebinding = await request('/mmd/api/roots', { headers: { cookie, host: '192.168.1.9:' + port } })
+  assert.equal(rebinding.status, 403)
+})
+
+test('写请求的 Origin 必须与 Host 同源', async () => {
+  const payload = { path: 'src/persona.txt', content: 'origin-check' }
+  const evil = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, origin: 'http://evil.example' }, body: payload
+  })
+  assert.equal(evil.status, 403)
+  const nullOrigin = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, origin: 'null' }, body: payload
+  })
+  assert.equal(nullOrigin.status, 403)
+  const same = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', origin: 'http://127.0.0.1:' + port }, body: payload
+  })
+  assert.equal(same.status, 200)
+  assert.equal(same.json.ok, true)
+  assert.equal(fs.readFileSync(path.join(demoDir, 'src', 'persona.txt'), 'utf8'), 'origin-check')
+  // 非浏览器请求没有 Origin：允许，由 token 保护。
+  const noOrigin = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: { path: 'src/persona.txt', content: 'no-origin' }
+  })
+  assert.equal(noOrigin.status, 200)
+})
+
+test('JSON 请求体：content-type / 解析 / 大小限制', async () => {
+  const wrongType = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, 'content-type': 'text/plain' }, body: 'path=src/persona.txt'
+  })
+  assert.equal(wrongType.status, 415)
+
+  const badJson = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{bad json'
+  })
+  assert.equal(badJson.status, 400)
+
+  const good = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json; charset=utf-8' }, body: { path: 'src/persona.txt', content: 'json-ok' }
+  })
+  assert.equal(good.status, 200)
+
+  const huge = Buffer.alloc(8 * 1024 * 1024 + 1, 0x20)
+  const tooLarge = await request('/mmd/api/project/demo/file', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: huge
+  })
+  assert.equal(tooLarge.status, 413)
+})
+
+test('?root 必须落在 live root 的 realpath 内', async () => {
+  const outside = await request('/mmd/api/projects?root=' + encodeURIComponent(os.tmpdir()), { headers: { cookie } })
+  assert.equal(outside.status, 403)
+  // 4xx 不回声本机绝对路径。
+  assert.ok(!outside.text.includes(os.tmpdir()))
+
+  const missing = await request('/mmd/api/projects?root=' + encodeURIComponent(path.join(root, 'missing')), { headers: { cookie } })
+  assert.equal(missing.status, 403)
+
+  const inside = await request('/mmd/api/projects?root=' + encodeURIComponent(root), { headers: { cookie } })
+  assert.equal(inside.status, 200)
+  assert.equal(inside.json.root, fs.realpathSync(root))
+  assert.ok(inside.json.projects.some((p) => p.slug === 'demo'))
+
+  // root 的子目录同样允许（containment 是“之下或相等”）。
+  const sub = await request('/mmd/api/projects?root=' + encodeURIComponent(path.join(root, 'projects')), { headers: { cookie } })
+  assert.equal(sub.status, 200)
+})
+
+test('预览文档带 CSP sandbox，并注入内存 Storage shim（不落盘）', async () => {
+  const r = await request('/mmd/preview/demo/', { headers: { cookie } })
+  assert.equal(r.status, 200)
+  assert.equal(r.headers['content-type'], 'text/html; charset=utf-8')
+  const csp = String(r.headers['content-security-policy'] || '')
+  assert.match(csp, /sandbox allow-scripts allow-forms allow-modals allow-downloads/)
+  assert.doesNotMatch(csp, /allow-same-origin/)
+  assert.match(csp, /default-src 'none'/)
+  assert.equal(r.headers['x-content-type-options'], 'nosniff')
+  assert.equal(r.headers['referrer-policy'], 'no-referrer')
+  assert.match(r.text, /data-mmd-storage-shim/)
+  assert.match(r.text, /id="marker"/)
+  assert.ok(r.text.indexOf('data-mmd-storage-shim') < r.text.indexOf('window.__preview_ok'), 'shim 必须在第一个预览脚本之前')
+  // 磁盘上的 preview-inner.html 保持原样，注入只发生在响应里。
+  assert.equal(fs.readFileSync(previewFile, 'utf8'), previewHtml)
+
+  const noToken = await request('/mmd/preview/demo/')
+  assert.equal(noToken.status, 401)
+  const withRoot = await request('/mmd/preview/demo/?root=' + encodeURIComponent(root), { headers: { cookie } })
+  assert.equal(withRoot.status, 200)
+  assert.match(String(withRoot.headers['content-security-policy']), /^sandbox /)
+  const missing = await request('/mmd/preview/no-such/', { headers: { cookie } })
+  assert.equal(missing.status, 404)
+})
+
+test('500 只回 requestId，不泄露 e.message / 绝对路径', async () => {
+  const r = await request('/mmd/api/project/does-not-exist', { headers: { cookie } })
+  assert.equal(r.status, 500)
+  assert.equal(r.json.error, '内部错误')
+  assert.equal(typeof r.json.requestId, 'string')
+  assert.ok(r.json.requestId.length > 10)
+  assert.deepEqual(Object.keys(r.json).sort(), ['error', 'requestId'])
+  assert.ok(!r.text.includes(root), '不能回显工作区绝对路径')
+  assert.ok(!r.text.includes(os.tmpdir()), '不能回显系统临时目录')
+  assert.ok(!/[A-Za-z]:[\\/]/.test(r.text), '不能回显盘符路径')
+})
+
+test('预览构建失败返回 409 + problems，而不是 200 或 500', async () => {
+  initProject(root, { slug: 'broken-card', name: '坏卡' })
+  // 让构建在读取配置时就失败（不进入 Python），错误会带 problems 数组。
+  fs.writeFileSync(path.join(root, 'projects', 'broken-card', 'src', 'sbk.config.json'), '{ not-json')
+  const r = await request('/mmd/api/project/broken-card/preview', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: { force: true }
+  })
+  assert.equal(r.status, 409)
+  assert.equal(r.json.ok, false)
+  assert.ok(Array.isArray(r.json.problems) && r.json.problems.length > 0)
+  assert.equal(typeof r.json.problems[0].level, 'string')
+  assert.equal(typeof r.json.problems[0].code, 'string')
+  assert.ok(r.json.problems.some((p) => p.level === 'error'))
+  assert.equal(typeof r.json.requestId, 'string')
+  assert.ok(!r.text.includes(root), 'problems 里的绝对路径也要脱敏')
+})

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.8.2
+
+- 预览隔离：工作台预览 iframe 与概览 iframe 加 `sandbox="allow-scripts allow-forms allow-modals allow-downloads"`，去掉 clipboard 权限；`/mmd/preview/<slug>/` 响应加同组 CSP `sandbox`（不含 `allow-same-origin`）、`default-src 'none'` 与按需资源指令，另加 `nosniff` / `no-referrer` / `no-store`。预览页的 `localStorage` / `sessionStorage` 由响应注入的内存 shim 提供，刷新即清空，磁盘上的 `.mmd/preview-inner.html` 不注入。工作台主 Frame 仍是可信插件 UI，未加 sandbox，边界写入 `docs/security-model.md`。
+- HTTP 边界：`registerWeb` 每次启动生成随机 token，`/mmd/` 下发 `mmd_token` HttpOnly + SameSite=Strict Cookie，API / 预览 / 下载校验 Cookie 或 `x-mmd-token`；Host 只允许回环地址（可加 `allowedHosts`）；写请求带 Origin 时必须同源；`?root=` 经 realpath 必须落在当前 DSH 活着的会话工作区或子目录内；JSON 请求要求 `application/json`；请求有 requestId，500 只回 `{ error: "内部错误", requestId }`，不回显路径或堆栈。
+- 失败状态：`projectSummary.built` 与 `previewInfo.buildOk` 改读 `.mmd/build.json` 的 `ok`（无 `build.json` 的旧项目才回退到 regex 存在）；`previewInfo` 在 `buildOk=false` 时置 `stale=true`；`previewProject` 在构建失败时抛 `code=build-failed` 并带 `problems`，不覆盖旧 preview，POST 返回 409；工作台只在 `r.ok === true` 时显示构建成功，失败时展示错误与 problems。
+- 预览提取：`build-preview.py` 新增 `--inner-out`，直接写未转义的 iframe 内层；引擎读取该文件后注入 favicon 并原子替换 `.mmd/preview-inner.html`，不再用正则抓 `srcdoc` 和手工 HTML 实体解码。
+- 文件系统：新增 `lib/engine/fs-safe.mjs`（realpath containment、拒绝 symlink 写出、同目录临时文件 + rename、多文件 stage 后统一替换与失败回滚）；项目文件读写、tree、视图路径、内容写入与 schema/data 更新接入。构建器 `build_sbk.py` 的 `assetDir` / `presets` / `hostStyles` 必须落在项目 `src` 内（插件自带只读运行时是显式例外），越界报构建错误。
+- `contentSchemaSet` 改为先校验新 schema，再用现有数据跑校验：不兼容返回 `{ ok:false, written:false, dataProblems }` 且不写任何文件；兼容时 schema、data 与 `project.json` 同事务写入。
+- `type=module` 的规则脚本不再被 `vm.Script` 误报语法错误，改为明确提示平台按经典脚本执行、不支持 `import` / `export`。
+- npm 包排除 `__pycache__` / `*.pyc` / `*.pyo`；新增 `tests/web.test.mjs` 覆盖 token、Host、Origin、root、content-type、预览 CSP、500 脱敏与构建失败 409；`docs/security-model.md`、`docs/audit-0.8.0.md` 处理状态、README、工作台 / 项目 / 内容 / 排错文档同步。
+- 版本 0.8.2。
+
+## 0.8.1
+
+- SBK 运行时新增 `assets: "auto"`：按已归一化的 `modes` / `statusRenderer` 推导本次真正启用的内置模块，再走原有依赖闭包。基础恒为 `core.js` / `core-store.js` / `core-boot.js` / `theme.js`；`modes.status=true`（且 `statusRenderer="sbk"`）加 `protocol.js` / `hud.js` / `hud-render.js`，只开 `pinned` 加 `protocol.js`，`modes.chrome=true` 加 `theme-panel.js` / `ui-dock.js`。扩展组件 `ui-bubble` / `ui-inject` / `ui-codex` / `ui-map` / `ui-stage` 不自动加入；卡自己调用 `SBK.ui.*` 时仍写显式数组。
+- 新项目模板的 `assets` 改为 `"auto"`：默认 status+chrome 装配 14 个模块、13 条运行时规则；关掉 status/chrome/pinned 并删掉 `mmd-snap` 后只装配 4 个模块、5 条运行时规则。显式数组与省略 `assets` 的行为、产物字节不变；`src/sbk` 的补缺/裁剪继续按实际 bundled 清单执行。
+- 新增回归测试：auto 默认装配、无界面 auto 缩到基础模块、非数组且非 `"auto"` 的字符串报错；`knowledge/sbk.md`、`docs/project.md`、README、路线图同步。
+- skill `mmd-sandbox-dev` 的 `knowledge/creation.md` 重写为 10 节创作手册：卡型与七步闭环、角色底座（冰山 / 关系阶梯 / 声音卡 / 信息不对称）、空间拓扑与开场、车卡与纯表单开场、多角色群像、行动判定与玩家主权、状态栏、卡内档案与 CG、中后段转幕、交付前压力测试与终检；示例改为审计补票据、断水封闸、地下七号道岔、夜潜厂区与三人对账。SKILL 的「内容创作」小节同步，`persona-opening.md` 保持交叉引用。
+- 版本 0.8.1。
+
 ## 0.8.0
 
 - 兼容 DSH 0.2.2-rc.2 / rc.3：根因是宿主 `defineTool` 在注册阶段按 schema DSL 校验每个参数，`mmd_content` 的 `value` 原先只有 `description`、没有 `type`，会抛 `JsonSchemaError: parameters.value.type must be ...`，导致插件 `apply` 中断、工具/工作台/技能全部不注册。本轮不再依赖宿主 `defineTool`：`lib/tools.mjs` 把紧凑参数表编译成标准 JSON Schema（`value` 编译为开放的 `{}`），通过稳定的 `ctx.tools.register` 注册，并在本地校验必填、类型与未知参数；移除 `@deepseek-ai/dsh-tools` peer，`dsh.engines.dsh` 放宽到 `>=0.2.2-rc.1`。测试覆盖 JSON Schema 编译、8 个工具注册与缺参/类型/未知参数，参数描述符缺 `type` 的静态守卫保留，并新增守卫禁止重新引入 `@deepseek-ai/dsh-tools` 依赖。

@@ -195,6 +195,11 @@ body[data-embed="conversation"] .view{padding-bottom:170px}
 .pv-frame{width:100%;height:100%;border:0;display:block;background:#0b0c0f}
 .pv-loading{position:absolute;inset:0;display:grid;place-items:center;background:#0b0c0fdd;color:var(--muted);font-size:12.5px;text-align:center;padding:24px}
 .pv-loading.hidden{display:none}
+.pv-loading>div{max-width:min(640px,80vw)}
+.pv-error{margin-top:14px;text-align:left;max-height:46vh;overflow:auto;background:#0b0d10;border:1px solid #5a3033;border-radius:10px;padding:12px 14px;color:var(--text);font-size:12px}
+.pv-error.hidden{display:none}
+.pv-error .hint{color:var(--muted)}
+.problem-list{max-height:260px;overflow:auto}
 .empty-card{border:1px dashed var(--line2);border-radius:12px;padding:34px;text-align:center;color:var(--dim)}
 .toast{position:fixed;right:22px;bottom:22px;background:#20252e;border:1px solid var(--line2);border-radius:9px;padding:10px 14px;font-size:12px;box-shadow:0 12px 40px #0008;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;max-width:420px}
 .toast.show{opacity:1;transform:none}

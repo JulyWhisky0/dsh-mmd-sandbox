@@ -10,7 +10,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 - 下拉框只列当前 DSH 里活着的会话工作区；从对话打开时默认选中当前会话的工作区。
 - 选择会记在浏览器 localStorage 里。
-- 目标工作区没在列表里时，在下拉框下面填绝对路径，点「切换」。
+- 只能选择下拉框里活着的会话工作区（或它下面的目录）；服务端用 realpath 校验，手填列表外的任意路径会返回 403，不会读取系统目录。
 - 换完工作区点「刷新列表」重新读项目。
 
 ## 页签
@@ -54,7 +54,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 ## 产物
 
-概览页的构建与静态检查卡片会显示规则数拆分，例如「规则 49（项目 33 / SBK 运行时 16）」；旧构建记录没有 `ruleCounts` 时不显示这一项。概览摘要、构建、静态检查三处使用同一份 `ruleCounts` 与 `assetCount`；未构建时概览的规则数为空。构建与检查结果都带 `problems`（level / origin / code / message），卡片按 `origin` 展示分组；构建失败会明确显示 `build-failed`，资产表 JSON 损坏显示 `asset-json-invalid`，不会再出现「构建成功但 0 error」的旧假象。卡内运行时版本与当前插件不一致时，静态检查会多一条 `runtime-version` 警告，重新构建即可对齐。构建成功后，「产物」卡片给三个下载链接：
+概览页的构建与静态检查卡片会显示规则数拆分，例如「规则 49（项目 33 / SBK 运行时 16）」；旧构建记录没有 `ruleCounts` 时不显示这一项。概览摘要、构建、静态检查三处使用同一份 `ruleCounts` 与 `assetCount`；未构建时概览的规则数为空。构建与检查结果都带 `problems`（level / origin / code / message），卡片按 `origin` 展示分组；构建失败会明确显示失败与 `problems`（`mmd_check build=true` 另带 `build-failed`），资产表 JSON 损坏显示 `asset-json-invalid`，不会再出现「构建成功但 0 error」的旧假象。卡内运行时版本与当前插件不一致时，静态检查会多一条 `runtime-version` 警告，重新构建即可对齐。构建成功后，「产物」卡片给三个下载链接：
 
 - `/mmd/download/<slug>/persona.txt`
 - `/mmd/download/<slug>/worldbook.json`
@@ -69,3 +69,5 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 预览片段供自动化使用。工作台路由 `/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档返回，**不在 iframe 内**：根节点 `.mmd-preview-root`、内容区 `.mmd-preview-content`、页签 `.mmd-preview-tabs`、消息区 `.mmd-preview-messages`、输入区 `.mmd-preview-composer`、面板 `.mmd-preview-panel` 都在同一个顶层文档。boot 完成后给 `document.documentElement` 加 `mmd-preview-ready`、设 `window.__MMD_PREVIEW_READY__ = true`，并在 `document` 上派发 `mmd:ready`（detail 带 `selectors`）。`mmd_preview` 返回 `readyEvent` 与 `recommendedSelectors`；自动化等事件或等 class 即可，不需要进 frame，也不需要 `document.body.querySelector` 轮询兜底。
 
 `preview.html` 是带外层 iframe 的整页下载包装，不是工作台预览的作用域；排查工作台自动化时不要按 `.pano-frame` 找内容。
+
+预览按不可信内容隔离：`/mmd/preview/<slug>/` 响应带 CSP `sandbox allow-scripts allow-forms allow-modals allow-downloads`（没有 `allow-same-origin`），工作台内嵌 iframe 也用同一组 sandbox；预览里的 `localStorage` / `sessionStorage` 是响应时注入的内存 shim，刷新或重开即清空，读写不到工作台存储。CSP 仍允许预览发起 `http(s)` 图片、媒体与连接请求，外链内容要自己确认来源。最近一次构建失败（`.mmd/build.json` 的 `ok=false`）时，预览接口不会拿旧 `preview-inner.html` 冒充成功，而是返回 409 与 `problems`，工作台显示失败详情。

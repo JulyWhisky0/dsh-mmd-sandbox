@@ -3894,7 +3894,7 @@ def _sandbox_chrome_css():
     }
 
 
-def assemble_panorama(obj, platform, src_name, sandbox_profile="chat"):
+def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out=None):
     """全景预览：所有组件在同一文档里组合显示，模拟 MMD 聊天页。
 
     mmd/st 保留通用 fixed composer；mmdsandbox 复刻真实 root flex 外壳，composer 是静态
@@ -4117,6 +4117,11 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat"):
         chrome_css = ""
     frame_doc = "<style>%s</style><style>%s</style><style>%s</style>%s" % (
         MARKER_CSS, shell_css, chrome_css, page)
+    if inner_out:
+        parent = os.path.dirname(os.path.abspath(inner_out))
+        os.makedirs(parent, exist_ok=True)
+        with open(inner_out, "w", encoding="utf-8", newline="") as f:
+            f.write(frame_doc)
     srcdoc = html_mod.escape(frame_doc, quote=True)
 
     n = _script_count(obj)
@@ -4304,6 +4309,7 @@ def main():
                    help="仅 --platform mmdsandbox 有效：chat=聊天页完整环境（默认）；"
                         "thin-preview=创卡页瘦预览（save.get/keys 同步抛 SdkError，写类能力被拒）")
     p.add_argument("-o", "--output", help="输出HTML路径。仅单一 mode 时生效；both 模式忽略并按默认名各产一份")
+    p.add_argument("--inner-out", help="可选：把 panorama 的 iframe 内层文档（未转义）另存到此路径")
     args = p.parse_args()
 
     try:
@@ -4342,7 +4348,8 @@ def main():
 
     if args.mode in ("panorama", "both"):
         pano_html = assemble_panorama(obj, args.platform, args.file,
-                                      sandbox_profile=args.sandbox_profile)
+                                      sandbox_profile=args.sandbox_profile,
+                                      inner_out=args.inner_out)
         path = args.output if (args.output and args.mode == "panorama") else \
             _default_output_path(args.file, "panorama", args.platform)
         if args.platform == "mmdsandbox":

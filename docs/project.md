@@ -58,6 +58,14 @@ projects/<slug>/
 
 同一份文件有字节数或 sha256 变化就说明产物被实际改动；用它可以区分「构建成功但内容没变」和「真的变了」。
 
+`.mmd/build.json` 的 `ok` 是「这个项目当前是否构建成功」的权威状态：`projectSummary.built` 与 `previewInfo.buildOk` 都读它；没有 `build.json` 的旧项目才回退到「有 regex.json」。构建失败时旧三产物不会被覆盖，但 `built` 必须按失败处理，预览也不会拿旧 `preview-inner.html` 冒充成功。预览生成器把未转义的 iframe 内层直接写到 `--inner-out` 临时文件，引擎读取后再原子替换 `.mmd/preview-inner.html`，不再从 `preview.html` 的正则抓 `srcdoc`。
+
+`.mmd/preview.html` 是本地诊断外壳：片段 iframe 保留 `allow-same-origin` 才能测量内容高度，只在本地直接打开时使用，不要放到带敏感同源数据的站点上；工作台返回的是 `.mmd/preview-inner.html`，由服务端加 CSP `sandbox` 后提供。
+
+构建输入路径同样有边界：`assetDir`、`presets` 里的文件与 `hostStyles` 都必须落在项目 `src/` 内（经 realpath，symlink 越界也算），绝对路径与 `../` 会被构建器拒绝；唯一例外是插件自带的只读 SBK 运行时目录。需要外部宿主 CSS 时先复制进 `src/`。
+
+工作台的访问令牌、工作区根目录白名单、预览 sandbox 与文件写入边界见 [security-model.md](security-model.md)。
+
 ## 构建报告与错误分类
 
 `mmd_build` 与 `mmd_check` 都返回稳定的 `problems` 数组，每项：
@@ -119,7 +127,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 
 `src/sbk/` 在建卡时从插件复制，之后随卡冻结。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
 
-- `assets`：模块文件名数组。装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`，仍按固定顺序输出；省略时全量 19 个模块。写错模块名或运行时缺文件会在构建期报 ERROR。
+- `assets`：模块文件名数组，或字符串 `"auto"`。数组的装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`；`"auto"` 按 `modes` / `statusRenderer` 推导内置模块再补闭包（status → protocol/hud/hud-render，pinned → protocol，chrome → theme-panel/ui-dock；ui-bubble / ui-inject / ui-codex / ui-map / ui-stage 属于作者按需扩展，不自动加入）。仍按固定顺序输出；省略时全量 19 个模块。新项目模板默认 `"assets": "auto"`，默认 status+chrome 为 14 个模块，关掉界面后只剩基础 4 个。写错模块名或运行时缺文件会在构建期报 ERROR。
 - `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。
 
 构建返回 `runtime`，同时写到 `.mmd/sbk-runtime.json`：
@@ -127,7 +135,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```json
 {
   "schemaVersion": 1,
-  "pluginVersion": "0.8.0",
+  "pluginVersion": "0.8.2",
   "total": 19,
   "explicit": false,
   "bundled": ["core.js", "…"],

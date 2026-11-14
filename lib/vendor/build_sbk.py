@@ -77,11 +77,13 @@ r"""build_sbk.py —— SBK（MMD 沙盒模式基座）生成器。
                       expectedMatches?(int,默认1), allowNonWhitelistTags?(bool)}
   idBase        int   规则 id 起始负数，默认 -1（依次 -1,-2,…）
   splitThreshold int  脚本自动拆条阈值，默认 18000（编辑器上限 20000 留 2000 余量）
-  assets        list  可选：运行时模块白名单（src/sbk 下的文件名）。只打包白名单里的模块
-                      + 它们的依赖闭包（表见 ASSET_DEPS），其余模块完全不进正则；
-                      sbk-css 与 sbk-boot 恒在。省略该字段 = 全量 19 个模块，产物与
-                      0.7.3 逐字节相同。示例：
+  assets        list|str 可选：运行时模块装配。数组 = 模块白名单（src/sbk 下的文件名），
+                      只打包白名单里的模块 + 它们的依赖闭包（表见 ASSET_DEPS），其余
+                      模块完全不进正则；字符串 "auto" = 按 modes（status/chrome/pinned）
+                      推导本次真正启用的模块，再补依赖闭包。sbk-css 与 sbk-boot 恒在。
+                      省略该字段 = 全量 19 个模块，产物与 0.7.3 逐字节相同。示例：
                       ["core.js","core-store.js","core-boot.js","ui.js","ui-panel.js"]
+                      或 "auto"（新项目模板默认；关掉 modes 后构建会自动缩小运行时）
 
 主题所有权（2.1 / 审计报告高风险 1）
 ------------------------------------
@@ -109,8 +111,11 @@ boot 信封形如 `{"v":2, "base":…, "presets":{…}, "preset":"…"}`，走 `
 hud.js → hud-render.js → ui.js → ui-panel.js → ui-nav.js → ui-icon.js → ui-fan.js →
 ui-dock.js → ui-bubble.js → ui-inject.js → ui-codex.js → ui-map.js → ui-stage.js`。
 
-省略 `assets` 时全量打包，产物与 0.7.3 逐字节相同；写了白名单则只打包
-「白名单 ∪ 依赖闭包 ∪ {core-boot.js}」，顺序仍取 ASSET_ORDER（见 resolve_assets）。
+省略 `assets` 时全量打包，产物与 0.7.3 逐字节相同；写了白名单或 "auto" 则只打包
+「装配计划 ∪ 依赖闭包 ∪ {core-boot.js}」，顺序仍取 ASSET_ORDER（见 resolve_assets）。
+"auto" 只推导内置模式：status 需要 protocol/hud/hud-render，pinned 需要 protocol，
+chrome 需要 ui-dock/theme-panel；ui-inject/ui-codex/ui-map/ui-stage 与 ui-bubble 属于
+作者按需调用的扩展组件，不自动加入。卡自己写脚本调 SBK.ui.* 时仍应显式列 assets。
 
 超过 `splitThreshold` 时只按连续的完整 IIFE 文件边界装箱，规则名变为 `sbk-core-N` /
 `sbk-ui-N`，每条拿唯一 slash marker；数组顺序就是运行时装载顺序。绝不从函数或字符串
@@ -197,6 +202,14 @@ UI_ASSETS = ("protocol.js", "hud.js", "hud-render.js", "ui.js", "ui-panel.js",
              "ui-inject.js", "ui-codex.js", "ui-map.js",
              "ui-stage.js")
 ASSET_ORDER = CORE_ASSETS + UI_ASSETS
+
+# "auto" 装配的最低集合：只覆盖内置 modes 实际会走到的模块。扩展组件（inject/codex/
+# map/stage/bubble）不自动加入——它们只有在卡自己的脚本/配置里被调用时才有意义，
+# 构建期无法从 modes 推断。卡自己调 SBK.ui.* 时仍应写显式 assets。
+AUTO_BASE_ASSETS = ("core.js", "core-store.js", "core-boot.js", "theme.js")
+AUTO_STATUS_ASSETS = ("protocol.js", "hud.js", "hud-render.js")
+AUTO_PINNED_ASSETS = ("protocol.js",)
+AUTO_CHROME_ASSETS = ("theme-panel.js", "ui-dock.js")
 
 # ---------------------------------------------------------------- 依赖闭包
 # 每个模块「少了就跑不起来 / 只剩空壳」的直接依赖。这张表是手工维护的显式契约，依据是各
@@ -318,6 +331,61 @@ class BuildError(Exception):
 def utf16_len(text):
     """平台 JavaScript String.length：非 BMP 字符计两个 UTF-16 单位。"""
     return len(text.encode("utf-16-le", errors="surrogatepass")) // 2
+
+
+# 项目输入 containment。构建器自身随插件分发；assetDir 允许指向随插件的
+# lib/vendor/sbk（内置运行时的只读来源），其余项目输入必须留在项目 src 内。
+PLUGIN_SBK_DIR = Path(__file__).resolve().parent / "sbk"
+
+
+def _resolved(path):
+    try:
+        return Path(path).resolve(strict=False)
+    except (OSError, RuntimeError):
+        return None
+
+
+def _within(root, target):
+    try:
+        Path(target).relative_to(Path(root))
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _project_label(base, candidate):
+    """项目相对形式；不把绝对路径带进诊断。"""
+    try:
+        rel = os.path.relpath(os.path.abspath(str(candidate)), os.path.abspath(str(base)))
+    except (ValueError, OSError):
+        rel = Path(str(candidate)).name
+    return rel.replace("\\", "/")
+
+
+def _safe_project_input(raw, base_dir, diag, where, label, roots=None, require_file=True):
+    """Resolve a config-supplied path and prove it stays inside the project src.
+
+    Symlinks are resolved before the check, so a link inside the project cannot
+    read an external JSON/JS file. The plugin's own vendored runtime is the one
+    explicit exception for assetDir; callers pass it in roots.
+    """
+    base = Path(base_dir).resolve()
+    raw_path = Path(str(raw))
+    candidate = raw_path if raw_path.is_absolute() else base / raw_path
+    resolved = _resolved(candidate)
+    allowed = [base]
+    for root in roots or []:
+        if root is not None:
+            allowed.append(Path(root).resolve())
+    if resolved is None or not any(_within(root, resolved) for root in allowed):
+        diag.err(where, "%s 越界：%s 必须位于项目 src 内。"
+                 % (label, _project_label(base, candidate)))
+        return None
+    if require_file and not candidate.is_file():
+        diag.err(where, "%s 文件不存在：%s。"
+                 % (label, _project_label(base, candidate)))
+        return None
+    return candidate
 
 
 # ---------------------------------------------------------------- 剥注释
@@ -770,18 +838,28 @@ def check_script_close(text, diag, where):
 
 # ---------------------------------------------------------------- 资源装配
 
-def load_assets(asset_dir, names, diag, strip, required=False):
+def load_assets(asset_dir, names, diag, strip, required=False, project_root=None):
     """存在则合并，缺失则跳过并告警（WP-2/WP-3 可能还没交付）。
 
     `names` 的顺序就是装载顺序。每项必须是完整经典脚本模块；本函数只读取、剥注释和
     记录缺失项，不排序、不切文件。跨模块依赖由 ASSET_DEPS 的闭包保证。
 
     required=True（作者显式写了 assets）时缺失升级为 ERROR：白名单是作者的契约，
-    静默跳过会产出一张「规则还在、模块没了」的卡。
+    静默跳过会产出一张「规则还在、模块没了」的卡。每个名字都必须留在 assetDir 内；
+    `../`、绝对路径与越界 symlink 一律报错，绝不读取项目外的文件。
     """
     parts, loaded, missing = [], [], []
+    base = Path(asset_dir).resolve()
+    label_base = Path(project_root).resolve() if project_root is not None else base
     for name in names:
-        p = Path(asset_dir) / name
+        raw_name = str(name)
+        p = Path(raw_name) if Path(raw_name).is_absolute() else base / raw_name
+        resolved = _resolved(p)
+        if resolved is None or not _within(base, resolved):
+            diag.err("assets", "assets 项越界：%s 必须位于资源目录内。"
+                     % _project_label(label_base, p))
+            continue
+        p = resolved
         if not p.is_file():
             missing.append(name)
             continue
@@ -794,21 +872,42 @@ def load_assets(asset_dir, names, diag, strip, required=False):
         if required:
             diag.err("assets", "assets 指定的模块 %s 不存在：%s"
                      "——显式白名单不静默跳过；补回文件，或从 assets 里删掉它。"
-                     % (name, Path(asset_dir) / name))
+                     % (name, _project_label(label_base, base / str(name))))
         else:
             diag.warn("assets", "%s 缺失——跳过（WP-2/WP-3 交付后重跑生成器即可合并）。" % name)
     return "\n".join(parts), loaded, missing
 
 
+def auto_asset_plan(cfg):
+    """按已归一化的 modes 推导本次实际启用的内置模块。
+
+    只推导内置模式的入口；依赖闭包由 resolve_assets 统一补齐。返回按 ASSET_ORDER
+    排好序的模块名，因此调用方拿到的 requested 是稳定顺序。
+    """
+    modes = cfg.get("modes") if isinstance(cfg.get("modes"), dict) else {}
+    names = list(AUTO_BASE_ASSETS)
+    status = bool(modes.get("status")) and cfg.get("statusRenderer") != "custom"
+    if status:
+        names.extend(AUTO_STATUS_ASSETS)
+    elif modes.get("pinned"):
+        names.extend(AUTO_PINNED_ASSETS)
+    if modes.get("chrome"):
+        names.extend(AUTO_CHROME_ASSETS)
+    wanted = set(names)
+    return [n for n in ASSET_ORDER if n in wanted]
+
+
 def resolve_assets(cfg, diag):
-    """把可选的 assets 白名单展开成「本次真正打包的模块清单」。
+    """把可选的 assets 配置展开成「本次真正打包的模块清单」。
 
     · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False：行为与 0.7.3 完全一致，
       产物逐字节不变（这是本特性的兼容红线）。
+    · assets 是 "auto" → 按 modes 推导内置模块，再补依赖闭包；
+      等价于自动写出一份与实际装配一致的白名单。
     · assets 是数组 → 白名单 ∪ 依赖闭包 ∪ {core-boot.js}，按 ASSET_ORDER 排序。
 
     返回 {"explicit", "requested", "bundled", "auto", "skipped"}：
-      requested 作者显式列出（去重保序）；auto 闭包自动补齐（装载顺序）；
+      requested 作者显式列出或 auto 推导出的入口（去重保序）；auto 闭包自动补齐（装载顺序）；
       skipped 19 个里没进本次打包的。配置错误一律 diag.err("config", …)：中文、带模块名、
       不抛异常——让同一轮把其余问题一起报出来。
     """
@@ -818,23 +917,36 @@ def resolve_assets(cfg, diag):
                 "bundled": list(ASSET_ORDER), "auto": [], "skipped": []}
 
     requested = []
-    if isinstance(raw, str):
-        diag.err("config", "assets 必须是模块文件名数组，即使只有一个也要写成 [%r]"
-                 "；当前是字符串。省略该字段即全量打包。" % raw)
+    if raw == "auto":
+        requested = auto_asset_plan(cfg)
+    elif isinstance(raw, str):
+        diag.err("config", "assets 必须是模块文件名数组（即使只有一个也要写成 [%r]）"
+                 "或字符串 \"auto\"；当前是其他字符串。省略该字段即全量打包；"
+                 "\"auto\" 会按 modes 自动推导本次启用的模块。" % raw)
     elif not isinstance(raw, list):
-        diag.err("config", "assets 必须是模块文件名数组，例如 "
-                 "[\"core.js\",\"ui.js\",\"ui-panel.js\"]；当前是 %s。省略该字段即全量打包。"
+        diag.err("config", "assets 必须是模块文件名数组（例如 "
+                 "[\"core.js\",\"ui.js\",\"ui-panel.js\"]）或 \"auto\"；当前是 %s。"
+                 "省略该字段即全量打包。"
                  % type(raw).__name__)
     elif not raw:
         diag.err("config", "assets 是空数组——没有任何模块可打包。要全量请删掉该字段；"
                  "要裁剪请至少列出 core.js（sbk-css / sbk-boot 恒在，不随 assets 变化）。")
     else:
-        for item in raw:
+        asset_base = Path(cfg.get("assetDir") or ".").resolve()
+        for index, item in enumerate(raw):
             if not isinstance(item, str) or not item.strip():
                 diag.err("config", "assets 的每一项都必须是模块文件名（如 \"ui.js\"），"
                          "当前有 %r。" % (item,))
                 continue
             name = item.strip()
+            # Explicit assets are still project-supplied paths. Reject ../,
+            # absolute paths and symlink escapes before the known-module check.
+            candidate = Path(name) if Path(name).is_absolute() else asset_base / name
+            resolved = _resolved(candidate)
+            if resolved is None or not _within(asset_base, resolved):
+                diag.err("config", "assets 项越界：%s 必须位于资源目录内。"
+                         % _project_label(asset_base, candidate))
+                continue
             if name not in ASSET_DEPS:
                 near = difflib.get_close_matches(name, list(ASSET_ORDER), n=1)
                 diag.err("config", "assets 里有未知模块 %r%s。可用模块（共 %d 个）：%s。"
@@ -1361,11 +1473,9 @@ def load_presets(raw, base_dir, diag):
         if not isinstance(item, str) or not item.strip():
             diag.err("presets[%d]" % i, "每项必须是 JSON 路径字符串或内联包对象。")
             continue
-        p = Path(item)
-        if not p.is_absolute():
-            p = Path(base_dir) / p
-        if not p.is_file():
-            diag.err("presets[%d]" % i, "风格包文件不存在：%s" % p)
+        p = _safe_project_input(item, base_dir, diag, "presets[%d]" % i,
+                                "风格包文件", require_file=True)
+        if p is None:
             continue
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
@@ -1907,6 +2017,18 @@ def load_host_styles(raw, base_dir, diag):
         return []
     if not raw:
         return []
+    # Path containment must be reported even when the optional host-CSS parser
+    # is unavailable: resolve every project-supplied path before importing it.
+    resolved = {}
+    for index, value in enumerate(raw):
+        where = "hostStyles[%d]" % index
+        if not isinstance(value, str) or not value.strip():
+            diag.block(where, "每项必须是非空 CSS 文件路径字符串。")
+            continue
+        path = _safe_project_input(value, base_dir, diag, where,
+                                   "宿主 CSS 文件", require_file=True)
+        if path is not None:
+            resolved[index] = path
     # 与预览使用同一保守解析器；不是绕过 iframe 的运行时通道。
     # 项目里的 build_sbk 是独立副本：先找同仓 scripts，再找工作区技能里的唯一一份。
     here = Path(__file__).resolve()
@@ -1925,12 +2047,9 @@ def load_host_styles(raw, base_dir, diag):
     loaded = []
     for index, value in enumerate(raw):
         where = "hostStyles[%d]" % index
-        if not isinstance(value, str) or not value.strip():
-            diag.block(where, "每项必须是非空 CSS 文件路径字符串。")
+        path = resolved.get(index)
+        if path is None:
             continue
-        path = Path(value)
-        if not path.is_absolute():
-            path = Path(base_dir) / path
         try:
             source = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError, ValueError) as exc:
@@ -2015,6 +2134,14 @@ def normalize_config(raw, config_path, diag):
     adir = Path(asset_dir)
     if not adir.is_absolute():
         adir = base / adir
+    # assetDir 是项目输入；解析 symlink 后必须留在 src 内。唯一例外是随插件
+    # 分发的只读内置运行时 lib/vendor/sbk（PLUGIN_SBK_DIR）。
+    checked_adir = _safe_project_input(asset_dir, base, diag, "config", "assetDir",
+                                       roots=[PLUGIN_SBK_DIR], require_file=False)
+    if checked_adir is None:
+        adir = base / ".invalid-assetdir"
+    else:
+        adir = checked_adir
 
     scenes = cfg.get("sceneRules") or []
     if not isinstance(scenes, list):
@@ -2029,6 +2156,7 @@ def normalize_config(raw, config_path, diag):
         "statusbar": _need_str(cfg, "statusbar", diag),
         "personality": cfg.get("personality") or "",
         "assetDir": adir,
+        "srcDir": base,
         "hostStyleRules": load_host_styles(cfg.get("hostStyles"), base, diag),
         # 作者基线走与 theme.js 一致的 token/tune/危险值校验，再进 boot 信封。
         "theme": normalize_author_theme(cfg.get("theme") or {}, adir, diag),
@@ -2306,7 +2434,7 @@ def build(cfg, diag, strip=True):
     if not Path(adir).is_dir():
         diag.err("assets", "资源目录不存在：%s" % adir)
 
-    # ---- 0. 运行时装配计划：assets 白名单 ∪ 依赖闭包（省略 assets = 全量 19 个）----
+    # ---- 0. 运行时装配计划：assets 白名单 / auto 推导 ∪ 依赖闭包（省略 assets = 全量 19 个）----
     # 只决定「打包哪些模块」，不改变规则顺序、拆条边界或 18000 门禁：模块仍按 ASSET_ORDER
     # 装载、仍按完整 IIFE 边界装箱，所以默认全量的产物与 0.7.3 逐字节相同。
     plan = resolve_assets(cfg, diag)
@@ -2324,7 +2452,7 @@ def build(cfg, diag, strip=True):
     #    动态 <style>，静态覆写还在 → 「关闭美化＝完全跟随平台」不成立。
     #    作者基线现在走 boot 信封（theme_envelope）交给 theme.js，与 preset/overrides
     #    合成同一个 #sbk-theme-vars。动态阅读主题【只有一个写入者】，独立 hostStyles 由制作期配置管理。
-    css_src, loaded, _ = load_assets(adir, ("base.css",), diag, strip)
+    css_src, loaded, _ = load_assets(adir, ("base.css",), diag, strip, project_root=cfg.get("srcDir"))
     assets_report["sbk-css"] = loaded
     rules.append(_rule(rid, "sbk-css", mk["css"], "<style>\n%s\n</style>" % css_src))
     rid -= 1
@@ -2348,7 +2476,7 @@ def build(cfg, diag, strip=True):
     layouts = []
 
     # ---- 2. sbk-core：内核/存储/编排/主题/设置，按完整模块边界自动装箱 ----
-    _, core_loaded, _ = load_assets(adir, core_names, diag, strip, required=explicit)
+    _, core_loaded, _ = load_assets(adir, core_names, diag, strip, required=explicit, project_root=cfg.get("srcDir"))
     assets_report["sbk-core"] = core_loaded
     core_rules, rid, core_layout = emit_script_rules(
         rid, "sbk-core", mk["core"], core_loaded, threshold, diag, strip)
@@ -2356,7 +2484,7 @@ def build(cfg, diag, strip=True):
     layouts.extend(core_layout)
 
     # ---- 3. sbk-ui：协议/HUD 渲染/UI kit/panel/stage，顺序不可变 ----
-    _, ui_loaded, missing = load_assets(adir, ui_names, diag, strip, required=explicit)
+    _, ui_loaded, missing = load_assets(adir, ui_names, diag, strip, required=explicit, project_root=cfg.get("srcDir"))
     assets_report["sbk-ui"] = ui_loaded
     if ui_loaded:
         ui_rules, rid, ui_layout = emit_script_rules(

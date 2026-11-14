@@ -1,14 +1,14 @@
 # 平台规范
 
-MMD 沙盒模式（chatVersion: 1）。本文是插件内唯一平台事实源；旧资料只作背景，不再作为运行时依赖。
+MMD 沙盒模式（chatVersion: 1）。本文是插件内的平台事实源，覆盖入口、注入、SDK、事件、DOM、CSS、正则与长度上限。
 
 ## 1. 入口：新建卡 + 新版聊天页
 
 | 事实 | 说明 |
 | --- | --- |
 | chatVersion 必须为 1 | 漏写或非 1，规则照跑，但 sdk、[data-chat]、[data-slot]、舞台全部失效 |
-| 字段只在新建卡导入时读取 | 给已存在的卡导入会被直接忽略，无法把老卡升级成新页 |
-| 创卡页默认旧版 | 首次保存前必须把「新版聊天页」单选切到「使用新版」；保存后不可改 |
+| 字段只在新建卡导入时读取 | 已存在的卡不能通过再次导入升级到新页 |
+| 创卡页默认不是新版聊天页 | 首次保存前必须把「新版聊天页」单选切到「使用新版」；保存后不可改 |
 
 症状：规则装上了，按钮全不响应、样式对一半，页面没有任何报错。交付说明必须写明「新建卡 + 首次保存前选新版」。
 
@@ -32,11 +32,11 @@ MMD 沙盒模式（chatVersion: 1）。本文是插件内唯一平台事实源�
 
 沙盒是部署在 c<卡片ID>.sbx.<站点域> 的独立 Vue 应用，以跨源 iframe 嵌入宿主。作者节点 getRootNode() === document，不是 Shadow DOM。
 
-这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上（见 `docs/workbench.md`）。
+这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上。工作台预览是 CSP `sandbox` 的 opaque origin，`localStorage` / `sessionStorage` 是内存 shim，刷新即清空；跨设备或重开持久化只能在真实聊天页验证（见 `docs/workbench.md` 与 `docs/security-model.md`）。
 
 - Shadow DOM 在沙盒是纯负债：iframe 已经完成隔离，再套一层只会和平台的 querySelector 收窄、变量继承打架。
 - localStorage 可用，且按卡天然隔离（每张卡一个独立源），可放单卡本地偏好；不跨卡、不跨设备。
-- 外链 script：按书写顺序加载、同 URL 只加载一次、必须 https；历史源码未见应用层域名白名单，当前部署需按目标版本复验。默认自包含，不要只等 ready。
+- 外链 script：按书写顺序加载、同 URL 只加载一次、必须 https；部署是否额外限制域名以目标环境为准。默认自包含，不要只等 ready。
 
 ### 2.3 调试
 
@@ -44,11 +44,11 @@ MMD 沙盒模式（chatVersion: 1）。本文是插件内唯一平台事实源�
 
 ## 3. 事件与时序
 
-### 3.1 冷启动顺序（实测）
+### 3.1 冷启动顺序
 
 message:new → message:mount → message:done → ready
 
-ready 最后到，历史版本还不补发。**首屏不要只靠 ready**：用幂等的 message:mount / message:done 初始化，ready 只作就绪信号或读档重试机会。
+ready 最后到，而且不会为已挂载的消息补发。**首屏不要只靠 ready**：用幂等的 message:mount / message:done 初始化，ready 只作就绪信号或读档重试机会。
 
 ### 3.2 载荷形状
 
@@ -114,7 +114,7 @@ sdk 顶层键恰好 11 个：cache, composer, debug, input, message, on, role, s
 | input.setCursor | n | void | sync | NOT_SUPPORTED |
 | composer.show | — | void | sync | NOT_SUPPORTED |
 | composer.hide | — | void | sync | NOT_SUPPORTED |
-| composer.visible | — | boolean | sync | 实测回 true（真值） |
+| composer.visible | — | boolean | sync | 瘦预览回 true |
 | message.send | text? | Promise<void> | async | NOT_SUPPORTED |
 | message.edit | id, text | Promise<void> | async | NOT_SUPPORTED |
 | cache.get | key | unknown | sync | 可用，回 undefined，不抛 |
@@ -283,7 +283,7 @@ opacity 重置只救颜色，救不了层叠上下文（父节点已经创建）
 
 **作者安全带 3500–7999**。下界压过舞台，上界不越过平台临时浮层。常驻装饰用 1–999。
 
-手册说的 1000–1999 是错的：header/composer/statusbar 实测 z-index:auto、position:static，用 1000–1999 会盖住顶栏和输入框。
+header/composer/statusbar 是 z-index:auto、position:static；用 1000–1999 会盖住顶栏和输入框。
 
 ### 8.4 功能栏
 
@@ -335,10 +335,10 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 
 | 项 | 上限 | 超出后果 |
 | --- | --- | --- |
-| chatVersion | 必须 1 | 旧页，SDK 与 data-* 全失效 |
+| chatVersion | 必须 1 | 非新版聊天页，SDK 与 data-* 全失效 |
 | pageDepth | 固定 2 | 新页不实现，非 2 WARN |
 | statusbar | 200 字 | ERROR |
-| beginning | 4000 字（源码真值） | 静默截断 |
+| beginning | 4000 字（源码真值） | 平台导入静默截断；插件构建/检查报错 |
 | personality | 10000 字 | ERROR |
 | scriptName | UI 20 / 源码 200 | 交付按 20 |
 | findRegex | UI 1000 / 源码 4096 | 交付按 1000 |
@@ -349,7 +349,7 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 
 导入正则 JSON 顶层恰好 6 键：chatVersion、pageDepth、statusbar、beginning、personality、regex_scripts。出现 worldbook / entries / role 等 → ERROR。regex_scripts 为空且 personality 空白 → ERROR。
 
-构建与检查不再只给中文字符串：`problems` 每项有 `level`、`origin`、`code`、`message`，`origin` 固定为 project / schema / content / assets / rules / sbk / build / runtime / preview；超长、死规则、脚本语法、资产引用等都能按 `origin + code` 定位。构建返回 `artifacts`（字节数 + sha256）和 `ruleDiff`（规则变更摘要），`checkProject(build=true)` 失败时记 `build-failed`，资产表 JSON 损坏记 `asset-json-invalid`；不再出现「失败构建报 0 error」。卡内 SBK 运行时版本与当前插件不一致时给 `runtime-version` 警告，只提示、重新构建即对齐。
+构建与检查返回结构化的 `problems`：每项有 `level`、`origin`、`code`、`message`，`origin` 为 project / schema / content / assets / rules / sbk / build / runtime / preview；超长、死规则、脚本语法、资产引用等按 `origin + code` 定位。构建返回 `artifacts`（字节数 + sha256）和 `ruleDiff`（规则变更摘要）；`checkProject(build=true)` 失败时记 `build-failed`；资产表 JSON 损坏记 `asset-json-invalid`。卡内 SBK 运行时版本与当前插件不一致时给 `runtime-version` 警告，重新构建即对齐。
 
 ## 11. 交付与人设
 
@@ -370,7 +370,7 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 
 ## 12. CSP
 
-2026-08 记录（目标部署需复验）：
+部署侧 CSP 目标值（以实际响应头为准）：
 
     default-src 'self';
     script-src 'self' 'unsafe-inline' 'unsafe-eval' https:;

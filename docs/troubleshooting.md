@@ -27,7 +27,7 @@
 
 先看返回的 `problems`，不要只数 `errorMessages`。每项有 `level`、`origin`、`code`、`message`，部分带 `rule` / `line`：
 
-- `origin=rules` + `code=rule-script-syntax`：某条规则的脚本语法错误，按 `rule` 和 `line` 定位；构建器日志里的 `ERROR` 行现在会被解析，不再静默。构建会先跑完以保留 dead-rule 等警告，然后恢复旧产物；`.mmd/build.log` 与失败 `.mmd/build.json` 是这次尝试的记录。
+- `origin=rules` + `code=rule-script-syntax`：某条规则的脚本语法错误，按 `rule` 和 `line` 定位；构建器日志里的 `ERROR` 行现在会被解析，不再静默。构建会先跑完以保留 dead-rule 等警告，然后恢复旧产物；`.mmd/build.log` 与失败 `.mmd/build.json` 是这次尝试的记录。平台按经典脚本执行，`<script type="module">` 不支持 `import` / `export`，会直接给这条提示；改成经典脚本或删掉 `type=module`。
 - `origin=rules` + `code=rule-dead`：规则会产出可见内容但匹配不到；确属运行时触发就给 sceneRules 加 `dynamicTrigger`。
 - `origin=assets` + `code=asset-json-invalid`：`src/artwork.json` 解析失败，构建已停止、旧产物未覆盖；先修 JSON。
 - `origin=assets` + `code=asset-problem` / `origin=content` + `code=content-problem` / `origin=schema` + `code=content-schema`：资产组、内容数据或 schema 非法。
@@ -93,6 +93,25 @@
 ## 预览提示「未知接口」
 
 插件更新后，DSH 进程可能还缓存旧的 `server.mjs`，新的 `GET /mmd/api/project/<slug>/preview` 不在旧进程里。新版工作台会在 GET 失败时回退到 POST，仍能出预览；要使用缓存和新工具，刷新页面或重启 DSH。
+
+## 工作台 API 返回 401 / 403
+
+- `401 缺少或错误的访问令牌`：token 随插件重启轮换，只存在于当前页面的 HttpOnly Cookie 里。重新打开 `/mmd/` 或刷新页面领取新 token；不要把旧链接或旧脚本里的 token 继续用。API 也可以用 `x-mmd-token` 请求头，但值必须与当前进程一致。
+- `403 Host 不被允许`：服务只接受 `127.0.0.1`、`localhost`、`::1`（可加 `allowedHosts`）。用局域网 IP、域名或反向代理访问会被拒；不要把端口转发到非回环网络。
+- `403 Origin 与请求 Host 不同源`：写请求带了其他源的 `Origin`。从工作台页面发起，或去掉脚本里的伪造 Origin；不带 Origin 的命令行请求由 token 保护。
+- `403 工作区不在允许列表内`：`?root=` 必须是当前 DSH 活着的会话工作区或它下面的目录，先在下拉框选；手填任意盘符/系统目录会被拒。
+
+## 预览里 localStorage 不持久
+
+预览是 sandbox 的 opaque origin，浏览器原生 storage 会抛 `SecurityError`；服务端在响应时注入内存版 `localStorage` / `sessionStorage`，读写只在当前页面生命周期内有效，刷新或重开就清空。这是隔离的一部分，不是卡写坏了。要验证跨设备/重开持久化，必须导入真实聊天页用平台存档测试，不能拿预览当证据。
+
+## 构建报「项目输入越界」
+
+`assetDir`、`presets` 里的文件路径、`hostStyles` 都必须落在项目 `src/` 内（经 realpath，symlink 也算）；`assetDir` 的唯一例外是插件自带的只读运行时目录。把外部 JSON/CSS/JS 复制进 `src/` 再用相对路径，或从 `src/` 里引用；不要写绝对路径或 `../`。错误信息只给项目相对形式，不会回显系统路径。
+
+## schema_set 返回 ok=false / dataProblems
+
+新 schema 会先用现有 `content.json` 跑一遍数据校验。数据不兼容时不会写 schema，也不会写数据，返回 `ok:false` 与 `dataProblems`；先补数据或改 schema（例如给旧记录补新必填字段、修正引用），再重试。`dataProblems` 为空才会把 schema、data 与 `project.json` 作为一次事务写入。
 
 ## MMD 标签里没有输入框
 

@@ -141,7 +141,7 @@ mmd_content action=singleton_patch singleton=guide pointer=/data/nested/b value=
 mmd_content action=validate
 ```
 
-- schema_set 会写 schema、创建空数据文件，并把 project.json 的 content 切到 schema 模式。
+- schema_set 先校验新 schema，再用现有 `content.json` 按新 schema 校验数据。数据不兼容时返回 `{ ok:false, written:false, dataProblems:[...] }`，不写 schema、不写数据；兼容时才把 schema、data 与 `project.json` 的 `content` 作为一次事务原子写入（没有数据文件时写入空数据）。成功后 `project.json` 切到 schema 模式。
 - record_put 会按类型字段默认值和集合 defaults 补齐；没有 id 时用 idPrefix 生成。
 - record_put / singleton_put / singleton_patch 保存前跑 schema 校验；校验失败不落盘。
 - `singleton_patch` 默认用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。

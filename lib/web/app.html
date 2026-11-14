@@ -62,8 +62,10 @@
     <button id="pv-close" class="small">关闭</button>
   </div>
   <div class="pv-body">
-    <iframe id="pv-frame" class="pv-frame" title="MMD 沙盒预览" allow="clipboard-read; clipboard-write"></iframe>
-    <div id="pv-loading" class="pv-loading hidden"><div><span class="loading"></span><span id="pv-loading-text">正在读取预览…</span></div></div>
+    <!-- 项目预览是不可信内容：sandbox 里绝不能出现 allow-same-origin，否则卡内脚本
+         就和插件同源，可以读写工作台 API。clipboard 权限同样不再授予。 -->
+    <iframe id="pv-frame" class="pv-frame" title="MMD 沙盒预览" sandbox="allow-scripts allow-forms allow-modals allow-downloads" allow="autoplay; fullscreen"></iframe>
+    <div id="pv-loading" class="pv-loading hidden"><div><span class="loading"></span><span id="pv-loading-text">正在读取预览…</span><div id="pv-error-detail" class="pv-error hidden"></div></div></div>
   </div>
 </div>
 <script src="/mmd/app.js"></script>

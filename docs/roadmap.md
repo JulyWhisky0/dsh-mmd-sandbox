@@ -14,6 +14,8 @@
 | 0.7.5 | 资产 `tags` 与 `list` / `group` 查询、`record_list` 分页投影排序过滤、build / check / inspect 统一 `ruleCounts` + `assetCount`、预览稳定 class 与 `mmd:ready` |
 | 0.7.6 | SBK 运行时自动补缺与按装配裁剪、显式资产组（`groups` / `groups_set` / `assetGroup`）、`singleton_patch` 的 `pointer` / `dryRun`、`mmd_project action=test_rule` |
 | 0.8.0 | 构建产物指纹 `artifacts` 与 `ruleDiff`（可选逐条 `entries`）、稳定错误分类 `problems`（origin / code，含 `build-failed` 与 `asset-json-invalid` 收口）、工作台 asset 前置校验与缩略图选择器、`pluginVersion` / `runtimeModules` 与 `runtime-version` 警告 |
+| 0.8.1 | SBK `assets: "auto"`：按 `modes` / `statusRenderer` 推导内置运行时模块并补依赖闭包；新项目模板默认 auto，无界面卡自动缩到基础模块；skill 内容创作手册扩展到卡型、车卡、状态栏、判定、群像、档案 / CG 与交付前终检 |
+| 0.8.2 | 安全与数据完整性：预览 sandbox/CSP 与 storage shim；HTTP token / Host / Origin / 工作区白名单；构建失败预览返回 409 + `problems`；项目文件与构建器输入 realpath containment、原子事务写；`--inner-out` 取代 srcdoc 正则提取；`type=module` 明确报错；npm 包排除 `__pycache__` |
 
 ## 计划
 
@@ -88,6 +90,8 @@
 - **0.7.5（已交付）**：资产元数据与查询、内容批量读取、统计口径统一、预览可测试性。
 - **0.7.6（已交付）**：运行时按装配落盘、资产组、`singleton_patch` 精确路径、规则样例验证。
 - **0.8.0（已交付）**：构建报告、错误分类、工作台前置校验、版本可见。
+- **0.8.2（已交付）**：安全与数据完整性收口；详见 [security-model.md](security-model.md) 与 [audit-0.8.0.md](audit-0.8.0.md) 的处理状态。
+- **0.9**：工程质量：Web/API 与 Python 发布流程测试、`npm pack` 清单校验、拆大文件与合并重复校验逻辑；P0-1 的项目视图进程隔离不在本轮范围。
 
 ## 不做
 

@@ -1,0 +1,11 @@
+# Python bytecode is generated locally and must not ship in the npm package.
+__pycache__/
+lib/vendor/__pycache__/
+*.pyc
+*.pyo
+lib/vendor/*.pyc
+
+# Local build/test junk
+.tmp-*/
+.playwright-mcp/
+*.log

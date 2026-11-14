@@ -3,6 +3,7 @@
   "chatVersion": 1,
   "pageDepth": 2,
   "assetDir": "sbk",
+  "assets": "auto",
   "hostId": "mmd-{{slug}}",
   "protocolTag": "状态",
   "modes": {
