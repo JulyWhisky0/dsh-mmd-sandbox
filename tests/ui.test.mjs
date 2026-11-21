@@ -169,13 +169,21 @@ test('workbench publish tab renders live MMD homepage card preview with 0 consol
           { expectText: '反差', selector: '.mmd-home-pills', contains: '反差' },
           { click: '[data-partition="SFW"]' },
           { expectText: 'SFW', selector: '.mmd-home-sfw', eq: 'SFW' },
-          { screenshot: 'publish-tab.png' }
+          { screenshot: 'publish-tab.png' },
+          { click: '#tab-assets' },
+          { waitFor: '.asset-add-card' },
+          { type: '测试立绘', selector: 'input[aria-label="新资产名字"]' },
+          { type: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', selector: 'input[aria-label="新资产外链地址"]' },
+          { click: '.asset-add-card button.primary' },
+          { waitForText: '测试立绘', selector: '.asset-card-title' },
+          { screenshot: 'assets-tab.png' }
         ]
       }
     })
     assert.equal(result.ok, true, JSON.stringify(result.failures))
     assert.equal(result.console.counts.error, 0)
     assert.ok(fs.existsSync(path.join(outputDir, 'publish-tab.png')))
+    assert.ok(fs.existsSync(path.join(outputDir, 'assets-tab.png')))
   } finally {
     await new Promise((resolve) => server.close(resolve))
     fs.rmSync(root, { recursive: true, force: true })

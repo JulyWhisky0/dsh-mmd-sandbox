@@ -85,6 +85,7 @@ SANDBOX_SDK_CAPABILITIES = frozenset((
     "cache.get", "cache.set", "cache.remove",
     "save.get", "save.set", "save.remove", "save.keys",
     "stage.open", "stage.close", "stage.el", "stage.visible",
+    "chrome.favorite", "chrome.share", "chrome.comments", "chrome.back",
     "role.get", "user.get", "on", "debug.log", "version",
 ))
 SANDBOX_SDK_EVENTS = frozenset((
@@ -395,7 +396,7 @@ def check_sandbox_sdk_names(s, where):
             continue
         seen.add(dotted)
         err("%s 用了 sdk.%s——contract.json 里没有这个能力，平台不报错但**永不生效**。"
-            "请对照 30 个合法能力名逐字照抄。" % (where, dotted))
+            "请对照 34 个合法能力名逐字照抄。" % (where, dotted))
     for m in _SANDBOX_SDK_ON.finditer(s):
         event = m.group("event")
         if event in SANDBOX_SDK_EVENTS or event in seen:
@@ -1387,8 +1388,13 @@ def _validate_sandbox_top_level(obj):
         if key in obj:
             err("沙盒模式导入 JSON 不能有顶层 %s——世界书要单独交付（根对象只留 entries），"
                 "role/presentation 是官方**回归夹具**形状而非导入格式，照抄会被判 ERROR。" % key)
+    pending_vars = [k for k in ("varSchema", "varInit") if k in obj]
+    if pending_vars:
+        warn("沙盒模式顶层出现推测状态变量字段 %s——官方公开契约尚未公布导入字段协议，"
+             "请勿把 varSchema / varInit 塞进「导入正则」JSON。" % "、".join(pending_vars))
     unknown = [k for k in obj
-               if k not in SANDBOX_TOP_LEVEL_KEYS and k not in SANDBOX_FORBIDDEN_TOP_LEVEL_KEYS]
+               if k not in SANDBOX_TOP_LEVEL_KEYS and k not in SANDBOX_FORBIDDEN_TOP_LEVEL_KEYS
+               and k not in ("varSchema", "varInit")]
     if unknown:
         warn("沙盒模式顶层出现未知键 %s——导入页不认，会被忽略。顶层恰好 6 键：%s。"
              % ("、".join(sorted(unknown)), "/".join(SANDBOX_TOP_LEVEL_KEYS)))
@@ -1536,6 +1542,9 @@ _SANDBOX_REGEX_METACHARS = re.compile(r"[.*+?^$()|\[\]\\]")
 
 def _validate_sandbox_pattern(fr, label, index, seen_literals, soup_parts, sc):
     """触发串接得上检查 + 重复判罚；bad-regex 判 ERROR，裸字面量判 WARN。"""
+    if re.search(r"abc_vars", fr, re.I):
+        warn("%s findRegex 命中平台内部 <abc_vars> 块——平台状态变量卡会由后端自动截取合并并保留干净剧情，"
+             "不要用正则匹配或隐藏 <abc_vars>。" % label)
     check_sandbox_find_regex_content(fr, label)
     delivery_error = sandbox_pattern_delivery_error(fr)
     if delivery_error:
@@ -1777,6 +1786,20 @@ def validate_worldbook(obj, platform):
         # 蓝灯 selective 约定
         if e.get("constant") is True and e.get("selective") is True:
             warn("%s 蓝灯(constant=true)却 selective=true，通常蓝灯 selective=false。" % tag)
+        if platform == "mmdsandbox":
+            known_wb_keys = {
+                "comment", "disable", "constant", "position", "role", "depth", "order",
+                "probability", "key", "keysecondary", "content", "uid",
+                "selective", "excludeRecursion", "preventRecursion", "useProbability",
+                "addMemo", "selectiveLogic", "displayIndex", "group", "groupOverride",
+                "groupWeight", "scanDepth", "caseSensitive", "matchWholeWords",
+                "useGroupScoring", "automationId", "vectorized", "delayUntilRecursion",
+                "sticky", "cooldown", "delay", "extensions",
+            }
+            extra_wb = sorted(k for k in e.keys() if k not in known_wb_keys)
+            if extra_wb:
+                warn("%s 含未知扩展字段 %s——当前导入契约未覆盖（可能为平台状态变量条件等新字段），请保真保留勿直接删改。"
+                     % (tag, "、".join(extra_wb)))
         c = e.get("content", "")
         if isinstance(c, str) and re.search(r"<(?:script|style)\b|on(?:error|click)\s*=", c, re.I):
             check_platform_redlines(c, platform, tag)

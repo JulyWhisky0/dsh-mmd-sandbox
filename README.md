@@ -9,13 +9,13 @@
 - **项目脚手架（`mmd_init`）**：在 `<workspace>/projects/<slug>/` 生成标准项目骨架、默认 SBK 配置与运行时。
 - **确定性构建（`mmd_build`）**：注入人设与开场白、按 schema 校验并渲染内容视图、展开 `@资产名` 与 `{{asset:名}}`、按需装配 SBK 运行时（支持 `"auto"` 推导与依赖闭包补齐），产出 `.mmd/persona.txt`、`.mmd/worldbook.json`、`.mmd/regex.json` 及 SHA-256 指纹与规则变更摘要。
 - **静态门禁（`mmd_check`）**：校验平台字段上限、世界书结构、资产与内容库、V8 脚本语法编译、`[data-host]` 宿主 CSS 过滤约束以及官方校验器 `validate.py`；支持 `publish=true` 核算公开发布固定传输字数（2000–15000）、开场白下限（≥200）及 v3.5 发布合规扫描，输出统一结构化 `problems`（`origin` + `code`）。
-- **发布信息与分区管理（`mmd_publish`）**：管理 `src/publish.json`（标题与简介各 ≤140 字符、53 个官方 v3.5 分区与六大敏感分区高亮、NSFW 默认 / SFW 隔离提醒、自定义标签与原创属性），支持合规检查与一键生成可粘贴的发布清单。
-- **v2 整卡导出（`mmd_export`）**：零外部依赖将已构建产物打包为标准 Character Card V2 `.mmd/card-v2.json` 与嵌入 `chara` tEXt 块的 `.mmd/card-v2.png`（内置 PNG 往返解码自检）。
-- **沙盒隔离预览（`mmd_preview`）**：生成顶层预览页并在工作台全屏打开，以 CSP `sandbox`（不含 `allow-same-origin`）与内存 storage shim 隔离；源码变更自动重建，构建失败返回 `409` 不复用旧预览。
+- **发布信息与分区管理（`mmd_publish`）**：管理 `src/publish.json`（标题与简介各 ≤140 字符、53 个官方 v3.5 分区与六大敏感分区高亮、NSFW 默认 / SFW 隔离提醒、自定义标签、原创属性与本地封面上传 `src/cover.<ext>`），支持合规检查与一键生成可粘贴的发布清单。
+- **v2 整卡导出（`mmd_export`）**：零外部依赖将已构建产物打包为标准 Character Card V2 `.mmd/card-v2.json` 与嵌入 `chara` tEXt 块的 `.mmd/card-v2.png`（优先使用 `src/cover.png`，内置 PNG 往返解码自检）。
+- **沙盒隔离预览（`mmd_preview`）**：生成顶层预览页并在工作台全屏打开，以 CSP `sandbox`（不含 `allow-same-origin`）与内存 storage shim 隔离；自动将项目封面图渲染为 `[data-chat="root"]` 聊天背景（横向平铺）与顶栏头像/真实标题，并向 `sdk.role.get()` 注入真实名称与头像；源码变更自动重建，构建失败返回 `409` 不复用旧预览。
 - **内置 CDP UI 测试（`mmd_ui_test`）**：零第三方依赖，直连本机 Edge / Chrome / Chromium 执行 `src/tests/ui.json` 数据驱动测试计划（缺省跑 smoke），收集控制台/页面/网络异常并落盘截图到 `.mmd/test/`。
 - **Schema 内容库（`mmd_content`）**：卡可自主声明 `content.schema.json`（类型、字段、集合、单例、引用、自由 `tags`、视图注入），支持分页投影过滤、拖拽/索引排序、JSON Merge Patch / RFC 6901 Pointer 与 `dryRun`。
 - **外链资产表（`mmd_asset`）**：统一登记外链 / data URL（支持自由 `tags` 与有序 `groups`），作为地址唯一真源；构建不自动塞规则，按需生成 `{{art:名}}` 候选规则。
-- **浏览器工作台（`/mmd/`）**：集成在 DSH 会话页「MMD 沙盒」标签与左侧栏，可视化编辑发布信息（含 MMD 首页暗色卡片两行/三行实时截断预览）、人设、开场白、世界书、内容库、场景规则、白名单文件与资产/资产组，并支持一键构建、检查、预览、v2 整卡导出与产物下载。
+- **浏览器工作台（`/mmd/`）**：集成在 DSH 会话页「MMD 沙盒」标签与左侧栏，可视化编辑发布信息（含 MMD 首页暗色卡片实时预览与本地封面上传/拖拽）、人设、开场白、世界书、内容库、场景规则、白名单文件与资产（顶部添加表单、按类型/标签/关键词筛选、网格/列表切换、批量粘贴导入、一键复制引用与设为封面、显式资产组子页签），并支持一键构建、检查、预览、v2 整卡导出与产物下载。
 
 ## 快速开始
 
@@ -77,7 +77,7 @@ mmd_ui_test(slug="rainy-store")                    # 有可见交互时
 
 | 手册 | 内容 |
 | --- | --- |
-| `platform.md` | 平台入口、SDK 30 能力与 12 事件、DOM/净化/CSS/21 个 `[data-host]` 弹窗根、正则上限与 CSP |
+| `platform.md` | 平台入口、SDK 34 能力（含 `sdk.chrome.*`）与 12 事件、DOM/净化/CSS/21 个 `[data-host]` 弹窗根、正则上限与 CSP |
 | `compliance.md` | 魅魔岛公开发布合规（v3.5）、NSFW 默认 / SFW 隔离机制、六大敏感分区与内容/素材红线 |
 | `creation.md` | 互动角色卡创作方法论：卡型、七步闭环、冰山与声音卡、车卡、群像、判定与状态栏设计 |
 | `persona-opening.md` | 标签人设格式、指代规范、开场白三要素与公开字数门槛 |

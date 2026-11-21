@@ -42,6 +42,7 @@
   - `src/tests/*.json`：UI 测试计划
   - `project.json` 指定的内容数据文件（仍在 `src/` 内）
 - 路径经 `resolveInside` 做目录穿越与符号链接校验，写入使用原子替换。
+- 本地封面上传走专用接口 `POST /mmd/api/project/<slug>/cover`（JSON 请求体上限 16 MB，解码后图片本体 ≤12 MB），服务端按文件头魔数（PNG / JPEG / WebP / GIF / AVIF）严格校验，只允许写入项目内 `src/cover.<ext>` 并清理旧后缀封面，通过 `GET /mmd/api/project/<slug>/cover`（受 token / Host / root 保护，`Cache-Control: no-store`）读取。
 - 下载接口只允许已知产物名（`persona.txt`、`worldbook.json`、`regex.json`、`card-v2.json`、`card-v2.png`，由 engine 侧校验），并以 attachment 下发。
 
 ## 5. 预览隔离

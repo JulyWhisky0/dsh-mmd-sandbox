@@ -9,7 +9,8 @@ projects/<slug>/
 │  ├─ persona.txt
 │  ├─ beginning.txt
 │  ├─ worldbook.json
-│  ├─ publish.json      发布信息：标题、简介（各 ≤140）、官方分区、标签与原创属性
+│  ├─ publish.json      发布信息：标题、简介（各 ≤140）、官方分区、标签、封面与原创属性
+│  ├─ cover.<ext>       可选：本地上传的封面图（png/jpg/webp/gif/avif，≤12 MB）
 │  ├─ sbk.config.json
 │  ├─ sbk/
 │  ├─ rules/            可选：@file: 规则源文件
@@ -29,7 +30,7 @@ projects/<slug>/
 | 人设 | `src/persona.txt` |
 | 开场白 | `src/beginning.txt` |
 | 世界书 | `src/worldbook.json` |
-| 发布信息（标题/简介/分区/标签） | `src/publish.json` |
+| 发布信息（标题/简介/分区/标签/封面） | `src/publish.json` 与可选本地图 `src/cover.<ext>` |
 | 状态栏、场景规则、主题 | `src/sbk.config.json` 与 `src/sbk/` |
 | 图片、音频、视频等资产 | `src/artwork.json`（纯外链 / data URL） |
 | 项目元信息 | `project.json` |

@@ -396,4 +396,37 @@ test('publish / artwork-groups / export 接口与 v2 产物下载', async () => 
   assert.equal(dlPng.status, 200)
   assert.equal(dlPng.headers['content-type'], 'image/png')
   assert.ok(dlPng.text.includes('IHDR'))
+
+  // Local cover upload & fetch
+  const noCover = await request('/mmd/api/project/' + slug + '/cover', { headers: { cookie } })
+  assert.equal(noCover.status, 404)
+
+  const badCover = await request('/mmd/api/project/' + slug + '/cover', {
+    method: 'POST', headers,
+    body: { dataUrl: 'data:image/png;base64,' + Buffer.from('not-a-png').toString('base64') }
+  })
+  assert.equal(badCover.status, 400)
+
+  const pngBytes = fs.readFileSync(path.join(outDir, 'card-v2.png'))
+  const upPng = await request('/mmd/api/project/' + slug + '/cover', {
+    method: 'POST', headers,
+    body: { filename: 'my-cover.png', dataUrl: 'data:image/png;base64,' + pngBytes.toString('base64') }
+  })
+  assert.equal(upPng.status, 200)
+  assert.equal(upPng.json.cover, 'src/cover.png')
+
+  const getPng = await request('/mmd/api/project/' + slug + '/cover?token=' + token)
+  assert.equal(getPng.status, 200)
+  assert.equal(getPng.headers['content-type'], 'image/png')
+
+  const minimalJpg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9])
+  const upJpg = await request('/mmd/api/project/' + slug + '/cover', {
+    method: 'POST', headers,
+    body: { filename: 'my-cover.jpg', dataUrl: 'data:image/jpeg;base64,' + minimalJpg.toString('base64') }
+  })
+  assert.equal(upJpg.status, 200)
+  assert.equal(upJpg.json.cover, 'src/cover.jpg')
+  const getJpg = await request('/mmd/api/project/' + slug + '/cover?token=' + token)
+  assert.equal(getJpg.status, 200)
+  assert.equal(getJpg.headers['content-type'], 'image/jpeg')
 })

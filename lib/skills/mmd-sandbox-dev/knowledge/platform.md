@@ -94,13 +94,13 @@ message:new / mount / done 三者形状一致：
 
 ## 4. SDK
 
-sdk 顶层键恰好 11 个：cache, composer, debug, input, message, on, role, save, stage, user, version。sdk 未冻结；建议启动时把要用的方法快照到局部变量。
+sdk 顶层键恰好 12 个：cache, chrome, composer, debug, input, message, on, role, save, stage, user, version。sdk 未冻结；建议启动时把要用的方法快照到局部变量。
 
 - **sdk.once 与 sdk.off 都不存在**。脚本必须单例 + 幂等，绝不重复订阅。
 - 能力名与事件名拼错都不报错，只是永远不生效。校验器会拿契约核对。
 - sdk.version 是值不是函数，恒为 '1'，别拿它做能力探测。
 
-### 4.1 能力全表（30 个）
+### 4.1 能力全表（34 个）
 
 | 能力 | 参数 | 返回 | 同步性 | 瘦预览 |
 | --- | --- | --- | --- | --- |
@@ -131,6 +131,10 @@ sdk 顶层键恰好 11 个：cache, composer, debug, input, message, on, role, s
 | stage.visible | — | boolean | sync | 可用；判开关只能用它 |
 | role.get | — | { name, avatarUrl } | sync | 回真实数据 |
 | user.get | — | { nickname, avatarUrl } | sync | 回真实数据 |
+| chrome.favorite | — | Promise<{ collected: boolean }> | async | NOT_SUPPORTED |
+| chrome.share | — | Promise<void> | async | NOT_SUPPORTED |
+| chrome.comments | — | Promise<void> | async | NOT_SUPPORTED |
+| chrome.back | — | Promise<void> | async | NOT_SUPPORTED |
 | on | event, cb | void | sync | 可用 |
 | debug.log | ...args | void | sync | 可用 |
 | version | — | string '1' | 值 | 可用 |
@@ -143,6 +147,7 @@ sdk 顶层键恰好 11 个：cache, composer, debug, input, message, on, role, s
 - **message.edit**：用 serverId，判空后再调。
 - **stage**：content 盖消息区，full 盖整屏；自己调 close() 不触发 stage:close；切会话平台会关。长期面板必须挂舞台，不能挂气泡（气泡滚出屏幕就销毁）。
 - **role.get / user.get**：字段封闭，只有 name/avatarUrl 与 nickname/avatarUrl；读不到人设、世界书、开场白。user.get 游客也有占位值，不能判断登录。
+- **chrome.favorite / share / comments / back**：调用平台壳层顶栏操作（切换收藏、拉起分享、打开评论区、退出返回），全为异步 Promise 且**必须在瘦预览 / 分享页做好 catch（`NOT_SUPPORTED`）**；隐藏或自绘顶栏时可用它们接回宿主功能。
 
 ### 4.3 12 个合法事件
 
@@ -163,7 +168,7 @@ ready · message:new · message:done · message:stream · message:mount · messa
 
 公开错误码：UNAUTHORIZED（非手势发消息）· RATE_LIMITED · INVALID_ARGS（空消息、存档名违规、IME 组合期改草稿、编辑不存在的消息）· HOST_DENIED（存档未就绪、发送通道没接上、切会话作废）· NETWORK · NOT_SUPPORTED（多半是瘦预览）· BUSY。
 
-限频窗口一律 60 秒：save.set 20 次 · message.send 手势 3 次 · message.send 自动 3 次 · message.edit 10 次。超限抛 RATE_LIMITED，不是静默失败。把 err.code 打进 sdk.debug.log。
+限频窗口一律 60 秒：save.set 20 次 · message.send 手势 3 次 · message.send 自动 3 次 · message.edit 10 次 · chrome.favorite 10 次。超限抛 RATE_LIMITED，不是静默失败。把 err.code 打进 sdk.debug.log。
 
 ## 5. 存档、缓存与状态变量
 
@@ -188,9 +193,12 @@ ready · message:new · message:done · message:stream · message:mount · messa
 平台自带一套剧情状态存储，仅新聊天页可选开启；分组 / 数字 / 文字 / 是否四种节点，最多 6 层、80 键。
 
 - 需要模型知道、要跟楼层回溯的剧情数据放平台状态变量；作者小游戏进度放 save；临时状态放 cache。**同一个数值不要两处各存一份。**
-- {{var}} 只在本轮新组装的人设、世界书、设定补充、用户人设里替换，不重写历史消息。
-- 绝对不要碰平台的内部块 <abc_vars>，不要自造状态标签，不要用正则把它藏起来。
-- sdk.vars / vars:change 的方法签名与返回结构**未公布**：不要编造 API，也不要说平台不支持。当下做状态栏，走「AI 正文吐 [状态] 块 + 正则/脚本解析」这条已确证的路；状态变量是契约补齐后的升级项。
+- `{{var}}` 只在本轮新组装的人设、世界书、设定补充、用户人设里替换，不重写历史消息。
+- 绝对不要碰平台的内部块 `<abc_vars>`，不要自造状态标签，不要用正则去匹配或隐藏它（校验器会对命中 `abc_vars` 的 `findRegex` 告警）。
+- 不要往 6 键正则 JSON 顶层塞 `varSchema` / `varInit` 等未公开配置键（导入会被忽略或触发校验器告警）。
+- 世界书条目支持按状态变量附加触发条件（与主关键词取 AND）；编辑已有世界书时保留未知扩展字段，避免丢失平台侧条件配置。
+- 分享页与创卡页瘦预览下，状态变量为只读；数值变化只更新值，不会卸载或重建功能栏（statusbar）。
+- `sdk.vars` / `vars:change` 的方法签名与返回结构**截至 2026-11-21 线上官方文档核实仍未公布**：不要编造 API，也不要说平台不支持。当下做状态栏，走「AI 正文吐 `[状态]` / `<状态>` 块 + 正则/脚本解析」这条已确证的路；状态变量是契约补齐后的升级项。
 
 ## 6. DOM 契约
 

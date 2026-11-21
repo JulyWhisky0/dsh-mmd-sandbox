@@ -1641,20 +1641,26 @@ def _sandbox_greeting_text(obj):
     return html_mod.unescape(_TAG_RE.sub("", raw)).strip()
 
 
-def _sandbox_sim_block(profile, greeting):
+def _sandbox_sim_block(profile, greeting, meta=None):
     """模拟器注入块。**必须整体位于作者 hoisted assets 之前**：实机上作者脚本执行时
     window.sdk 已在位，顺序反了作者顶层就拿不到 sdk（与真机不符，会误导作者加兜底）。"""
+    info = meta if isinstance(meta, dict) else {}
+    role_name = str(info.get("roleName") or info.get("title") or "").strip() or "测试"
+    role_avatar = str(info.get("cover") or "").strip()
     config = {
         "profile": profile,
         "greeting": greeting,
         # 探针实测的真实身份字段形状（role: name/avatarUrl；user: nickname/avatarUrl）。
-        "roleName": "测试", "userNickname": "洛璃",
+        "roleName": role_name,
+        "roleAvatar": role_avatar,
+        "userNickname": "洛璃",
         # viewportHeight 不写死：浏览器端按 iframe 当前 innerHeight 初始化，
         # 键盘控制再从该实时基线扣除 inset。
     }
+    encoded = json.dumps(config, ensure_ascii=False).replace("</", "<\\/")
     return ('<script data-preview-sim="config">window.__MMD_SANDBOX_SIM_CONFIG__=%s;</script>'
             '<script data-preview-sim="1">%s</script>'
-            % (json.dumps(config, ensure_ascii=False), load_sandbox_sim_source()))
+            % (encoded, load_sandbox_sim_source()))
 
 
 # 沙盒发送脚手架：经典 <script>，**绝不用 img onerror**。
@@ -2796,8 +2802,9 @@ body{display:flex;flex-direction:column;background:#17181a}
 [data-chat="header-back"]{flex:0 0 auto;width:calc(76 * var(--rpx));height:100%%;display:flex;align-items:center;
   justify-content:center;padding:0 calc(20 * var(--rpx));border:0;background:transparent;color:var(--chat-text);
   font:inherit;font-size:calc(50 * var(--rpx));cursor:pointer}
-[data-chat="header-title"]{flex:1 1 0;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+[data-chat="header-title"]{flex:1 1 0;min-width:0;display:flex;align-items:center;overflow:hidden;
   font-size:calc(30 * var(--rpx));line-height:1.25;font-weight:500}
+[data-chat="header-title"] > .pano-title-text{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 /* 🚨 实测尺寸律（2026-08-29）：actions 用 **margin-right:12px（px，不是 rpx）** 且
    gap:normal；间距靠每项 margin-left:25rpx。项本身 35rpx 宽 × 撑满顶栏高，img 35rpx。
    曾写成 gap:8rpx + 52rpx 方钮 —— 桌面档下图标间距和真机差一截。 */
@@ -2815,8 +2822,9 @@ body{display:flex;flex-direction:column;background:#17181a}
 [data-chat="header-actions"] .rate-tip{position:absolute;z-index:1}
 /* 标题左侧角色头像：实测 50rpx 圆形 + margin-right:5rpx。曾整个漏掉。 */
 [data-chat="header-title"] > .pano-title-avatar{width:calc(50 * var(--rpx));height:calc(50 * var(--rpx));
-  margin-right:calc(5 * var(--rpx));border-radius:50%%;flex-shrink:0;background:var(--chat-modal-surface);
+  margin-right:calc(8 * var(--rpx));border-radius:50%%;flex-shrink:0;background:var(--chat-modal-surface);
   display:flex;align-items:center;justify-content:center;font-size:calc(26 * var(--rpx));overflow:hidden}
+[data-chat="header-title"] > .pano-title-avatar img{width:100%%;height:100%%;object-fit:cover;display:block}
 /* 🚨 实测原文是 :empty 才隐藏。曾写成无条件 display:none —— 作者往 header-extra
    插内容，预览里永远看不见，真机却显示。别改回无条件。 */
 [data-slot="header-extra"]:empty{display:none}
@@ -3894,7 +3902,14 @@ def _sandbox_chrome_css():
     }
 
 
-def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out=None):
+def _safe_preview_cover_url(raw):
+    text = str(raw or "").strip().replace("\r", "").replace("\n", "")
+    if re.match(r"^(?:https?://[^\s'\"<>]+|data:image/[a-z0-9.+-]+(?:;[^,\s'\"<>]*)?,[A-Za-z0-9+/=_%:,.;-]+)$", text, re.I):
+        return text
+    return ""
+
+
+def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out=None, preview_meta=None):
     """全景预览：所有组件在同一文档里组合显示，模拟 MMD 聊天页。
 
     mmd/st 保留通用 fixed composer；mmdsandbox 复刻真实 root flex 外壳，composer 是静态
@@ -3907,6 +3922,9 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
     sandbox_profile 仅对 mmdsandbox 有效：chat（默认）或 thin-preview。"""
     sandbox = platform == "mmdsandbox"
     profile = sandbox_profile if sandbox_profile in SANDBOX_PROFILES else "chat"
+    meta = preview_meta if isinstance(preview_meta, dict) else {}
+    cover_url = _safe_preview_cover_url(meta.get("cover"))
+    title_text = str(meta.get("title") or "").strip() or "SBK 沙盒预览"
     statusbar_html = ""
     if isinstance(obj, list):
         # 本地酒馆正则数组（无 beginning）：把各 HTML 片段堆进聊天区一条气泡。
@@ -3920,7 +3938,17 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
 
     # 只对被测产物施加平台净化；测试脚手架随后拼入，避免被误当主题 script 剥离。
     tested_content = apply_platform_limits(chat_inner, platform)
-    hooks = _panorama_hooks(platform)
+    hooks = dict(_panorama_hooks(platform))
+    if sandbox and cover_url:
+        # 真实 MMD 沙盒聊天页：背景即封面，全高居中且桌面宽屏沿 X 轴平铺，移动端自然铺满。
+        css_url = cover_url.replace("\\", "\\\\").replace("'", "\\'")
+        hooks["root"] = (
+            ' data-chat="root" data-theme="dark" data-composer="visible" data-chat-state="initial"'
+            ' style="--chat-viewport-height:100vh;'
+            'background-image:url(\'%s\');'
+            'background-position:center center;background-size:auto 100%%;background-repeat:repeat-x"'
+            % html_mod.escape(css_url, quote=True)
+        )
     hoisted = ""
     host_css, host_diagnostics = "", []
     if sandbox:
@@ -3939,11 +3967,19 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
         # 🚨 顺序即契约：sim 装 window.sdk → 作者 hoisted assets → 页面骨架。
         # 沙盒是独立 Vue 应用（非 uni-app 路由页），不注入 MMD 的路由脚手架。
         # 开场白正文传纯文本：实机 payload.content 是正文字符串，不是渲染后的 HTML。
-        runtime = _sandbox_sim_block(profile, _sandbox_greeting_text(obj))
+        runtime = _sandbox_sim_block(profile, _sandbox_greeting_text(obj), meta={
+            "title": title_text,
+            "roleName": str(meta.get("roleName") or title_text),
+            "cover": cover_url,
+        })
         send_scaffold = SANDBOX_SEND_SCAFFOLD
     else:
         runtime = PANORAMA_RUNTIME_SCAFFOLD
         send_scaffold = PANORAMA_SEND_SCAFFOLD
+    header_title_inner = (
+        ('<span class="pano-title-avatar"><img src="%s" alt=""></span>' % html_mod.escape(cover_url, quote=True))
+        if cover_url else ""
+    ) + '<span class="pano-title-text">%s</span>' % html_mod.escape(title_text)
     if sandbox:
         page = (
             '%(runtime)s'
@@ -3952,7 +3988,7 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
             '<div class="page mmd-preview-page"%(root)s>'
             '<header class="topTabbar mmd-preview-tabs"%(header)s>'
             '<button class="pano-head-back" type="button" title="返回"%(header_back)s>‹</button>'
-            '<div%(header_title)s>SBK 沙盒预览</div>'
+            '<div%(header_title)s>%(headertitleinner)s</div>'
             '<div%(header_actions)s>'
             '<button class="pano-head-action" type="button" title="评论">▣</button>'
             '<button class="pano-head-action" type="button" title="分享">⌯</button>'
@@ -4056,6 +4092,7 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
             '%(readyscaffold)s'
         ) % dict(hooks, runtime=runtime, tested=tested_content,
                  statusbar=statusbar_node, hoisted=hoisted,
+                 headertitleinner=header_title_inner,
                  sendscaffold=send_scaffold,
                  roleintro=SANDBOX_ROLE_INTRO, prologue=SANDBOX_PROLOGUE,
                  actuser=_sandbox_actions_html("user"), actai=_sandbox_actions_html("ai"),
@@ -4139,7 +4176,7 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
                   '气泡默认与背景无视觉分界。想临时看边界，可在 root 上添加 '
                   'data-preview-bubble-outline 属性；正式效果仍以不带辅助线为准。</div>'
                   '<div class="frag-warn">NOTE 已装 <b>window.sdk 本地仿真</b>'
-                  '（mmdsandbox-sim.js，置于作者脚本之前）：11 个顶层键、30 个能力、'
+                  '（mmdsandbox-sim.js，置于作者脚本之前）：12 个顶层键、34 个能力、'
                   '12 个事件、冷启动 message:new → message:mount → message:done → ready、'
                   'mount/done 对晚订阅补发而 ready 不补发、payload 恰 '
                   '{content,id,role,serverId}、message scope 收窄、stage/theme/switch。'
@@ -4310,6 +4347,7 @@ def main():
                         "thin-preview=创卡页瘦预览（save.get/keys 同步抛 SdkError，写类能力被拒）")
     p.add_argument("-o", "--output", help="输出HTML路径。仅单一 mode 时生效；both 模式忽略并按默认名各产一份")
     p.add_argument("--inner-out", help="可选：把 panorama 的 iframe 内层文档（未转义）另存到此路径")
+    p.add_argument("--meta", help="可选：预览元信息 JSON 路径（title / roleName / cover）")
     args = p.parse_args()
 
     try:
@@ -4347,9 +4385,16 @@ def main():
                         (frags_count, args.platform)))
 
     if args.mode in ("panorama", "both"):
+        preview_meta = None
+        if args.meta:
+            try:
+                preview_meta = load(args.meta)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+                print("[WARN] 读取 --meta 失败，已忽略: %s" % e)
         pano_html = assemble_panorama(obj, args.platform, args.file,
                                       sandbox_profile=args.sandbox_profile,
-                                      inner_out=args.inner_out)
+                                      inner_out=args.inner_out,
+                                      preview_meta=preview_meta)
         path = args.output if (args.output and args.mode == "panorama") else \
             _default_output_path(args.file, "panorama", args.platform)
         if args.platform == "mmdsandbox":

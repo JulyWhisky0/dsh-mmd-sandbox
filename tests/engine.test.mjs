@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import vm from 'node:vm'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import {
@@ -14,7 +15,7 @@ import {
   contentSchemaSet, contentSchemaGet, contentRecordPut, contentRecordDelete, contentRecordMove,
   contentSingletonPut, contentSingletonPatch, contentValidate,
   worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint,
-  publishCatalog, publishGet, publishSet, publishCheck, exportCard, readCardPng
+  publishCatalog, publishGet, publishSet, publishCheck, publishUploadCover, publishCoverFile, exportCard, readCardPng
 } from '../lib/engine/project.mjs'
 import { validateSchema, validateData, fieldsOf, renderViews, viewPath } from '../lib/engine/content-schema.mjs'
 import { scriptSyntaxErrors, hostCssProblems } from '../lib/engine/rules.mjs'
@@ -430,7 +431,7 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   assert.match(innerHtml, /__MMD_PREVIEW_READY__/)
   assert.match(innerHtml, /CustomEvent\('mmd:ready'/)
   const ready = previewInfo(root, 'demo-card')
-  assert.equal(ready.previewVersion, 2)
+  assert.equal(ready.previewVersion, 3)
   assert.equal(ready.readyEvent, 'mmd:ready')
   assert.deepEqual(ready.recommendedSelectors, {
     root: '.mmd-preview-root', page: '.mmd-preview-page', tabs: '.mmd-preview-tabs',
@@ -2211,4 +2212,183 @@ test('exportCard generates Character Card V2 JSON and PNG with round-trip verifi
   const withCover = await exportCard(root, slug, {}, { format: 'v2-png' })
   assert.equal(withCover.coverSource, 'data-url')
   assert.deepEqual(readCardPng(fs.readFileSync(pngPath)), jsonDoc)
+
+  // Unknown worldbook extension fields are preserved under extensions.mmd_extra
+  const wbPath = path.join(root, 'projects', slug, '.mmd', 'worldbook.json')
+  const wbDoc = JSON.parse(fs.readFileSync(wbPath, 'utf8'))
+  wbDoc.entries['0'].varConditions = [{ path: 'affection', op: '>=', value: 50 }]
+  fs.writeFileSync(wbPath, JSON.stringify(wbDoc, null, 2) + '\n')
+  await exportCard(root, slug, {}, { format: 'v2-json' })
+  const jsonWithExtra = JSON.parse(fs.readFileSync(jsonPath, 'utf8'))
+  assert.deepEqual(jsonWithExtra.data.character_book.entries[0].extensions.mmd_extra, {
+    varConditions: [{ path: 'affection', op: '>=', value: 50 }]
+  })
+})
+
+test('sdk.chrome.* contract (34 capabilities) and state-variable defensive checks', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const contractPath = fileURLToPath(new URL('../lib/vendor/fixtures/mmdsandbox/contract.json', import.meta.url))
+  const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'))
+  assert.equal(contract.contractVersion, '1.3.0')
+  assert.equal(contract.sdk.capabilityCount, 34)
+  assert.equal(contract.sdk.topLevelKeys.length, 12)
+  assert.ok(contract.sdk.topLevelKeys.includes('chrome'))
+
+  // Run mmdsandbox-sim.js in a minimal VM for both chat and thin-preview profiles
+  const simCode = fs.readFileSync(fileURLToPath(new URL('../lib/vendor/mmdsandbox-sim.js', import.meta.url)), 'utf8')
+  const makeSim = (profile) => {
+    const ctx = vm.createContext({
+      window: {},
+      document: {
+        readyState: 'loading',
+        addEventListener() {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        createElement: () => ({ style: {}, classList: { add() {}, remove() {} }, setAttribute() {} })
+      },
+      console,
+      Promise,
+      Date,
+      Math,
+      JSON,
+      setTimeout,
+      clearTimeout
+    })
+    ctx.window = ctx
+    ctx.window.__MMD_SANDBOX_SIM_CONFIG__ = { profile, roleName: '哆来咪', roleAvatar: 'data:image/png;base64,AA==' }
+    vm.runInContext(simCode, ctx)
+    return { sdk: ctx.window.sdk, sim: ctx.window.__MMD_SANDBOX_SIM__ }
+  }
+  const chatSim = makeSim('chat')
+  assert.equal(Object.keys(chatSim.sdk).length, 12)
+  assert.equal(chatSim.sim.contract.capabilityCount, 34)
+  assert.deepEqual({ ...chatSim.sdk.role.get() }, { name: '哆来咪', avatarUrl: 'data:image/png;base64,AA==' })
+  const fav1 = await chatSim.sdk.chrome.favorite()
+  assert.equal(fav1.collected, true)
+  const fav2 = await chatSim.sdk.chrome.favorite()
+  assert.equal(fav2.collected, false)
+  await chatSim.sdk.chrome.share()
+  await chatSim.sdk.chrome.comments()
+  await chatSim.sdk.chrome.back()
+
+  const thinSim = makeSim('thin-preview')
+  await assert.rejects(() => thinSim.sdk.chrome.favorite(), (e) => e && e.code === 'NOT_SUPPORTED')
+  await assert.rejects(() => thinSim.sdk.chrome.share(), (e) => e && e.code === 'NOT_SUPPORTED')
+  await assert.rejects(() => thinSim.sdk.chrome.comments(), (e) => e && e.code === 'NOT_SUPPORTED')
+  await assert.rejects(() => thinSim.sdk.chrome.back(), (e) => e && e.code === 'NOT_SUPPORTED')
+
+  // validate.py accepts sdk.chrome.* with 0 errors and emits defensive WARNs for abc_vars / varSchema / unknown wb fields
+  const validatePy = fileURLToPath(new URL('../lib/vendor/validate.py', import.meta.url))
+  const pyCmd = process.platform === 'win32' ? ['py', ['-3', '-B']] : ['python3', ['-B']]
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-v13-'))
+  try {
+    const regexOk = path.join(tmp, 'ok.json')
+    fs.writeFileSync(regexOk, JSON.stringify({
+      chatVersion: 1, pageDepth: 2, statusbar: '', beginning: 'hello', personality: 'persona',
+      regex_scripts: [{
+        id: -1, scriptName: 'chrome-test', findRegex: '/(?!)/g',
+        replaceString: '<script>window.__t = function(){ sdk.chrome.favorite(); sdk.chrome.share(); sdk.chrome.comments(); sdk.chrome.back(); };</script>'
+      }]
+    }))
+    const rOk = spawnSync(pyCmd[0], [...pyCmd[1], validatePy, regexOk, '--type', 'regex', '--platform', 'mmdsandbox'], { encoding: 'utf8' })
+    assert.equal(rOk.status, 0, rOk.stdout + rOk.stderr)
+    assert.doesNotMatch(rOk.stdout, /未在契约中登记的 sdk 能力/)
+
+    const regexWarn = path.join(tmp, 'warn.json')
+    fs.writeFileSync(regexWarn, JSON.stringify({
+      chatVersion: 1, pageDepth: 2, statusbar: '', beginning: 'hello', personality: 'persona',
+      varSchema: { hp: { type: 'number' } },
+      regex_scripts: [{
+        id: -1, scriptName: 'touch-vars', findRegex: '/<abc_vars>([\\s\\S]*?)<\\/abc_vars>/g',
+        replaceString: ''
+      }]
+    }))
+    const rWarn = spawnSync(pyCmd[0], [...pyCmd[1], validatePy, regexWarn, '--type', 'regex', '--platform', 'mmdsandbox'], { encoding: 'utf8' })
+    assert.match(rWarn.stdout, /varSchema/)
+    assert.match(rWarn.stdout, /abc_vars/)
+
+    const wbWarn = path.join(tmp, 'wb.json')
+    fs.writeFileSync(wbWarn, JSON.stringify({
+      entries: {
+        '0': {
+          uid: 0, key: '[]', keysecondary: '[]', comment: '状态条件测试', content: '测试内容',
+          constant: true, order: 100, position: 0, disable: false, probability: '100.00', depth: 4, role: 0,
+          varConditions: [{ key: 'hp', op: '>', value: 0 }]
+        }
+      }
+    }))
+    const rWb = spawnSync(pyCmd[0], [...pyCmd[1], validatePy, wbWarn, '--type', 'worldbook', '--platform', 'mmdsandbox'], { encoding: 'utf8' })
+    assert.equal(rWb.status, 0, rWb.stdout + rWb.stderr)
+    assert.match(rWb.stdout, /varConditions/)
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+test('persona named tags like <NPC 名字：…>…</NPC> pass publishCheck without false positive', () => {
+  const slug = 'npc-tag-card'
+  initProject(root, { slug, name: 'NPC 标签卡' })
+  publishSet(root, slug, {
+    title: 'NPC 嵌套标签校验卡',
+    intro: '【测试】验证带属性名的中文块标签不会误报未闭合。',
+    partitions: ['同人', '情欲肉爱'],
+    tags: ['自测'],
+    origin: 'original'
+  })
+  writeProjectFile(root, slug, 'src/persona.txt', [
+    '<世界观>',
+    '甲'.repeat(1000),
+    '</世界观>',
+    '<NPC 名字：哆来咪·苏伊特>',
+    '乙'.repeat(1200),
+    '</NPC>'
+  ].join('\n'))
+  writeProjectFile(root, slug, 'src/beginning.txt', '开场白正文。' + '丙'.repeat(240))
+  const chk = publishCheck(root, slug)
+  assert.equal(chk.ok, true, JSON.stringify(chk.problems))
+  assert.equal(chk.warnings, 0, JSON.stringify(chk.problems))
+})
+
+test('local cover upload validates magic bytes, feeds v2 PNG export and renders cover background in preview', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'local-cover-card'
+  initProject(root, { slug, name: '本地封面卡', title: '初始名' })
+  // Build once first
+  const built = await buildProject(root, slug, {})
+  assert.equal(built.errors, 0)
+
+  // Invalid bytes rejected
+  assert.throws(() => publishUploadCover(root, slug, { buffer: Buffer.from('not an image at all') }), /无法识别的图片格式/)
+
+  // Use a real valid PNG produced by exportCard placeholder
+  await exportCard(root, slug, {}, { format: 'v2-png' })
+  const validPng = fs.readFileSync(artifactPath(root, slug, 'card-v2.png').file)
+  const upPng = publishUploadCover(root, slug, { dataUrl: 'data:image/png;base64,' + validPng.toString('base64') })
+  assert.equal(upPng.cover, 'src/cover.png')
+  assert.equal(upPng.coverMime, 'image/png')
+  assert.equal(publishCoverFile(root, slug).rel, 'src/cover.png')
+
+  // v2 PNG export picks up local src/cover.png
+  const expPng = await exportCard(root, slug, {}, { format: 'v2-png' })
+  assert.equal(expPng.coverSource, 'project-cover')
+
+  // Preview injects cover background, avatar, real publish.title & sdk.role.get() metadata
+  publishSet(root, slug, { title: '春梦测试封面标题' })
+  const pv1 = await previewProject(root, slug, {})
+  assert.equal(pv1.cached, false)
+  const innerHtml = fs.readFileSync(path.join(root, 'projects', slug, '.mmd', 'preview-inner.html'), 'utf8')
+  assert.match(innerHtml, /background-repeat:repeat-x/)
+  assert.match(innerHtml, /data:image\/png;base64,/)
+  assert.match(innerHtml, /pano-title-avatar/)
+  assert.match(innerHtml, /春梦测试封面标题/)
+  assert.match(innerHtml, /roleName/)
+
+  // Updating cover replaces old src/cover.png with src/cover.jpg and marks preview stale WITHOUT marking sourceStale
+  await new Promise((resolve) => setTimeout(resolve, 25))
+  const minimalJpg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9])
+  const upJpg = publishUploadCover(root, slug, { buffer: minimalJpg })
+  assert.equal(upJpg.cover, 'src/cover.jpg')
+  assert.equal(fs.existsSync(path.join(root, 'projects', slug, 'src', 'cover.png')), false, '旧后缀封面应被自动清理')
+  assert.equal(fs.existsSync(path.join(root, 'projects', slug, 'src', 'cover.jpg')), true)
+  const info = previewInfo(root, slug)
+  assert.equal(info.sourceStale, false, '更换封面不应触发全量构建')
+  assert.equal(info.stale, true, '更换封面应触发预览外壳重生成')
 })
