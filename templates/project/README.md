@@ -10,6 +10,7 @@ MMD 沙盒模式（`chatVersion: 1`）角色卡项目，由 `dsh-mmd-sandbox` �
 | `src/persona.txt` | 人设（上限 10000 字符） |
 | `src/beginning.txt` | 第一句话 / 开场白（上限 4000 字符；公开发布 ≥200 字符） |
 | `src/worldbook.json` | 独立世界书（单条正文上限 3000 字符，标题 ≤20 字符） |
+| `src/publish.json` | 发布信息：标题、简介（各 ≤140 字符）、官方分区、自定义标签、原创属性与封面 |
 | `src/sbk.config.json` | SBK 状态栏、主题、场景规则与模块装配（默认 `assets: "auto"`） |
 | `src/sbk/` | SBK 运行时模块（构建时补缺并按装配裁剪） |
 | `src/rules/` | 可选：大规则的 `@file:` 源文件 |

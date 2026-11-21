@@ -34,15 +34,15 @@
 ## 4. 项目文件写入
 
 - 写文件只经 `POST /mmd/api/project/<slug>/file`，受 token、Origin、root 约束，且请求体必须是 `application/json`。
-- 再经 `writeProjectFile()` 白名单（相对项目目录）：
-  - `src/persona.txt`、`src/beginning.txt`、`src/worldbook.json`、`src/content.json`、`src/content.schema.json`、`src/sbk.config.json`、`src/artwork.json`
+- 再经 `writeProjectFile()` 白名单（与 `lib/engine/whitelist.mjs` 及前端工作台共享，相对项目目录）：
+  - `src/persona.txt`、`src/beginning.txt`、`src/worldbook.json`、`src/publish.json`、`src/content.json`、`src/content.schema.json`、`src/sbk.config.json`、`src/artwork.json`
   - `src/presets/*.json`
   - `src/rules/*.{js,css,html,txt}`
   - `src/views/*` 或 `src/content.views/*`：`.mjs`、`.js`、`.txt`、`.html`、`.css`
   - `src/tests/*.json`：UI 测试计划
   - `project.json` 指定的内容数据文件（仍在 `src/` 内）
 - 路径经 `resolveInside` 做目录穿越与符号链接校验，写入使用原子替换。
-- 下载接口只允许已知产物名（`persona.txt`、`worldbook.json`、`regex.json` 等，由 engine 侧校验），并以 attachment 下发。
+- 下载接口只允许已知产物名（`persona.txt`、`worldbook.json`、`regex.json`、`card-v2.json`、`card-v2.png`，由 engine 侧校验），并以 attachment 下发。
 
 ## 5. 预览隔离
 

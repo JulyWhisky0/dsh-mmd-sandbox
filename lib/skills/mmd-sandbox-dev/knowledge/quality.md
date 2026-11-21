@@ -12,10 +12,11 @@
 
 - 人设 ≤10000、开场白 ≤4000、statusbar ≤200。
 - 世界书 entries 非空、标题 ≤20 字、单条正文 ≤3000 字、content 非空、字段类型正确。
-- 公开发布（`publish=true`）：固定传输字符（人设 + 启用/常驻/100% 概率世界书正文）∈ **2000–15000**，开场白 **≥200 字**；另按 [compliance.md](compliance.md) 人工核对 NSFW/SFW 与六大敏感分区、年龄数字、图片与引流红线。
+- 公开发布（`publish=true`）：固定传输字符（人设 + 启用/常驻/100% 概率世界书正文）∈ **2000–15000**，开场白 **≥200 字**，标题/简介各 ≤140 字符且至少选 1 个官方分区；并自动扫描 SFW 冲突、幼态肉向成年声明、未成年年龄数字、站外引流、禁用占位符（`{{char}}`/`$#char#$`/`$#user#$`）与人设章节标签闭合。详见 [compliance.md](compliance.md) 与 `mmd_publish`。
 - 内容库（若声明）：按 schema 校验字段类型、required、options、ref、primary、min/max；视图文件与 inject 目标也要存在。
 - 构建成功、regex.json 与 worldbook.json 通过 validate.py。
 - 每条规则的 `<script>` 块通过 V8 语法编译；`build.json` 的 `scriptErrors` 为空。
+- 含 `[data-host="…"]` 的 `<style>` 块通过宿主过滤静态检查：只允许 21 个开放根，禁 `url()` 与原生 CSS 嵌套，告警 `:has()` 与裸父页面选择器。
 - 单条规则 replaceString ≤20000、规则数 ≤130。
 - 资产表地址是 http(s) 或 data URL，没有 assets/ 本地路径。
 
@@ -72,7 +73,8 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 - 有可见交互的卡跑过 `mmd_ui_test`：`ok=true`，关键点击链路有断言，console 0 error；`.mmd/test/` 不进 git。
 - 规则总数 ≤130，单条 ≤18000（编辑器 20000 留余量）。
 - 交付说明写了：新建卡 + 首次保存前选「使用新版」。
-- 交付说明写了：走整卡还是分离式，persona 是否需要手工粘贴。
+- 交付说明写了：走整卡（`mmd_export` 生成 `.mmd/card-v2.json` / `.mmd/card-v2.png`）还是分离式（三产物，persona 手工粘贴）。
+- 公开投递卡附带 `mmd_publish(action="check")` 生成的发布清单（标题/简介/分区/自定义标签）。
 
 ## 5. 常见失败
 

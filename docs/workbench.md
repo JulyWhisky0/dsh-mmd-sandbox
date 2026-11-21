@@ -25,14 +25,15 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 | 页签 | 能做什么 |
 | --- | --- |
-| 概览 | 项目摘要、构建、静态检查、预览、三产物下载 |
+| 概览 | 项目摘要、构建、静态检查、预览、三产物与 v2 整卡导出/下载 |
+| 发布信息 | 编辑 `src/publish.json`（标题/简介各 ≤140 字符、53 个官方分区、敏感分区与 SFW 提醒、自定义标签、封面），右侧实时预览 MMD 首页暗色卡片两行/三行截断效果，支持发布合规检查与一键复制发布清单 |
 | 人设 | 编辑 `src/persona.txt` |
 | 开场白 | 编辑 `src/beginning.txt` |
 | 世界书 | 可视化编辑 `src/worldbook.json` |
 | 内容数据 | 只在 `project.json` 声明了 `content` 的项目出现 |
 | 规则 | 列出 sceneRules，单条读取 / 编辑 / 保存；写前做脚本语法检查；已标注的规则会显示 dynamicTrigger |
-| 文件 | 浏览项目树，编辑白名单文本文件 |
-| 资产 | 资产表：填外链、按图片 / 音频 / 视频 / 其他分组、编辑 tags、直接预览 |
+| 文件 | 浏览项目树，编辑白名单文本文件（与服务端 `whitelist.mjs` 同步） |
+| 资产 | 资产表（填外链、按类型分组、编辑 tags、直接预览）与显式资产组（`groups`）可视化编排 |
 
 页签支持键盘操作：`←` / `→` 切换相邻页签，`Home` / `End` 跳到首尾；激活的页签会自动滚进可视区，切换后内容区回到顶部。
 
@@ -58,7 +59,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 3. 资产地址是单一真源：内容 asset 字段写 `@资产名`，其他内容 / SBK 字符串写 `{{asset:资产名}}`，构建 / 检查展开成地址；未知名字会报错。
 4. 构建不生成资产规则；要 `{{art:名}}` 图片规则时，用 `mmd_asset action=rule` 生成候选再写进场景规则。
 5. 点「预览」直接看图片、听音频、播视频；没有本地文件，也没有 `assets/`。
-6. 资产组 `artwork.json` 的顶层 `groups`：工作台保存资产时保留它们，暂不提供组编辑 UI；要改组用 `mmd_asset action=groups_set`，查组用 `action=group groupBy=group`。
+6. 资产组 `artwork.json` 的顶层 `groups`：在「资产」页下方的「显式资产组（groups）」卡片可直接新建组、调整成员顺序（`←` / `→`）、设默认项并保存（调用 `POST /artwork-groups`）；模型侧仍可用 `mmd_asset action=groups_set` 与 `action=group groupBy=group`。
 
 导入平台前，外链需要是公网地址；小图也可以用 data URL。
 
@@ -68,11 +69,13 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 构建与检查结果都带 `problems`（level / origin / code / message），卡片按 `origin` 展示分组。构建失败会明确显示失败与 `problems`（`mmd_check build=true` 另带 `build-failed`），资产表 JSON 损坏显示 `asset-json-invalid`。卡内运行时版本与当前插件不一致时，静态检查会多一条 `runtime-version` 警告，重新构建即可对齐。
 
-构建成功后，「产物」卡片给三个下载链接：
+构建成功后，「产物与整卡导出」卡片提供拆分三产物下载，以及一键导出 Character Card V2 整卡（`.mmd/card-v2.json` 与嵌入 `chara` 块的 `.mmd/card-v2.png`）：
 
 - `/mmd/download/<slug>/persona.txt`
 - `/mmd/download/<slug>/worldbook.json`
 - `/mmd/download/<slug>/regex.json`
+- `/mmd/download/<slug>/card-v2.json`（执行整卡导出后可用）
+- `/mmd/download/<slug>/card-v2.png`（执行整卡导出后可用）
 
 构建返回的 `artifacts`（字节数与 sha256）和工作台下载的是同一批文件，可用来核对下载完整性；`ruleDiff` 只在工具调用里展示，工作台不单独渲染逐条 `entries`。
 

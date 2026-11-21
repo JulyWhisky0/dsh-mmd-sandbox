@@ -30,6 +30,7 @@ description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒
 | --- | --- |
 | 平台 | MMD（魅魔岛）沙盒 `chatVersion: 1`，默认 **NSFW**；纯全年龄才标 `SFW`（标 SFW 后不上默认首页） |
 | 新建卡 | 首次保存前必须选「使用新版」聊天页；漏了这一步 SDK 与选择器全部失效，页面无报错 |
+| 标题 / 简介 | `src/publish.json`，各 **≤140 字符**（首页标题两行约 24 字折叠，简介三行约 46 字折叠） |
 | 角色名 / 世界书标题 | ≤20 字符 |
 | 人设 | `src/persona.txt`，≤10000 字符 |
 | 开场白 | `src/beginning.txt`，≤4000 字符；公开发布要求 **≥200 字符** |
@@ -47,6 +48,7 @@ projects/<slug>/
   src/persona.txt            人设
   src/beginning.txt          第一句话 / 开场白
   src/worldbook.json         世界书
+  src/publish.json           发布信息：标题、简介（各 ≤140）、官方分区、自定义标签、原创属性与封面
   src/sbk.config.json        SBK 状态栏、场景规则、主题
   src/sbk/                   SBK 运行时（构建补缺并按装配裁剪）
   src/rules/                 可选：大规则的 @file: 源文件
@@ -91,16 +93,20 @@ projects/<slug>/
    - 在 `src/artwork.json` 登记外链或 data URL；内容库 asset 字段写 `@资产名`，其他字符串与 `sbk.config.json` 写 `{{asset:名}}`。
    - 构建不自动生成图片规则；正文要 `{{art:名}}` 时用 `mmd_asset action="rule"` 按需生成。详见 `knowledge/artwork.md`。
 
-8. **构建与验收**
+8. **配置发布信息（标题 / 简介 / 分区 / 标签）**
+   - 用 `mmd_publish(action="catalog")` 查 53 个官方分区与优先级，再用 `mmd_publish(action="set", ...)` 写 `src/publish.json`（标题与简介各 ≤140 字符；平台默认 NSFW，仅纯全年龄选 `SFW`；涉及六大敏感题材必须标齐敏感分区）。
+   - 也可在工作台「发布信息」页编辑并实时查看 MMD 首页卡片截断效果。
+
+9. **构建与验收**
    - `mmd_build(slug)`：先看 `ok`，false 就停，按 `problems`（`origin` / `code`）修复。
-   - `mmd_check(slug, build=true)`：要求 0 error；公开发布加 `publish=true` 检查固定传输字数与开场白下限。
+   - `mmd_check(slug, build=true)`：要求 0 error（已内置 `[data-host]` 宿主 CSS 静态检查与禁用占位符检查）；公开发布加 `publish=true` 或跑 `mmd_publish(action="check")` 检查固定传输字数、开场白下限与合规项。
    - `mmd_preview(slug)`：改过 UI / 样式 / 脚本 / 资产后必须看预览。
    - 有页签、弹窗、按钮、立绘切换等可见交互时，写 `src/tests/ui.json` 跑 `mmd_ui_test`。
    - 预览的 storage 是内存 shim；持久化与跨设备必须回真站验证。
 
-9. **交付**
-   - 产物在 `.mmd/`：`persona.txt`、`worldbook.json`、`regex.json`。
-   - 交付说明必须写清：① 新建卡且首次保存前选「使用新版」；② 导入入口（人设手工粘贴到角色人设、世界书独立导入、正则走「导入正则」；或整卡 v2 对应字段）；③ **证据分级**（E1 已生成 / E2 静态通过 / E3 本地预览与 UI 测试 / E4 目标站实测 / E5 实体设备实测），未执行的写「未验证」，绝不把本地预览说成真站通过。
+10. **交付**
+   - 拆分三件套在 `.mmd/`：`persona.txt`、`worldbook.json`、`regex.json`；需要整卡导入时运行 `mmd_export(slug)` 生成 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`。
+   - 交付说明必须写清：① 新建卡且首次保存前选「使用新版」；② 导入入口（分离式：人设手工粘贴、世界书独立导入、正则走「导入正则」；或整卡 v2 PNG/JSON）；③ 发布清单（可从 `mmd_publish(action="check")` 的 `sheet` 直接复制）；④ **证据分级**（E1 已生成 / E2 静态通过 / E3 本地预览与 UI 测试 / E4 目标站实测 / E5 实体设备实测），未执行的写「未验证」，绝不把本地预览说成真站通过。
 
 ## 3. 改已有卡
 
@@ -122,6 +128,8 @@ projects/<slug>/
 | `mmd_content` | schema、记录、单例 CRUD | `schema_set` 事务写；`singleton_patch` 支持 pointer/dryRun |
 | `mmd_worldbook` | 世界书读写与 lint | `summary` / `get` / `put` / `delete` / `keys` / `lint` |
 | `mmd_asset` | 资产过滤、分组与按需规则 | `list` / `group` / `groups_set` / `rule` |
+| `mmd_publish` | 标题、简介、官方分区、标签与合规检查 | `catalog` / `get` / `set` / `check`；真源 `src/publish.json` |
+| `mmd_export` | 导出 Character Card V2 整卡 | 输出 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`（往返自检） |
 
 ## 5. 常见失败先查这里
 

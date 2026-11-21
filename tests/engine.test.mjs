@@ -13,10 +13,11 @@ import {
   contentOverview, contentRead, contentRecordList,
   contentSchemaSet, contentSchemaGet, contentRecordPut, contentRecordDelete, contentRecordMove,
   contentSingletonPut, contentSingletonPatch, contentValidate,
-  worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint
+  worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint,
+  publishCatalog, publishGet, publishSet, publishCheck, exportCard, readCardPng
 } from '../lib/engine/project.mjs'
 import { validateSchema, validateData, fieldsOf, renderViews, viewPath } from '../lib/engine/content-schema.mjs'
-import { scriptSyntaxErrors } from '../lib/engine/rules.mjs'
+import { scriptSyntaxErrors, hostCssProblems } from '../lib/engine/rules.mjs'
 import { writeAtomic, writeAtomicMany } from '../lib/engine/fs-safe.mjs'
 import { toJsonSchema, toLosslessJson, registerTools } from '../lib/tools.mjs'
 
@@ -1671,12 +1672,19 @@ test('tool layer compiles to host JSON Schema and validates arguments locally', 
     effect() { return () => {} }
   }
   registerTools(ctx, {})
-  assert.equal(defs.length, 9)
+  assert.equal(defs.length, 11)
   for (const definition of defs) {
     assert.equal(definition.parameters.type, 'object', definition.name)
     assert.equal(definition.parameters.additionalProperties, false, definition.name)
     assert.equal(typeof definition.execute, 'function', definition.name)
   }
+  const pubTool = defs.find((definition) => definition.name === 'mmd_publish')
+  assert.deepEqual(pubTool.parameters.required, ['action'])
+  const catRes = await pubTool.execute({ action: 'catalog' }, {})
+  assert.equal(catRes.version, 'v3.5')
+  assert.equal(catRes.defaultRating, 'NSFW')
+  const exportTool = defs.find((definition) => definition.name === 'mmd_export')
+  assert.deepEqual(exportTool.parameters.required, ['slug'])
   const content = defs.find((definition) => definition.name === 'mmd_content')
   assert.deepEqual(content.parameters.required, ['slug', 'action'])
   assert.equal(content.parameters.properties.value.type, undefined, 'json 参数是开放的 {} schema')
@@ -2060,4 +2068,147 @@ test('rule @file resolution refuses symlink escapes outside src', () => {
   } finally {
     fs.rmSync(outside, { recursive: true, force: true })
   }
+})
+
+test('publish catalog, set, check and v3.5 compliance rules', async () => {
+  const catalog = publishCatalog()
+  assert.equal(catalog.version, 'v3.5')
+  assert.equal(catalog.defaultRating, 'NSFW')
+  assert.equal(catalog.limits.title, 140)
+  assert.equal(catalog.limits.intro, 140)
+  assert.equal(catalog.categories.length, 5)
+  assert.equal(catalog.categories.reduce((sum, c) => sum + c.items.length, 0), 53)
+  assert.deepEqual(catalog.sensitivePartitions, ['媚黑', 'NTR', '类NTR', '重口味', 'R18G', '人兽'])
+
+  const slug = 'publish-meta-card'
+  initProject(root, { slug, name: '雨夜店员', title: '林澈', summary: '便利店夜班' })
+  assert.ok(fs.existsSync(path.join(root, 'projects', slug, 'src', 'publish.json')))
+  assert.equal(publishGet(root, slug).publish.title, '林澈')
+
+  // Enforce 140-char limit and official partition catalog
+  assert.throws(() => publishSet(root, slug, { title: '字'.repeat(141) }), /标题超过上限/)
+  assert.throws(() => publishSet(root, slug, { intro: '字'.repeat(141) }), /简介超过上限/)
+  assert.throws(() => publishSet(root, slug, { partitions: ['不存在的分区'] }), /不在官方分区目录内/)
+
+  // SFW conflict + worldview priority + youth adult declaration + minor age + promo + legacy placeholder + persona tag balance
+  publishSet(root, slug, {
+    title: '林澈的深夜便利店',
+    intro: '【高互动/状态栏】十七岁那年她离开这里，欢迎加QQ群交流。',
+    partitions: ['SFW', '情欲肉爱', '修仙', '古风', '萝莉'],
+    tags: ['#深夜', '便利店'],
+    origin: 'adapted'
+  })
+  writeProjectFile(root, slug, 'src/persona.txt', '<角色设定 名字：林澈>\n<秘密>\n我是 {{char}}。\n</角色设定>\n')
+  writeProjectFile(root, slug, 'src/beginning.txt', '她今年16岁，正在柜台后整理货架。' + '甲'.repeat(210))
+
+  const badCheck = publishCheck(root, slug)
+  assert.equal(badCheck.ok, false)
+  const codes = new Set(badCheck.problems.map((p) => p.code))
+  assert.ok(codes.has('publish-sfw-conflict'))
+  assert.ok(codes.has('publish-worldview-priority'))
+  assert.ok(codes.has('publish-youth-adult-decl'))
+  assert.ok(codes.has('publish-origin-declaration'))
+  assert.ok(codes.has('publish-minor-age'))
+  assert.ok(codes.has('publish-promo-link'))
+  assert.ok(codes.has('publish-legacy-placeholder'))
+  assert.ok(codes.has('publish-persona-tags'))
+  // Retrospective "十七岁那年" in intro must not trigger minor age; only "16岁" in beginning does
+  const minorMsg = badCheck.problems.find((p) => p.code === 'publish-minor-age').message
+  assert.match(minorMsg, /16岁/)
+  assert.doesNotMatch(minorMsg, /十七岁/)
+
+  // Pure SFW triggers homepage notice warning (not error)
+  publishSet(root, slug, { partitions: ['SFW', '角色扮演'] })
+  const sfwOnly = publishCheck(root, slug)
+  assert.ok(sfwOnly.problems.some((p) => p.code === 'publish-sfw-notice' && p.level === 'warning'))
+
+  // Clean public card passes completely
+  publishSet(root, slug, {
+    title: '雨夜便利店——高冷店员的隐藏一面',
+    intro: '所有角色均已成年。【单女主/状态栏/多结局】雨夜两点，空荡的便利店里只有林澈独自理货。',
+    partitions: ['情欲肉爱', '反差', '萝莉'],
+    tags: ['#慢热', '便利店'],
+    origin: 'original'
+  })
+  writeProjectFile(root, slug, 'src/persona.txt', '<角色设定 名字：林澈>\n' + '甲'.repeat(2100) + '\n</角色设定>\n')
+  writeProjectFile(root, slug, 'src/beginning.txt', '雨夜两点的便利店灯光冷白，林澈抬眼看向推门而入的{{user}}。' + '乙'.repeat(220) + '\n\n[状态]\n时间: 02:00\n地点: 便利店\n状态: 值夜班\n内心: 保持冷静\n[/状态]\n')
+  const cleanCheck = publishCheck(root, slug)
+  assert.equal(cleanCheck.ok, true, JSON.stringify(cleanCheck.problems))
+  assert.equal(cleanCheck.errors, 0)
+  assert.equal(cleanCheck.warnings, 0)
+  assert.match(cleanCheck.sheet, /NSFW（平台默认）/)
+  assert.match(cleanCheck.sheet, /#慢热/)
+})
+
+test('hostCssProblems validates [data-host] roots, flat CSS, url(), :has() and bare selectors', async () => {
+  const okCss = '<style>[data-host="conversations"] { background: #141519; color: #fff; } @media (max-width: 760px) { [data-host="model-setting"] .row { padding: 8px; } }</style>'
+  assert.deepEqual(hostCssProblems(okCss), [])
+
+  const badCss = `<style>
+    [data-host="recharge"] { color: red; }
+    [data-host="unknown-host-root"] { color: blue; }
+    [data-host="model-setting"]:has(.foo) {
+      background: url(https://example.com/a.png);
+      .nested { color: #fff; }
+    }
+    .model-setting-scope { opacity: 0.9; }
+  </style>`
+  const problems = hostCssProblems(badCss)
+  const codes = new Set(problems.map((p) => p.code))
+  assert.ok(codes.has('host-css-root'))
+  assert.ok(problems.some((p) => p.code === 'host-css-root' && /未开放区域/.test(p.message)))
+  assert.ok(problems.some((p) => p.code === 'host-css-root' && /未知宿主弹窗根/.test(p.message)))
+  assert.ok(codes.has('host-css-has'))
+  assert.ok(codes.has('host-css-url'))
+  assert.ok(codes.has('host-css-nesting'))
+  assert.ok(codes.has('host-css-bare-selector'))
+
+  // Wired into checkProject on sceneRules
+  const slug = 'host-css-card'
+  initProject(root, { slug, name: '换肤检验卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.sceneRules.push({ scriptName: 'bad-host-skin', findRegex: '/__skin__/', replaceString: badCss })
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  const checked = await checkProject(root, slug, {}, {})
+  assert.ok(checked.problems.some((p) => p.code === 'host-css-root' && p.origin === 'rules' && p.rule === 'bad-host-skin'))
+  assert.ok(checked.problems.some((p) => p.code === 'host-css-url' && p.origin === 'rules'))
+})
+
+test('exportCard generates Character Card V2 JSON and PNG with round-trip verification', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'v2-export-card'
+  initProject(root, { slug, name: '整卡导出卡', title: '林澈', summary: '导出测试' })
+  publishSet(root, slug, {
+    title: '林澈 · 整卡导出测试',
+    intro: '【导出测试】验证 v2 JSON 与 PNG chara 块往返一致。',
+    partitions: ['角色扮演', '反差'],
+    tags: ['导出测试'],
+    origin: 'original'
+  })
+  const exported = await exportCard(root, slug, {}, { format: 'all', build: true })
+  assert.equal(exported.ok, true)
+  assert.equal(exported.coverSource, 'placeholder')
+  assert.equal(exported.files.length, 2)
+
+  const jsonPath = artifactPath(root, slug, 'card-v2.json').file
+  const pngPath = artifactPath(root, slug, 'card-v2.png').file
+  const jsonDoc = JSON.parse(fs.readFileSync(jsonPath, 'utf8'))
+  assert.equal(jsonDoc.spec, 'chara_card_v2')
+  assert.equal(jsonDoc.spec_version, '2.0')
+  assert.equal(jsonDoc.data.extensions.mmd_sandbox.chatVersion, 1)
+  assert.ok(Array.isArray(jsonDoc.data.extensions.regex_scripts) && jsonDoc.data.extensions.regex_scripts.length > 0)
+  assert.ok(jsonDoc.data.character_book && Array.isArray(jsonDoc.data.character_book.entries))
+  assert.ok(jsonDoc.data.tags.includes('角色扮演') && jsonDoc.data.tags.includes('导出测试'))
+
+  const pngBuf = fs.readFileSync(pngPath)
+  const decoded = readCardPng(pngBuf)
+  assert.deepEqual(decoded, jsonDoc)
+
+  // Also test data-URL PNG cover from artwork @ref
+  const tinyPngDataUrl = 'data:image/png;base64,' + pngBuf.toString('base64')
+  saveArtwork(root, slug, [{ name: '封面', type: 'image', src: tinyPngDataUrl }])
+  publishSet(root, slug, { cover: '@封面' })
+  const withCover = await exportCard(root, slug, {}, { format: 'v2-png' })
+  assert.equal(withCover.coverSource, 'data-url')
+  assert.deepEqual(readCardPng(fs.readFileSync(pngPath)), jsonDoc)
 })

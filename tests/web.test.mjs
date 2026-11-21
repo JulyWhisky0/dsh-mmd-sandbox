@@ -117,9 +117,9 @@ test('工作台壳提供页签语义、状态播报、弹层焦点与预览 sand
   const js = fs.readFileSync(new URL('../lib/web/app.js', import.meta.url), 'utf8')
 
   assert.match(html, /<nav[^>]+role="tablist"/)
-  assert.equal((html.match(/role="tab"/g) || []).length, 8)
+  assert.equal((html.match(/role="tab"/g) || []).length, 9)
   assert.equal((html.match(/aria-selected="true"/g) || []).length, 1)
-  assert.equal((html.match(/aria-selected="false"/g) || []).length, 7)
+  assert.equal((html.match(/aria-selected="false"/g) || []).length, 8)
   assert.match(html, /id="status"[^>]+role="status"[^>]+aria-live="polite"/)
   assert.match(html, /id="toast"[^>]+role="status"[^>]+aria-live="polite"/)
 
@@ -327,4 +327,73 @@ test('GET /mmd/preview 在构建失败时返回 409 且保留 warning 级别', a
   assert.match(r.json.error, /1 项错误/)
   assert.equal(r.json.problems.filter((p) => p.level === 'error').length, 1)
   assert.equal(r.json.problems.filter((p) => p.level === 'warning').length, 1)
+})
+
+test('publish / artwork-groups / export 接口与 v2 产物下载', async () => {
+  const slug = 'publish-web-card'
+  initProject(root, { slug, name: '发布接口卡', summary: '初始简介' })
+  const headers = { cookie, 'content-type': 'application/json' }
+
+  const got = await request('/mmd/api/project/' + slug + '/publish', { headers: { cookie } })
+  assert.equal(got.status, 200)
+  assert.equal(got.json.catalog.version, 'v3.5')
+  assert.equal(got.json.publish.title, '发布接口卡')
+
+  const badTitle = await request('/mmd/api/project/' + slug + '/publish', {
+    method: 'POST', headers, body: { title: '超'.repeat(141) }
+  })
+  assert.equal(badTitle.status, 400)
+  assert.match(badTitle.json.error, /140/)
+
+  const saved = await request('/mmd/api/project/' + slug + '/publish', {
+    method: 'POST', headers,
+    body: { title: '发布接口卡 · 正式版', intro: '【测试】简介内容', partitions: ['角色扮演', '反差'], tags: ['自测'], origin: 'original' }
+  })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(saved.json.publish.partitions, ['角色扮演', '反差'])
+
+  const checked = await request('/mmd/api/project/' + slug + '/publish?check=1', { headers: { cookie } })
+  assert.equal(checked.status, 200)
+  assert.equal(typeof checked.json.sheet, 'string')
+
+  // artwork + artwork-groups
+  const artSaved = await request('/mmd/api/project/' + slug + '/artwork', {
+    method: 'POST', headers,
+    body: { items: [{ name: '立绘A', type: 'image', src: 'https://example.com/a.png' }, { name: '立绘B', type: 'image', src: 'https://example.com/b.png' }] }
+  })
+  assert.equal(artSaved.status, 200)
+  const grpBad = await request('/mmd/api/project/' + slug + '/artwork-groups', {
+    method: 'POST', headers, body: { groups: [{ key: 'g1', items: ['不存在'] }] }
+  })
+  assert.equal(grpBad.status, 400)
+  const grpOk = await request('/mmd/api/project/' + slug + '/artwork-groups', {
+    method: 'POST', headers, body: { groups: [{ key: 'portraits', label: '立绘组', items: ['立绘B', '立绘A'], default: '立绘A' }] }
+  })
+  assert.equal(grpOk.status, 200)
+  assert.equal(grpOk.json.groups[0].key, 'portraits')
+  assert.equal(grpOk.json.groups[0].default, '立绘A')
+
+  // Seed minimal built artifacts and export v2 JSON & PNG, then download both
+  const outDir = path.join(root, 'projects', slug, '.mmd')
+  fs.mkdirSync(outDir, { recursive: true })
+  fs.writeFileSync(path.join(outDir, 'regex.json'), JSON.stringify({ personality: '人设', beginning: '开场', pageDepth: 2, statusbar: '', regex_scripts: [] }))
+  fs.writeFileSync(path.join(outDir, 'persona.txt'), '人设正文')
+  fs.writeFileSync(path.join(outDir, 'worldbook.json'), JSON.stringify({ entries: {} }))
+
+  const exp = await request('/mmd/api/project/' + slug + '/export', {
+    method: 'POST', headers, body: { format: 'all' }
+  })
+  assert.equal(exp.status, 200)
+  assert.equal(exp.json.ok, true)
+  assert.equal(exp.json.files.length, 2)
+
+  const dlJson = await request('/mmd/download/' + slug + '/card-v2.json?token=' + token)
+  assert.equal(dlJson.status, 200)
+  assert.match(String(dlJson.headers['content-type']), /^application\/json/)
+  assert.equal(dlJson.json.spec, 'chara_card_v2')
+
+  const dlPng = await request('/mmd/download/' + slug + '/card-v2.png?token=' + token)
+  assert.equal(dlPng.status, 200)
+  assert.equal(dlPng.headers['content-type'], 'image/png')
+  assert.ok(dlPng.text.includes('IHDR'))
 })

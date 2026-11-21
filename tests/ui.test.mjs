@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { DEFAULT_SMOKE_PLAN, normalizePlan, runUiPlan } from '../lib/test/runner.mjs'
 import { findBrowser } from '../lib/test/browser.mjs'
+import { initProject } from '../lib/engine/project.mjs'
+import { registerWeb } from '../lib/web/server.mjs'
 
 test('normalizePlan validates the data-only step language', () => {
   const plan = normalizePlan({
@@ -132,6 +135,50 @@ test('ui runner respects step.index for expectText and type clear', { skip: !bro
     })
     assert.equal(result.ok, true, JSON.stringify(result.failures))
   } finally {
+    fs.rmSync(outputDir, { recursive: true, force: true })
+  }
+})
+
+test('workbench publish tab renders live MMD homepage card preview with 0 console errors', { skip: !browser }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-workbench-ui-'))
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-workbench-shot-'))
+  initProject(root, { slug: 'live-preview-card', name: '实时预览卡', summary: '初始简介' })
+  let handler = null
+  const ctx = {
+    webServer: { register(route) { handler = route.handler; return () => { handler = null } } },
+    effect(fn) { fn() },
+    get() { return null }
+  }
+  registerWeb(ctx, { root })
+  const server = http.createServer((req, res) => handler(req, res))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  try {
+    const result = await runUiPlan({
+      url: 'http://127.0.0.1:' + port + '/mmd/',
+      outputDir,
+      plan: {
+        viewport: { width: 1280, height: 820 },
+        steps: [
+          { waitFor: '#tab-publish' },
+          { waitForText: '实时预览卡', selector: '#title' },
+          { click: '#tab-publish' },
+          { waitFor: '.mmd-home-card' },
+          { expectText: '实时预览卡', selector: '.mmd-home-title', contains: '实时预览卡' },
+          { click: '[data-partition="反差"]' },
+          { expectText: '反差', selector: '.mmd-home-pills', contains: '反差' },
+          { click: '[data-partition="SFW"]' },
+          { expectText: 'SFW', selector: '.mmd-home-sfw', eq: 'SFW' },
+          { screenshot: 'publish-tab.png' }
+        ]
+      }
+    })
+    assert.equal(result.ok, true, JSON.stringify(result.failures))
+    assert.equal(result.console.counts.error, 0)
+    assert.ok(fs.existsSync(path.join(outputDir, 'publish-tab.png')))
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    fs.rmSync(root, { recursive: true, force: true })
     fs.rmSync(outputDir, { recursive: true, force: true })
   }
 })
