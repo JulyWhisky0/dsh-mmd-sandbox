@@ -3925,6 +3925,24 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
     meta = preview_meta if isinstance(preview_meta, dict) else {}
     cover_url = _safe_preview_cover_url(meta.get("cover"))
     title_text = str(meta.get("title") or "").strip() or "SBK 沙盒预览"
+    intro_text = str(meta.get("intro") or "").strip()
+    raw_openings = meta.get("openings")
+    openings_list = [
+        str(x).strip() for x in raw_openings if isinstance(x, str) and str(x).strip()
+    ] if isinstance(raw_openings, list) else []
+    role_intro_html = (
+        '<div data-probe="role-intro" data-from="ai">'
+        '<div data-probe="role-intro-body">%s</div></div>' % html_mod.escape(intro_text)
+    ) if intro_text else SANDBOX_ROLE_INTRO
+    prologue_html = (
+        '<div data-probe="prologue" data-msg-state="initial">'
+        '<div data-probe="prologue-title"><span>你可以选择开场</span></div>'
+        + "".join(
+            '<button type="button" data-probe="prologue-chip">%s</button>' % html_mod.escape(item)
+            for item in openings_list
+        )
+        + '</div>'
+    ) if openings_list else SANDBOX_PROLOGUE
     statusbar_html = ""
     if isinstance(obj, list):
         # 本地酒馆正则数组（无 beginning）：把各 HTML 片段堆进聊天区一条气泡。
@@ -4094,7 +4112,7 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
                  statusbar=statusbar_node, hoisted=hoisted,
                  headertitleinner=header_title_inner,
                  sendscaffold=send_scaffold,
-                 roleintro=SANDBOX_ROLE_INTRO, prologue=SANDBOX_PROLOGUE,
+                 roleintro=role_intro_html, prologue=prologue_html,
                  actuser=_sandbox_actions_html("user"), actai=_sandbox_actions_html("ai"),
                  panelscaffold=SANDBOX_PANEL_SCAFFOLD,
                  readyscaffold=SANDBOX_READY_SCAFFOLD,
@@ -4347,7 +4365,7 @@ def main():
                         "thin-preview=创卡页瘦预览（save.get/keys 同步抛 SdkError，写类能力被拒）")
     p.add_argument("-o", "--output", help="输出HTML路径。仅单一 mode 时生效；both 模式忽略并按默认名各产一份")
     p.add_argument("--inner-out", help="可选：把 panorama 的 iframe 内层文档（未转义）另存到此路径")
-    p.add_argument("--meta", help="可选：预览元信息 JSON 路径（title / roleName / cover）")
+    p.add_argument("--meta", help="可选：预览元信息 JSON 路径（title / roleName / intro / cover / openings）")
     args = p.parse_args()
 
     try:

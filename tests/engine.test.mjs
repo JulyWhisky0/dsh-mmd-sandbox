@@ -431,7 +431,7 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   assert.match(innerHtml, /__MMD_PREVIEW_READY__/)
   assert.match(innerHtml, /CustomEvent\('mmd:ready'/)
   const ready = previewInfo(root, 'demo-card')
-  assert.equal(ready.previewVersion, 3)
+  assert.equal(ready.previewVersion, 4)
   assert.equal(ready.readyEvent, 'mmd:ready')
   assert.deepEqual(ready.recommendedSelectors, {
     root: '.mmd-preview-root', page: '.mmd-preview-page', tabs: '.mmd-preview-tabs',
@@ -2370,8 +2370,14 @@ test('local cover upload validates magic bytes, feeds v2 PNG export and renders 
   const expPng = await exportCard(root, slug, {}, { format: 'v2-png' })
   assert.equal(expPng.coverSource, 'project-cover')
 
-  // Preview injects cover background, avatar, real publish.title & sdk.role.get() metadata
-  publishSet(root, slug, { title: '春梦测试封面标题' })
+  // Preview injects cover background, avatar, real publish.title, real role-intro & real openings
+  publishSet(root, slug, {
+    title: '春梦测试封面标题',
+    intro: '这是一段真实作品简介内容',
+    openings: ['先看侧边栏玩法说明', '直接开始第一夜剧情']
+  })
+  assert.throws(() => publishSet(root, slug, { openings: ['1', '2', '3', '4', '5', '6'] }), /开场选项最多 5 条/)
+
   const pv1 = await previewProject(root, slug, {})
   assert.equal(pv1.cached, false)
   const innerHtml = fs.readFileSync(path.join(root, 'projects', slug, '.mmd', 'preview-inner.html'), 'utf8')
@@ -2379,16 +2385,30 @@ test('local cover upload validates magic bytes, feeds v2 PNG export and renders 
   assert.match(innerHtml, /data:image\/png;base64,/)
   assert.match(innerHtml, /pano-title-avatar/)
   assert.match(innerHtml, /春梦测试封面标题/)
+  assert.match(innerHtml, /这是一段真实作品简介内容/)
+  assert.match(innerHtml, /先看侧边栏玩法说明/)
+  assert.match(innerHtml, /直接开始第一夜剧情/)
+  assert.doesNotMatch(innerHtml, /开场白示例一/)
   assert.match(innerHtml, /roleName/)
 
-  // Updating cover replaces old src/cover.png with src/cover.jpg and marks preview stale WITHOUT marking sourceStale
+  // v2 export writes alternate_greetings from publish.openings & transcodes real GIF (frame 0) to static PNG
+  const realGif1x1 = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
   await new Promise((resolve) => setTimeout(resolve, 25))
-  const minimalJpg = Buffer.from([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xD9])
-  const upJpg = publishUploadCover(root, slug, { buffer: minimalJpg })
-  assert.equal(upJpg.cover, 'src/cover.jpg')
+  const upGif = publishUploadCover(root, slug, { buffer: realGif1x1 })
+  assert.equal(upGif.cover, 'src/cover.gif')
   assert.equal(fs.existsSync(path.join(root, 'projects', slug, 'src', 'cover.png')), false, '旧后缀封面应被自动清理')
-  assert.equal(fs.existsSync(path.join(root, 'projects', slug, 'src', 'cover.jpg')), true)
+  assert.equal(fs.existsSync(path.join(root, 'projects', slug, 'src', 'cover.gif')), true)
   const info = previewInfo(root, slug)
   assert.equal(info.sourceStale, false, '更换封面不应触发全量构建')
   assert.equal(info.stale, true, '更换封面应触发预览外壳重生成')
+
+  const expGif = await exportCard(root, slug, {}, { format: 'all' })
+  assert.equal(expGif.coverSource, 'project-cover-transcoded')
+  assert.match(expGif.coverNote, /GIF/)
+  assert.equal(expGif.summary.openingsCount, 2)
+  const decoded = readCardPng(fs.readFileSync(artifactPath(root, slug, 'card-v2.png').file))
+  assert.deepEqual(decoded.data.alternate_greetings, ['先看侧边栏玩法说明', '直接开始第一夜剧情'])
+  const sheet = publishGet(root, slug).sheet
+  assert.match(sheet, /【开场选项】\(2\/5/)
+  assert.match(sheet, /1\. 先看侧边栏玩法说明/)
 })

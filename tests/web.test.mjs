@@ -114,8 +114,15 @@ test('GET /mmd/ 下发 HttpOnly SameSite=Strict 的随机 token', async () => {
 
 test('工作台壳提供页签语义、状态播报、弹层焦点与预览 sandbox 边界', () => {
   const html = fs.readFileSync(new URL('../lib/web/app.html', import.meta.url), 'utf8')
-  const js = fs.readFileSync(new URL('../lib/web/app.js', import.meta.url), 'utf8')
+  const modDir = new URL('../lib/web/modules/', import.meta.url)
+  const js = [
+    fs.readFileSync(new URL('../lib/web/app.js', import.meta.url), 'utf8'),
+    ...fs.readdirSync(modDir).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(new URL(f, modDir), 'utf8'))
+  ].join('\n')
 
+  assert.match(html, /<script type="module" src="\/mmd\/app\.js"><\/script>/)
+  assert.match(html, /id="pv-vp-desktop"/)
+  assert.match(html, /id="pv-vp-mobile"/)
   assert.match(html, /<nav[^>]+role="tablist"/)
   assert.equal((html.match(/role="tab"/g) || []).length, 9)
   assert.equal((html.match(/aria-selected="true"/g) || []).length, 1)
@@ -152,6 +159,16 @@ test('API 必须带 token：缺 token 401，Cookie / x-mmd-token / query 均可�
 
   const viaHeader = await request('/mmd/api/roots', { headers: { 'x-mmd-token': token } })
   assert.equal(viaHeader.status, 200)
+
+  // Modular frontend JS files are token-gated and rewrite relative imports with ?token=
+  const noTokMod = await request('/mmd/modules/core.js')
+  assert.equal(noTokMod.status, 401)
+  const appJs = await request('/mmd/app.js?token=' + token)
+  assert.equal(appJs.status, 200)
+  assert.match(appJs.text, /from '\.\/modules\/core\.js\?token=[a-f0-9]{64}'/)
+  const coreJs = await request('/mmd/modules/core.js?token=' + token)
+  assert.equal(coreJs.status, 200)
+  assert.match(coreJs.text, /export const app/)
 
   const wrong = await request('/mmd/api/roots', { headers: { 'x-mmd-token': 'f'.repeat(64) } })
   assert.equal(wrong.status, 401)
@@ -347,10 +364,25 @@ test('publish / artwork-groups / export 接口与 v2 产物下载', async () => 
 
   const saved = await request('/mmd/api/project/' + slug + '/publish', {
     method: 'POST', headers,
-    body: { title: '发布接口卡 · 正式版', intro: '【测试】简介内容', partitions: ['角色扮演', '反差'], tags: ['自测'], origin: 'original' }
+    body: {
+      title: '发布接口卡 · 正式版',
+      intro: '【测试】简介内容',
+      partitions: ['角色扮演', '反差'],
+      tags: ['自测'],
+      origin: 'original',
+      openings: ['先看侧边栏指南', '直接进入主线']
+    }
   })
   assert.equal(saved.status, 200)
   assert.deepEqual(saved.json.publish.partitions, ['角色扮演', '反差'])
+  assert.deepEqual(saved.json.publish.openings, ['先看侧边栏指南', '直接进入主线'])
+
+  const tooManyOpenings = await request('/mmd/api/project/' + slug + '/publish', {
+    method: 'POST', headers,
+    body: { openings: ['1', '2', '3', '4', '5', '6'] }
+  })
+  assert.equal(tooManyOpenings.status, 400)
+  assert.match(tooManyOpenings.json.error, /5/)
 
   const checked = await request('/mmd/api/project/' + slug + '/publish?check=1', { headers: { cookie } })
   assert.equal(checked.status, 200)

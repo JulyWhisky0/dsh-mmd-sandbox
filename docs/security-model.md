@@ -14,7 +14,7 @@
 - 每次 `registerWeb()` 用 `crypto.randomBytes(32).toString('hex')` 生成 64 位十六进制 token，只存在内存中，不写日志、不落盘。
 - 工作台入口 `GET /mmd/`（以及 `/mmd`）是唯一免 token 路由：返回 `app.html`，并下发 `Set-Cookie: mmd_token=…; Path=/mmd; HttpOnly; SameSite=Strict`。回环 HTTP 下不带 `Secure`。
 - 工作台壳同时把本次 token 注入响应：`window.__MMD_TOKEN__`、`app.css?token=`、`app.js?token=`。这样即使工作台是第三方 iframe（DSH 桌面壳的 `dsh-app://` 页面嵌入 `http://127.0.0.1:<port>/mmd/`），`SameSite=Strict` Cookie 不随子资源/API 发送时仍能加载。API 由 `app.js` 带 `x-mmd-token`，预览与下载链接带 `?token=`。
-- 其余 `/mmd/*`（`app.js` / `app.css`、全部 API、预览、下载）必须携带 `mmd_token` Cookie、`x-mmd-token` 请求头或 `?token=` 查询参数中的任一个；比较使用 `crypto.timingSafeEqual`；缺失或错误返回 401。查询参数只用于无法附加请求头的 GET（iframe 导航、下载），不改变其他路由的鉴权要求。
+- 其余 `/mmd/*`（`app.js` / `modules/*.js` / `app.css`、全部 API、预览、下载）必须携带 `mmd_token` Cookie、`x-mmd-token` 请求头或 `?token=` 查询参数中的任一个；比较使用 `crypto.timingSafeEqual`；缺失或错误返回 401。服务端输出 `app.js` 与 `modules/*.js` 时自动为相对 ES Module 导入追加 `?token=`，确保在第三方 iframe 下无需依赖 `SameSite=Strict` Cookie 也能完整加载。查询参数只用于无法附加请求头的 GET（iframe 导航、静态模块、下载），不改变其他路由的鉴权要求。
 - 语义边界：token 防的是其他网页、DNS rebinding 页面、误开的第三方标签页读取本机服务，**不是同机进程隔离**——本机任何进程都可以自行请求 `/mmd/` 领取 token。不要把这个端口暴露到非回环网络。
 - token 随插件重启轮换；旧页面刷新后重新领取。
 

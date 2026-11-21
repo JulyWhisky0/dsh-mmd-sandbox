@@ -66,6 +66,10 @@
   <div class="pv-bar">
     <div class="pv-title"><b>沙盒预览</b><span id="pv-slug" class="mono dim"></span></div>
     <span class="spacer"></span>
+    <div class="subtabs pv-vp" role="group" aria-label="预览视口">
+      <button id="pv-vp-desktop" class="active" type="button" title="桌面全宽视口">桌面</button>
+      <button id="pv-vp-mobile" type="button" title="手机竖屏视口（390×844）">手机 390</button>
+    </div>
     <button id="pv-reload" class="small ghost" type="button" data-action="preview" aria-label="重新生成预览">重新生成</button>
     <button id="pv-open" class="small ghost" type="button" aria-label="在新窗口打开预览" disabled>新窗口打开</button>
     <button id="pv-close" class="small" type="button" aria-label="关闭预览">关闭</button>
@@ -77,6 +81,6 @@
     <div id="pv-loading" class="pv-loading hidden" role="status" aria-live="polite"><div><span class="loading" aria-hidden="true"></span><span id="pv-loading-text">正在读取预览…</span><div id="pv-error-detail" class="pv-error hidden" role="alert"></div></div></div>
   </div>
 </div>
-<script src="/mmd/app.js"></script>
+<script type="module" src="/mmd/app.js"></script>
 </body>
 </html>

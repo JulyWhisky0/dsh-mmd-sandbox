@@ -218,8 +218,11 @@ body[data-embed="conversation"] .view{padding-bottom:170px}
 .pv-bar b{font-size:13px;letter-spacing:.02em}
 .pv-title{display:flex;align-items:baseline;gap:8px;min-width:0}
 #pv-slug{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pv-body{position:relative;flex:1;min-height:0;background:#0b0c0f}
+.pv-body{position:relative;flex:1;min-height:0;background:#0b0c0f;display:flex;align-items:stretch;justify-content:center;overflow:auto}
 .pv-frame{width:100%;height:100%;border:0;display:block;background:#0b0c0f}
+.pv-body.pv-mobile{padding:18px 12px;align-items:center;background:radial-gradient(640px 420px at 50% 20%,rgba(139,92,246,.08),transparent 70%),#090a0d}
+.pv-body.pv-mobile .pv-frame{width:390px;max-width:100%;height:min(844px,100%);border:1px solid var(--line2);border-radius:20px;box-shadow:0 20px 56px rgba(0,0,0,.65);flex:none}
+.pv-vp{margin:0}
 .pv-loading{position:absolute;inset:0;display:grid;place-items:center;background:#0b0c0fdd;color:var(--muted);font-size:12.5px;text-align:center;padding:24px}
 .pv-loading.hidden{display:none}
 .pv-loading>div{max-width:min(640px,80vw)}
@@ -370,6 +373,11 @@ span.loading{display:inline-block;width:12px;height:12px;border:2px solid #fffff
 .publish-sticky{position:sticky;top:0;display:flex;flex-direction:column;gap:12px}
 .publish-banner{border:1px solid #354759;background:#111922;color:#b7d4ec;border-radius:9px;padding:9px 12px;font-size:11.5px;line-height:1.65}
 .publish-banner.sfw{border-color:#574829;background:#211c12;color:var(--warn)}
+.opening-item{border:1px solid var(--line);border-radius:9px;padding:9px 10px;background:#12151a;margin-top:8px}
+.opening-item:first-child{margin-top:0}
+.opening-item-head{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.opening-item-head b{font-size:11.5px;color:var(--muted)}
+.opening-item textarea{width:100%;min-height:54px;resize:vertical;font-size:12.5px;line-height:1.5}
 .part-cat{border-top:1px dashed var(--line);padding-top:11px;margin-top:11px}
 .part-cat:first-child{border-top:0;padding-top:0;margin-top:0}
 .part-cat-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:7px}

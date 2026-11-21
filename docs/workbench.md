@@ -26,7 +26,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 | 页签 | 能做什么 |
 | --- | --- |
 | 概览 | 项目摘要、构建、静态检查、预览、三产物与 v2 整卡导出/下载 |
-| 发布信息 | 编辑 `src/publish.json`（标题/简介各 ≤140 字符、53 个官方分区、敏感分区与 SFW 提醒、自定义标签、封面），支持上传/拖拽本地图片作为封面（`src/cover.<ext>`），右侧实时预览 MMD 首页暗色卡片两行/三行截断效果，支持发布合规检查与一键复制发布清单 |
+| 发布信息 | 编辑 `src/publish.json`（标题/简介各 ≤140 字符、53 个官方分区、敏感分区与 SFW 提醒、自定义标签、封面、最多 5 条「开场选项」），支持上传/拖拽本地图片作为封面（`src/cover.<ext>`，含 GIF 动图），右侧实时预览 MMD 首页暗色卡片两行/三行截断效果，支持发布合规检查与一键复制发布清单 |
 | 人设 | 编辑 `src/persona.txt` |
 | 开场白 | 编辑 `src/beginning.txt` |
 | 世界书 | 可视化编辑 `src/worldbook.json` |
@@ -99,7 +99,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 「预览」在工作台内打开全屏层，不再开宿主右侧浏览器。源文件（人设 / 开场白 / 世界书 / SBK / 内容 / 规则 / 资产）比 `regex.json` 新时，会先自动重建；仅修改发布标题或封面（`src/publish.json` / `src/cover.<ext>`）时只重新渲染预览壳而不触发全量构建；否则已有预览直接走缓存，二次打开明显更快。首次生成约 10–20 秒，工具栏可强制重生成。改过 statusbar、sceneRules、CSS / JS / theme、封面、资产或布局后，都要看一眼实际页面。
 
-当项目配置了封面（本地上传的 `src/cover.<ext>`、`@资产名` 或外链 URL）时，预览会自动模拟真实 MMD 聊天页的封面效果：在 `[data-chat="root"]` 应用居中横向平铺背景图（`background-size: auto 100%; background-repeat: repeat-x;`），在顶栏显示圆形封面头像与真实标题（`publish.title || project.name`），并向 `sdk.role.get()` 注入对应 `{ name, avatarUrl }`。本地封面会自动转为 data URL 内嵌，确保在 CSP `sandbox` 的 opaque origin 下离线可显示。
+当项目配置了发布信息与封面（本地上传的 `src/cover.<ext>`、`@资产名` 或外链 URL）时，预览会自动模拟真实 MMD 聊天页效果：在 `[data-chat="root"]` 应用居中横向平铺背景图（`background-size: auto 100%; background-repeat: repeat-x;`），顶栏显示圆形封面头像与真实标题（`publish.title || project.name`），顶部角色描述气泡显示真实 `publish.intro`，首屏「你可以选择开场」下方渲染真实「开场选项」（`publish.openings`），并向 `sdk.role.get()` 注入对应 `{ name, avatarUrl }`。本地封面（含 GIF 动图）会自动转为 data URL 内嵌，确保在 CSP `sandbox` 的 opaque origin 下离线可显示；全屏预览顶栏支持一键切换 **「桌面 / 手机 390」** 视口对照检查布局。
 
 预览层打开后焦点进入顶栏的关闭按钮，Tab 在层内循环；按 Esc 或「关闭」退出，焦点回到打开预览的按钮。没有预览 URL 时「新窗口打开」处于禁用态。
 
