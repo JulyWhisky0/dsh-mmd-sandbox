@@ -13,14 +13,13 @@
 - **工程结构模块化拆分**：
   - 后端引擎已拆分为 [helpers.mjs](../lib/engine/helpers.mjs)、[artwork.mjs](../lib/engine/artwork.mjs)、[content-ops.mjs](../lib/engine/content-ops.mjs)、[build-check.mjs](../lib/engine/build-check.mjs)、[preview.mjs](../lib/engine/preview.mjs)、[publish.mjs](../lib/engine/publish.mjs)、[export-card.mjs](../lib/engine/export-card.mjs)、[worldbook.mjs](../lib/engine/worldbook.mjs)、[whitelist.mjs](../lib/engine/whitelist.mjs) 与精简入口 [project.mjs](../lib/engine/project.mjs)。
   - 工作台前端已拆分为零构建原生 ES 模块：[app.js](../lib/web/app.js)（壳层与路由）+ [lib/web/modules/](../lib/web/modules/)（`core.js` / `overview.js` / `publish.js` / `editors.js` / `content.js` / `assets.js`），由服务端统一注入会话 token 鉴权。
+- **工作台前端极简翻新重构**：
+  - **全局壳层与动线**：按创作与交付动线重排 9 个页签（`概览 · 发布信息 · 人设 · 开场白 · 世界书 · 内容数据 · 资产 · 规则 · 文件`），左侧栏精简为单行项目列表与折叠式工作区路径输入，顶栏收窄为单行紧凑标题与当前页签未保存圆点提示。
+  - **各页签深度减负**：概览页去除冗余半屏预览 iframe、整合封面缩略图与可点击跳转指标/诊断行；发布信息页将封面选图收进弹窗、开场选项改为极简编号列表、发布合规门禁移至右侧常驻预览卡下方；人设页新增左侧 `<标签>` 章节大纲导航与阅读列宽切换；世界书页支持蓝灯/绿灯/停用筛选、三态触发切换、Tag-Chip 关键词编辑与折叠高级注入参数；资产页新增栏收窄为单行速填条；规则页与文件页支持自动选中首项、规则类型筛选与顶部 `findRegex` 一键复制条。
 
 ## 下一步计划
 
-### 1. 工作台前端全面翻新重构（下一阶段重点）
-- 在已完成的前端 ES 模块底座上，**先制定完整的信息架构、视觉与交互方案，确认后再整体翻新重构**，系统解决当前各高频页签（世界书、规则、内容数据、发布信息、概览、文件与预览）的布局与交互痛点。
-
-### 2. 交付体验与平台能力跟进
-- **审阅交付区**：一键汇总发布清单、合规门禁、三产物 / v2 整卡导出、E1–E5 实际验证状态与平台导入指引。
+### 1. 交付体验与平台能力跟进
 - **宿主弹窗换肤模板（`[data-host]`）**：在工作台与模板中提供 21 个开放根的平铺 CSS 换肤脚手架与交互预览。
 - **平台状态变量跟进**：待 MMD 官方公布 `sdk.vars` / `vars:change` 完整签名与导入字段后，接入契约、校验与本地预览仿真。
 
