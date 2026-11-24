@@ -1,99 +1,87 @@
 # SBK 3.0 基座与配置契约全表
 
-SBK 3.0（SandBox Kit）是 MMD 沙盒模式（`chatVersion: 1`）的声明式界面基座：27 个模块化经典脚本 + 6 套内置状态卡皮肤 + 6 套 WCAG 对比度认证主题包（预置于 `src/presets/`）+ 11 个声明式 `components.*`。**原生推荐 XML `<状态>…</状态>` + `[键=值]` 协议**（同时 100% 兼容 `[状态]…[/状态]` + `键: 值`）。
+SBK 3.0（SandBox Kit）是 MMD 沙盒模式（`chatVersion: 1`）的声明式界面基座：27 个模块化经典脚本 + 6 套状态卡皮肤 + 6 套 WCAG 主题包（`src/presets/`）+ 11 个声明式 `components.*`。配置字段与 `build_sbk.py` 静态校验和运行时逐键对齐，**按需选读对应章节即可**：
 
-本文件同时包含**全模块/全组件能力清单**与 `src/sbk.config.json` **全部字段的权威契约**（与 `build_sbk.py` 静态校验和运行时严格逐键对齐），配置任何功能都直接查本文件即可，**无需翻看运行时源码**。
+| 章节 | 主题 |
+| --- | --- |
+| §1 | 27 模块清单、固定装载顺序与 `"assets": "auto"` 按需装配 |
+| §2 | 协议 3.0（XML `<状态>` + `[键=值]`）与 `<输出格式>` 模板 |
+| §3 | 6 套状态卡皮肤与 6 套预置 WCAG 主题包 |
+| §4 | `schema`（22 控件）、`choices`、`chrome`、`pinnedFields` 契约 |
+| §5 | 11 大声明式 `components.*` 精确字段契约与 28 枚图标 |
+| §6 | 宿主弹窗换肤挂载与常用运行时扩展 API |
 
 ---
 
-## 1. 模块能力全表与按需装配（`"assets": "auto"`）
+## 1. 27 模块能力与 `"assets": "auto"` 按需裁剪
 
-### 1.1 全部 27 个模块与 11 大组件作用速查
+新卡默认 `"assets": "auto"`，构建器按配置自动打包入口模块并补齐依赖闭包：
 
-| 分层 | 模块文件 | 核心作用与面向玩家的能力 | 启用方式 |
+| 分层 | 模块文件 | 核心作用 | `"assets": "auto"` 触发条件 |
 | --- | --- | --- | --- |
-| **内核层** | `core.js` | 全局 `window.SBK` 单例、幂等 `claim`、事件总线、DOM 与调度工具 | 恒在 |
+| **内核层** | `core.js` | `window.SBK` 单例、幂等 `claim`、事件总线、DOM 与调度 | 恒在 |
 | | `core-store.js` | 基于 `sdk.save`/`sdk.cache` 的版本化存档读写、合并与 800ms 去抖落盘 | 恒在 |
-| | `core-boot.js` | 读取配置信封，统一启动主题、状态栏、精简条、选项栏与各声明式组件 | 恒在 |
-| **主题层** | `theme.js` | 暗/浅双模式主题三层合成（作者基线 → 风格包 → 玩家微调） | 恒在 |
+| | `core-boot.js` | 读配置信封，统一启动主题、状态栏、精简条、选项栏与各声明式组件 | 恒在 |
+| **主题层** | `theme.js` | 暗/浅双模式三层主题合成（作者基线 → 风格包 → 玩家微调） | 恒在 |
 | | `theme-panel.js` | 侧栏「设置」抽屉：双列可视化风格包色卡、字号/行距/气泡透明度微调 | `modes.chrome: true` |
-| **状态栏层** | `protocol.js` | 解析 `<状态>…</状态>` / `[状态]…[/状态]`、`[键=值]`、`数值\|详述`、空值、多行选项与多角色分组 | `modes.status` / `pinned` |
-| | `hud.js` | 状态字段类型归一与基础控件（`bar`/`num`/`text`/`tags`/`path`/`level`/`stats`/`kvlist`/`entities`；长文本自动卡片化） | `modes.status: true` |
-| | `hud-render.js` | 状态卡外壳、顶栏自动提头（轮次/地点）、折叠开关、多角色页签切换与 6 套皮肤挂接 | `modes.status: true` |
-| | `hud-rich.js` | 3.0 富控件：`hero`（角色头卡，自动联动花名册立绘）、`gauge`（三档热力进度条+详述）、`quote`（内心独白）、`choices`（卡内双行交互选项）、`checklist`（规则/Mod胶囊）、`grid` | `modes.status: true` |
-| **基础 UI 壳** | `ui.js` / `ui-panel.js` | 公共 CSS 注入、视口定位、可拖拽浮球与侧滑抽屉容器 | `chrome` 或任一侧栏组件 |
+| **状态栏层** | `protocol.js` | 解析 `<状态>…</状态>` / `[状态]…[/状态]`、`[键=值]`、`数值\|详述`、空值、多行选项与多角色分组 | `modes.status`（`statusRenderer="sbk"`）或 `modes.pinned` |
+| | `hud.js` | 状态字段类型归一与基础控件（`bar`/`num`/`text`/`tags`/`path`/`level`/`stats`/`kvlist`/`entities`） | `modes.status: true`（`statusRenderer="sbk"`） |
+| | `hud-render.js` | 状态卡外壳、顶栏自动提头（轮次/地点）、折叠开关、多角色页签与 6 套皮肤挂接 | 同上 |
+| | `hud-rich.js` | 3.0 富控件：`hero`（联动花名册立绘）、`gauge`、`quote`、`choices`、`checklist`、`grid` | 同上 |
+| **基础 UI 壳** | `ui.js` / `ui-panel.js` | 公共 CSS 注入、视口定位、可拖拽浮球与侧滑抽屉容器 | `ui-dock.js` 依赖闭包 |
 | | `ui-nav.js` / `ui-icon.js` / `ui-fan.js` | 抽屉内多页签栏、28 枚 24×24 矢量图标集、扇形展开布局 | `ui-dock.js` 依赖闭包 |
-| | `ui-dock.js` | 右/左侧贴边矢量图标导轨，聚合设置与全部声明式组件抽屉入口 | `chrome` 或任一侧栏组件 |
-| | `ui-bubble.js` | 锚在导轨旁的悬浮气泡呈现面（`tab.surface: "bubble"` 时使用） | `components.bubble: true` |
-| | `ui-feedback.js` | 轻提示 `SBK.ui.toast` 与底部确认表 `SBK.ui.sheet`（用于草稿确认、互斥提醒、召唤方式选择） | 交互组件自动带入或 `components.feedback: true` |
+| | `ui-dock.js` | 左/右侧贴边矢量图标导轨，聚合设置与全部侧栏组件抽屉入口 | `modes.chrome: true` 或任一侧栏组件 |
+| | `ui-bubble.js` | 锚在导轨旁的悬浮气泡呈现面（`tab.surface: "bubble"` 时用） | `components.bubble: true` |
+| | `ui-feedback.js` | 轻提示 `SBK.ui.toast` 与底部确认表 `SBK.ui.sheet` | `modes.choices`、交互组件闭包或 `components.feedback: true` |
 | **交互组件** | `ui-choices.js` | 独立 `<选项>…</选项>` / `[选项]…[/选项]` 块的卡片渲染与点选填草稿 | `modes.choices: true` |
-| | `ui-wizard.js` | **开屏动画 + 多步捏人/车卡/开局向导**：支持条件显隐、互斥开关、存档持久化与开局指令草稿生成 | `components.wizard` |
-| | `ui-roster.js` | **NPC 花名册工坊**：花名册搜索/好感微调、剧情 `<状态>` 自动收录（`autoCapture`）、立绘池自动/手动换图并与状态栏头像联动、随机 Roll、自定义建档与一键召唤登场 | `components.roster` |
-| | `ui-mods.js` | **规则/偏好热控台**：分组开关、互斥自动切换、自定义补充与同步草稿（适合轻量玩法开关；底层世界观 Mod 建议放进 `wizard` 开局锁定） | `components.mods` |
-| | `ui-gallery.js` | **CG / 立绘画廊**：分类筛选、收集进度条、未解锁剪影锁卡（支持 `unlock(id)`）与全屏灯箱左右翻页 | `components.gallery` |
-| | `ui-ledger.js` | **随行账本**：背包物品（含「使用」填草稿）、人物关系好感条、任务日志三合一抽屉 | `components.ledger` |
-| | `ui-codex.js` | **图鉴 / 百科**：4 种版式、实时搜索、标签筛选、未解锁锁态与详情抽屉 | `components.codex` |
-| | `ui-map.js` | **交互地图**：支持图片缩放/双指捏合/标点/多级下钻返回，或网格文字地图 | `components.map` |
-| | `ui-inject.js` | **发送自动注入**：开关启用时在点击发送瞬间自动为草稿拼入前后置提示词/快捷指令 | `components.inject` |
-| | `ui-stage.js` | **大舞台容器**：基于 `sdk.stage` 承载全屏或内容区常驻大型自研面板 | `components.stage: true` |
+| | `ui-wizard.js` | **开屏动画 + 多步捏人/车卡/开局向导**（条件显隐、互斥、存档与开局草稿） | `components.wizard`（带 `ui-dock` + `ui-feedback`） |
+| | `ui-roster.js` | **NPC 花名册工坊**（搜索/好感、`autoCapture` 自动收录、立绘池联动、随机 Roll、召唤） | `components.roster`（带 `ui-dock` + `ui-feedback`） |
+| | `ui-mods.js` | **轻量规则/偏好热控台**（分组开关、互斥、自定义补充与同步草稿） | `components.mods`（带 `ui-dock` + `ui-feedback`） |
+| | `ui-gallery.js` | **CG / 立绘画廊**（分类筛选、收集进度、锁态剪影 `unlock(id)` 与全屏灯箱） | `components.gallery`（带 `ui-dock` + `ui-feedback`） |
+| | `ui-ledger.js` | **随行账本**（背包「使用」填草稿、关系好感条、任务日志三页签） | `components.ledger`（带 `ui-dock` + `ui-feedback`） |
+| | `ui-codex.js` | **图鉴 / 百科**（4 种版式、实时搜索、标签筛选、锁态与详情抽屉） | `components.codex`（带 `ui-dock`） |
+| | `ui-map.js` | **交互地图**（图片缩放/双指捏合/标点/多级下钻返回，或网格文字地图） | `components.map`（带 `ui-dock`） |
+| | `ui-inject.js` | **发送自动注入**（开启时在发送瞬间自动拼入前后置提示词/快捷指令） | `components.inject`（带 `ui-dock`） |
+| | `ui-stage.js` | **大舞台容器**（基于 `sdk.stage` 承载常驻大型自研面板） | `components.stage: true` |
 
-### 1.2 固定装载顺序与 `"assets": "auto"` 按需裁剪
+**固定装载顺序**：`core` → `core-store` → `core-boot` → `theme` → `theme-panel` → `protocol` → `hud` → `hud-render` → `hud-rich` → `ui` → `ui-panel` → `ui-nav` → `ui-icon` → `ui-fan` → `ui-dock` → `ui-bubble` → `ui-feedback` → `ui-choices` → `ui-inject` → `ui-codex` → `ui-map` → `ui-wizard` → `ui-roster` → `ui-mods` → `ui-gallery` → `ui-ledger` → `ui-stage`（均为 `.js`）。
 
-27 个模块固定装载顺序：
+- 显式数组（如 `["core.js", "core-store.js", "protocol.js", "theme.js"]`）：用于自研界面复用最小底座，或脚本调用了未在 `components` 声明的 `SBK.ui.*`；省略 `assets` 则打包全部 27 模块。
+
+---
+
+## 2. 协议 3.0 与 `<输出格式>` 模板
+
+SBK 3.0 推荐统一使用 **XML `<状态>…</状态>` + `[键=值]`**（模型极少漏闭标签；正则在剥壳前捕获整块，即使退化为裸文本 `protocol.js` 也能兜底提取 `[键=值]` 行；同时 100% 兼容旧 `[状态]…[/状态]` + `键: 值`）。
+
+可直接写入 `src/persona.txt` 的 `<输出格式>` 模板（按本卡字段增删）：
 
 ```text
-core.js → core-store.js → core-boot.js → theme.js → theme-panel.js →
-protocol.js → hud.js → hud-render.js → hud-rich.js → ui.js → ui-panel.js →
-ui-nav.js → ui-icon.js → ui-fan.js → ui-dock.js → ui-bubble.js →
-ui-feedback.js → ui-choices.js → ui-inject.js → ui-codex.js → ui-map.js →
-ui-wizard.js → ui-roster.js → ui-mods.js → ui-gallery.js → ui-ledger.js → ui-stage.js
-```
-
-新卡默认 `"assets": "auto"`，构建器只打包本次启用的入口模块 + 依赖闭包：
-
-| 配置条件 | 自动加入入口模块 |
-| --- | --- |
-| 恒在 | `core.js`, `core-store.js`, `core-boot.js`, `theme.js` |
-| `modes.status=true` 且 `statusRenderer="sbk"` | `protocol.js`, `hud.js`, `hud-render.js`, `hud-rich.js` |
-| `modes.pinned=true`（`status` 关闭时） | `protocol.js` |
-| `modes.chrome=true` | `theme-panel.js`, `ui-dock.js`（闭包补 `ui` / `ui-panel` / `ui-nav` / `ui-icon` / `ui-fan`） |
-| `modes.choices=true` | `ui-choices.js`, `ui-feedback.js` |
-| `components.codex` / `map` / `inject` | 对应模块 + `ui-dock.js` |
-| `components.wizard` / `roster` / `mods` / `gallery` / `ledger` | 对应 3.0 扩展模块 + `ui-dock.js`（及 `ui-feedback.js`） |
-| `components.feedback` / `stage` / `bubble`（设为 `true`） | 对应模块 |
-
-- 显式数组（如 `["core.js", "core-store.js", "protocol.js", "theme.js"]`）：在脱离 SBK 模板做自研 UI、或脚本调用未声明在 `components` 中的 `SBK.ui.*` 时使用；省略 `assets` 打包全部 27 模块。
-
----
-
-## 2. 协议 3.0：推荐 XML `<状态>…</状态>` + `[键=值]`
-
-LLM 对 XML 闭合标签训练充分，几乎不会漏掉 `</状态>`；正则在平台剥壳前捕获整块送入 SBK，即使退化为裸文本 `protocol.js` 也能兜底提取 `[键=值]` 行：
-
-```xml
+<输出格式>
+每轮回复末尾附完整闭合的 XML 状态块（不要用反引号包裹，字段用 [键=值]，空项保留等号留空）：
 <状态>
 [轮次=1]
 [时间=第一日·傍晚]
 [地点=星港老城·观星酒馆]
-
 [姓名=艾琳·诺亚]
 [身份=炼金学徒·22岁]
 [好感=38]
 [状态=72|略微疲惫，但提起古代星图时眼神依然发亮，指尖轻轻摩挲着铜怀表。]
 [衣着=深蓝亚麻斗篷沾着海风湿气，领口扣得一丝不苟，袖口别着银色药秤徽章。]
 [内心=这位远道而来的旅人，真的能帮我找到失落已久的星盘碎片吗？]
-
 [总结={{user}}在暴雨前夕走进观星酒馆，与正在整理星图残卷的艾琳初次交谈。]
 [Mod=]
 [选项=出示旧地图|将随身携带的航海图摊在木桌上，试探她的反应]
 [选项=先点一杯热酒|放缓节奏闲聊星港近况，拉近彼此距离]
-[选项=询问星盘传闻|直接切入主线，打听钟楼密室的线索]
 </状态>
+</输出格式>
 ```
 
-- 单值上限 **1200 字**，完整保留中文标点（`，、：（）……`），不把长句误拆为胶囊；外文译名中点（如 `艾琳·诺亚`）保留原样。
-- `[键=数值|详述]`（或 `数值/上限 (+变化)|详述`）自动解析为 `gauge`（`<35` 冷色 / `35–69` 主题色 / `≥70` 高热暖光 + 详述）；纯长文本 `[键=超过22字的详述]` 自动渲染为柔和的标签详述卡（`.sbk-note`）。
-- 空值 `[规则=]` / `[Mod=]` 自动静默跳过；连续多行 `[选项=标题|说明]` 自动聚合为卡内双行交互选项按钮（点击只填 `sdk.input.set` 草稿）。
+**解析规则**：
+
+- 单值上限 **1200 字**，完整保留中文标点（`，、：（）……`）与外文译名中点（`艾琳·诺亚`），不把长句误拆为胶囊。
+- `[键=数值|详述]`（或 `数值/上限 (+变化)|详述`）自动解析为 `gauge`（`<35` 冷色 / `35–69` 主题色 / `≥70` 高热暖光 + 详述）；纯长文本（>22 字）自动渲染为柔和详情卡（`.sbk-note`）。
+- 空值 `[规则=]` / `[Mod=]` 自动静默跳过；连续多行 `[选项=标题|说明]` 自动聚合为卡内双行交互选项按钮（点击只走 `sdk.input.set` 填草稿）。
 - 同块出现 2+ 个 `[姓名=…]` 段落时自动切换为多角色页签。
 - 默认 `mmd-snap` 匹配式：`/[<\[【]\s*状态\s*[>\]】]([\s\S]*?)[<\[【]\s*[\/／]\s*状态\s*[>\]】]/g`。
 
@@ -162,9 +150,10 @@ LLM 对 XML 闭合标签训练充分，几乎不会漏掉 `</状态>`；正则�
 | `sendMode` | `"draft" \| "confirm"` | `"draft"` | `"draft"` 仅填草稿；`"confirm"` 弹确认表（含仅填草稿 / 确认发送） |
 | `collapsible` / `collapsed` | `boolean` | `false` | 折叠开关与初始折叠态 |
 
-### 4.3 顶层 `chrome`（基础入口形态）
+### 4.3 顶层 `chrome` 与 `pinnedFields`
 
-`{ form?: "dock"|"bar", side?: "left"|"right", icon?: "gear"|"wrench"|"tools"|"sliders"|"map"|"book"|"spark"|"dots", label?: string (≤6字), dockLabel?: string (≤6字), hoverOpen?: bool, settings?: bool }`
+- **`chrome`**（基础入口形态）：`{ form?: "dock"|"bar", side?: "left"|"right", icon?: "gear"|"wrench"|"tools"|"sliders"|"map"|"book"|"spark"|"dots", label?: string (≤6字), dockLabel?: string (≤6字), hoverOpen?: bool, settings?: bool }`
+- **`pinnedFields`**（功能栏常驻单行精简条）：仅在 `modes.pinned: true` 时生效且必填（1–3 个 `schema.fields` 中的 `key`）；`modes.pinned: false` 时不要填 `pinnedFields`。
 
 ---
 
@@ -282,43 +271,12 @@ LLM 对 XML 闭合标签训练充分，几乎不会漏掉 `</状态>`；正则�
 
 ---
 
-## 6. 宿主弹窗换肤（`hostStyles` + `mmd_host_style`）
+## 6. 宿主弹窗换肤挂载与运行时扩展 API
 
-1. 用 `mmd_host_style(action="scaffold", slug=..., preset="core"|"all")` 生成 `src/styles/host.css` 并自动挂入 `sbk.config.json` 的 `hostStyles`。
-2. 严格遵守平铺 CSS 门禁（`platform.md` §8.5）：仅 21 个开放根、禁 `url()`、禁原生嵌套、告警 `:has()` 与裸父页选择器。
-
----
-
-## 7. 规则操作与高频避坑
-
-- **改单条规则**：用 `mmd_project(action="put_rule", slug, name, findRegex, replaceString, external=true)`，支持 `index`/`before`/`after` 精确排序与写前 V8 语法校验。
-- **宿主与存档 API**：`SBK.chrome.favorite/share/comments/back`；`SBK.store.save/merge/load/clear/flush`。
-- **高频踩坑**：
-  1. 功能栏是静态的，动态更新靠 JS 改 DOM；
-  2. 脚本顶层碰 DOM 恒为 `null`，首屏挂 `mount`/`done`；
-  3. 不要用反引号包裹 `<状态>` / `[状态]` / `<选项>` 块；
-  4. 气泡内查询用回调 `bubbleRoot` + `SBK.dom.inBubble`；
-  5. 颜色统一 `var(--chat-*)` / `var(--sbk-*)`，SVG 内不挂 `on*`，禁自写 `data-*` / `aria-*` / `role`。
-
----
-
-## 8. 给模型的 `<输出格式>` 模板（写入 `src/persona.txt`）
-
-```text
-<输出格式>
-每轮回复末尾必须附完整闭合的 XML 状态块（字段用 [键=值]，空项保留等号留空）：
-<状态>
-[轮次=当前回合数]
-[时间=日期与时段]
-[地点=大区·小地点]
-[姓名=当前主要角色名]
-[好感=0到100整数]
-[状态=当前神态、衣着或处境的简短描写]
-[内心=一句角色此刻的真实内心独白]
-[总结=一两句话概括本轮关键进展]
-[Mod=当前生效的规则或Mod标识，无则留空]
-[选项=简短行动标题1|一句具体行动说明]
-[选项=简短行动标题2|一句具体行动说明]
-</状态>
-</输出格式>
-```
+- **宿主弹窗换肤（`hostStyles`）**：调用 `mmd_host_style(action="scaffold", slug=..., preset="core"|"all")` 生成 `src/styles/host.css` 并自动挂入 `sbk.config.json` 的 `hostStyles`，构建自动校验并产出独立 `sbk-host-css` 规则（21 开放根与平铺 CSS 约束见 [platform-ui.md](platform-ui.md) §3.5）。
+- **常用运行时扩展 API**（供自定义规则在 SBK 基座上扩展）：
+  - `SBK.parse(text)` — 复用 3.0 状态块解析器；
+  - `SBK.store.save / merge / load / clear / flush` — 版本化存档读写；
+  - `SBK.chrome.favorite / share / comments / back` — 安全包装的宿主顶栏动作（瘦预览静默降级）；
+  - `SBK.dom.inBubble(bubbleRoot, sel)` — 在 `message:mount` 气泡回调内安全查询节点；
+  - `SBK.ui.hud.type(name, fn)` / `SBK.ui.toast(msg)` / `SBK.ui.sheet(opts)` / `SBK.ui.dock.setBadge(sel, val)` — 扩展自定义状态控件、轻提示、确认表与导轨角标。
