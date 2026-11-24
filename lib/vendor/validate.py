@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-tavern-mmd 审核脚本 validate.py
-纯文本静态审核：JSON合法性 / BOM / 双重转义 / 平台红线 / v2规范 / 世界书字段。
-不渲染、不联网、不依赖第三方库。子代理可直接调用以节约上下文。
+"""validate.py —— 角色卡 / 正则 / 世界书 JSON 静态校验器。
 
-用法:
+用法：
   python validate.py <文件> --type <regex|card|worldbook> --platform <mmd|mmdsandbox|st>
 
-  --type 省略时按文件内容自动猜测。
-  --platform 省略时默认 mmd（当前MMD）。
-  mmdsandbox = MMD沙盒模式（新聊天页，由角色卡 chatVersion:1 开启），
-  规则集与 mmd 有系统性差异：6 键导入 JSON、findRegex 允许纯字面量、SDK 名核对。
-
-退出码: 0=无错误(可能有警告)  1=有错误  2=用法/读取错误
-输出: 文本报告，[ERROR]/[WARN]/[OK] 前缀，便于人和AI阅读。
+构建约定：
+  · 检查 JSON 结构、BOM、双重转义、标签/属性净化红线、v2 字段规范与世界书长度限制。
+  · 退出码：0 无错误（可含警告） / 1 有错误 / 2 参数或读取错误。
 """
 import sys
 import json
@@ -43,18 +36,18 @@ MMD_SCRIPT_KEYS = ("id", "scriptName", "findRegex", "replaceString")
 MMD_FAMILY = ("mmd", "mmdsandbox")
 
 # ---- 沙盒模式（MMD 新聊天页）常量。全部对齐官方 scripts/validate.mjs ----
-# 顶层键白名单：恰好 6 键（mmd-sandbox.md §8.1）
+# 顶层键白名单：恰好 6 键（沙盒规范）
 SANDBOX_TOP_LEVEL_KEYS = (
     "chatVersion", "pageDepth", "statusbar", "beginning", "personality", "regex_scripts",
 )
-# 出现即 ERROR 的顶层键：世界书/回归夹具形状塞进导入 JSON（mmd-sandbox.md §8.1）
+# 出现即 ERROR 的顶层键：世界书/回归夹具形状塞进导入 JSON（沙盒规范）
 SANDBOX_FORBIDDEN_TOP_LEVEL_KEYS = (
     "role", "presentation", "worldbook", "world_book", "lorebook", "lore_book",
     "entries", "characterBook", "character_book",
 )
-# 长度上限（mmd-sandbox.md §8 + 基座事实卡 §6）。
+# 长度上限（沙盒规范 + 基座）。
 #
-# 【双阈值设计，勿「修正」】沙盒应用源码里可见的归一常量（事实卡 §6）：
+# 【双阈值设计，勿「修正」】沙盒应用源码里可见的归一常量：
 #   var Us={beginning:4e3,statusbar:200,imageUrl:2048,name:200,regex:4096,
 #           content:1e5,regexList:130};
 #   function Ws(e,t){...e.length>t?e.slice(0,t)...}   // 该源码路径会静默裁切
@@ -75,7 +68,7 @@ SANDBOX_MAX_REPLACE_STRING_HARD = 100000
 SANDBOX_MAX_RULES = 130
 
 # SDK 能力名（30 个）与事件名（12 个）。**镜像官方 contract.json 的 capabilities /
-# events 两张表**（mmd-sandbox.md §4.1 / §4.9）。名字拼错平台不报错、只是永不生效，
+# events 两张表**（沙盒规范 / §4.9）。名字拼错平台不报错、只是永不生效，
 # 所以官方校验对未知名判 ERROR，本脚本同步。SDK 升版时只改这两个常量即可。
 SANDBOX_SDK_CAPABILITIES = frozenset((
     "input.get", "input.set", "input.add", "input.insert", "input.clear",
@@ -93,14 +86,14 @@ SANDBOX_SDK_EVENTS = frozenset((
     "message:unmount", "input:change", "conversation:switch", "theme:change",
     "back", "stage:close", "dispose",
 ))
-# sdk.role.get() / sdk.user.get() 的返回字段（mmd-sandbox.md §4.7）
+# sdk.role.get() / sdk.user.get() 的返回字段（沙盒规范）
 SANDBOX_ROLE_FIELDS = frozenset(("name", "avatarUrl"))
 SANDBOX_USER_FIELDS = frozenset(("nickname", "avatarUrl"))
 # contract.json 里只有 on，没有 once/off（实测两者均 undefined）。
 # 🚨 补发规则与手册相反：有 late replay 的是 message:mount / message:done，**ready 没有**
-# （事实卡 §4.1）。订阅不可撤销，唯一退订是内部 Ac()，它会清掉所有脚本的全部订阅。
+# 。订阅不可撤销，唯一退订是内部 Ac()，它会清掉所有脚本的全部订阅。
 SANDBOX_SDK_MISSING_CAPABILITIES = ("once", "off")
-# 平台状态变量子系统（mmd-sandbox.md §11）：项目业务规则已确认，但官方 contract.json
+# 平台状态变量子系统（沙盒规范）：项目业务规则已确认，但官方 contract.json
 # 至今**未收录**这几个名字，官网与下载包也没公布调用契约。官方 validate.mjs:124-135 把它们
 # 单独分流成「契约未补齐」，不按拼写错误处理 —— 这里对齐，判 WARN 不判 ERROR。
 # 判 ERROR 会把想接状态变量的作者直接劝退（这些名字不是平台永不支持，只是契约没公布）。
@@ -111,7 +104,7 @@ _PENDING_CONTRACT_HINT = (
     "未收录**其参数与返回值 —— 属「契约未补齐」，不是平台永不支持，也不能据此编造签名。"
     "要交付可运行的状态界面，先拿用户提供的新版 SDK/导出样本；资料未补齐时只交付已确定部分"
     "并写明缺口。别把 varSchema / varInit 这类推测字段塞进正则包。")
-# 规则输出预算（事实卡 §5.2，手册与三份包分析都未提，对状态栏致命）：
+# 规则输出预算：
 #   let a=Math.max(262144, e.length*4)
 # 按条规则累计所有匹配的输出，超预算 → **整条规则回滚**，页面上完全不生效只留告警。
 SANDBOX_OUTPUT_BUDGET_FLOOR = 262144
@@ -122,12 +115,12 @@ SANDBOX_SDK_NAMESPACES = frozenset(
     name.split(".", 1)[0] for name in SANDBOX_SDK_CAPABILITIES if "." in name
 )
 
-# 平台自己的 data-* 钩子；作者自写的 data-* 会被净化删掉（mmd-sandbox.md §5）。
+# 平台自己的 data-* 钩子；作者自写的 data-* 会被净化删掉（沙盒规范）。
 SANDBOX_PLATFORM_DATA_ATTRS = frozenset((
     "data-chat", "data-slot", "data-theme", "data-composer", "data-from",
     "data-state", "data-msg-id",
 ))
-# 会被净化删掉的标签（mmd-sandbox.md §5.2）
+# 会被净化删掉的标签（沙盒规范）
 SANDBOX_FORBIDDEN_TAGS = ("iframe", "link", "meta", "form", "object", "embed")
 # 创卡页文案禁的匹配式保留字；线上真卡有用 `【css】` 当匹配式的，故仅 WARN。
 SANDBOX_RESERVED_IN_PATTERN = ("html", "head", "body", "css")
@@ -376,7 +369,7 @@ def check_sandbox_sdk_names(s, where):
             seen.add(first)
             err("%s 用了 sdk.%s——contract.json 里只有 sdk.on，没有 %s（实测两者均为 undefined）。"
                 "🚨 注意补发规则与手册相反：**有 late replay 的是 message:mount 与 "
-                "message:done，ready 没有**（事实卡 §4.1 实测）。冷启动首屏请挂 mount/done，"
+                "message:done，ready 没有**。冷启动首屏请挂 mount/done，"
                 "挂 ready 会晚一整轮；订阅不可撤销，请自带「已初始化」哨兵做单例幂等。"
                 % (where, first, first))
             continue
@@ -543,7 +536,7 @@ def check_sandbox_content_warnings(s, where):
              "content 空时也不要退回去读 DOM。" % where)
 
 
-# SAFE_FOR_XML 危险形态（事实卡 §5.5，逐字照抄源码判据）：属性值命中即**整条属性被删**，
+# SAFE_FOR_XML 危险形态：属性值命中即**整条属性被删**，
 # 且发生在 forceKeepAttr 之前 —— 所以连 on* 都保不住。
 _SANDBOX_SAFE_FOR_XML = re.compile(
     r"((--!?|\])>)|</(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)",
@@ -560,7 +553,7 @@ def _svg_spans(s):
 
 
 def check_sandbox_sanitization(s, where):
-    """已确证的净化子集（事实卡 §5.5）。逐项都有实机或源码依据，不含推测项。"""
+    """已确证的净化子集。逐项都有实机或源码依据，不含推测项。"""
     # aria-* 与 role 被删（ALLOW_ARIA_ATTR:!1）。属平台限制，不是作者写错 → WARN。
     aria = []
     for _tag, attrs in _extract_tags_with_attrs(s):
@@ -607,7 +600,7 @@ def _sandbox_pipeline_input_text(obj):
 
 
 def sandbox_output_budget(input_length):
-    """单条规则的输出预算：max(262144, 输入长度×4)（事实卡 §5.2 逐字常量）。"""
+    """单条规则的输出预算：max(262144, 输入长度×4)。"""
     return max(SANDBOX_OUTPUT_BUDGET_FLOOR,
                int(input_length) * SANDBOX_OUTPUT_BUDGET_INPUT_MULTIPLIER)
 
@@ -1028,14 +1021,14 @@ _SANDBOX_SLASH_FORM = re.compile(r"^/([\s\S]+)/([gimsuy]*)$")
 
 
 def classify_sandbox_pattern(raw):
-    """沙盒 worker 源码的匹配式形态判定，逐字对齐 worker 的 p()（事实卡 §5.1）。
+    """沙盒 worker 源码的匹配式形态判定，逐字对齐 worker 的 p()。
 
     返回 (kind, payload)：
       ("empty", None) / ("literal", 字面量) / ("regex", None) / ("bad-regex", 错误信息)
 
     worker 源码有 literal 分支（`if(!n)return new RegExp(m(t),'g')`），实机复验
-    （卡 64304 A/B，2026-08-30）确认**裸字面量确实生效**：裸 `体力` 与 `/灵力/`
-    在真实聊天页同一轮渲染里都被匹配替换（事实卡 §8.21）。宿主包也确认只把 pattern
+    确认**裸字面量确实生效**：裸 `体力` 与 `/灵力/`
+    在真实聊天页同一轮渲染里都被匹配替换。宿主包也确认只把 pattern
     原样转发、不做形态分类。
     → 交付门禁 sandbox_pattern_delivery_error() 只对「写成 /…/ 但正则语法错」判 ERROR；
     裸字面量降级为 WARN（仍建议统一写 /…/，见 _validate_sandbox_pattern）。"""
@@ -1056,7 +1049,7 @@ def classify_sandbox_pattern(raw):
 
 
 SANDBOX_BARE_LITERAL_WARN = (
-    "沙盒 findRegex 是裸字面量——实机复验确认裸字面量生效（卡 64304 A/B，2026-08-30），"
+    "沙盒 findRegex 是裸字面量——实机复验确认裸字面量生效，"
     "但交付仍建议统一写 slash 形态 /…/，与 /mmd 一致、也符合官方校验文案；写斜杠无害。"
 )
 
@@ -1522,7 +1515,7 @@ def _validate_sandbox_rules(obj, scripts):
             if not isinstance(rs, str):
                 err("%s replaceString 必须为 string，当前为 %s。" % (label, type(rs).__name__))
             elif len(rs) > SANDBOX_MAX_REPLACE_STRING_HARD:
-                # 双阈值见文件头 SANDBOX_MAX_* 注释（基座事实卡 §6）：
+                # 双阈值见文件头 SANDBOX_MAX_* 注释：
                 # 100000 是源码真值 content:1e5，超出必被 Ws() 静默截断 → ERROR。
                 err("%s replaceString 共 %d 字，超过平台硬上限 %d 字，会被静默截断，请拆条。"
                     % (label, len(rs), SANDBOX_MAX_REPLACE_STRING_HARD))

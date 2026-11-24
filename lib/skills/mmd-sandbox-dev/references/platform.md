@@ -1,16 +1,24 @@
 # 平台规范
 
-MMD 沙盒模式（chatVersion: 1）。本文是插件内的平台事实源，覆盖入口、注入、SDK、事件、DOM、CSS、正则与长度上限。
+MMD 沙盒模式（`chatVersion: 1`）。本文是插件内的平台事实源，**建议按需只读对应章节**：
+
+| 章节      | 主题                                                                     |
+| ------- | ---------------------------------------------------------------------- |
+| §1–§2   | 入口（新建卡+新版）、注入与执行、三条硬约束、运行容器与 `?sdkDebug=1`                             |
+| §3–§4   | 事件与时序、34 个 SDK 能力（含 `sdk.chrome.*`）、12 合法事件、错误码与限频                     |
+| §5      | 存档 / 缓存 / localStorage 分层与平台状态变量现状                                     |
+| §6–§7   | DOM 契约、worker 62 白名单、净化边界与协议标记（§7.1）                                   |
+| §8      | 29 个 `--chat-*` 变量、三项重置、`z-index` 安全带、功能栏与 21 `[data-host]` 弹窗换肤（§8.5） |
+| §9–§10  | 正则机制、输出预算、10 项平台长度契约与 6 键白名单                                           |
+| §11–§12 | 交付路线、CSP                                                               |
 
 ## 1. 入口：新建卡 + 新版聊天页
 
-| 事实 | 说明 |
-| --- | --- |
+| 事实                | 说明                                               |
+| ----------------- | ------------------------------------------------ |
 | chatVersion 必须为 1 | 漏写或非 1，规则照跑，但 sdk、[data-chat]、[data-slot]、舞台全部失效 |
-| 字段只在新建卡导入时读取 | 已存在的卡不能通过再次导入升级到新页 |
-| 创卡页默认不是新版聊天页 | 首次保存前必须把「新版聊天页」单选切到「使用新版」；保存后不可改 |
-
-症状：规则装上了，按钮全不响应、样式对一半，页面没有任何报错。交付说明必须写明「新建卡 + 首次保存前选新版」。
+| 字段只在新建卡导入时读取      | 已存在的卡不能通过再次导入升级到新页                               |
+| 创卡页默认不是新版聊天页      | 首次保存前必须把「新版聊天页」单选切到「使用新版」；保存后不可改                 |
 
 ## 2. 注入与执行
 
@@ -102,42 +110,42 @@ sdk 顶层键恰好 12 个：cache, chrome, composer, debug, input, message, on,
 
 ### 4.1 能力全表（34 个）
 
-| 能力 | 参数 | 返回 | 同步性 | 瘦预览 |
-| --- | --- | --- | --- | --- |
-| input.get | — | string | sync | 回空串 |
-| input.set | text | void | sync | NOT_SUPPORTED |
-| input.add | text | void | sync | NOT_SUPPORTED |
-| input.insert | text | void | sync | NOT_SUPPORTED |
-| input.clear | — | void | sync | NOT_SUPPORTED |
-| input.focus | — | void | sync | NOT_SUPPORTED |
-| input.blur | — | void | sync | NOT_SUPPORTED |
-| input.getCursor | — | number | sync | 回 0 |
-| input.setCursor | n | void | sync | NOT_SUPPORTED |
-| composer.show | — | void | sync | NOT_SUPPORTED |
-| composer.hide | — | void | sync | NOT_SUPPORTED |
-| composer.visible | — | boolean | sync | 瘦预览回 true |
-| message.send | text? | Promise<void> | async | NOT_SUPPORTED |
-| message.edit | id, text | Promise<void> | async | NOT_SUPPORTED |
-| cache.get | key | unknown | sync | 可用，回 undefined，不抛 |
-| cache.set | key, value | void | sync | 可用 |
-| cache.remove | key | void | sync | 可用 |
-| save.get | key | unknown | sync | **同步抛 SdkError** |
-| save.set | key, value | Promise<void> | async | NOT_SUPPORTED |
-| save.remove | key | Promise<void> | async | NOT_SUPPORTED |
-| save.keys | — | string[] | sync | **同步抛 SdkError** |
-| stage.open | 'content' \| 'full'? | void | sync | 可用 |
-| stage.close | — | void | sync | 可用 |
-| stage.el | — | HTMLElement | sync | 关闭时也返回 DIV |
-| stage.visible | — | boolean | sync | 可用；判开关只能用它 |
-| role.get | — | { name, avatarUrl } | sync | 回真实数据 |
-| user.get | — | { nickname, avatarUrl } | sync | 回真实数据 |
-| chrome.favorite | — | Promise<{ collected: boolean }> | async | NOT_SUPPORTED |
-| chrome.share | — | Promise<void> | async | NOT_SUPPORTED |
-| chrome.comments | — | Promise<void> | async | NOT_SUPPORTED |
-| chrome.back | — | Promise<void> | async | NOT_SUPPORTED |
-| on | event, cb | void | sync | 可用 |
-| debug.log | ...args | void | sync | 可用 |
-| version | — | string '1' | 值 | 可用 |
+| 能力               | 参数                   | 返回                              | 同步性   | 瘦预览               |
+| ---------------- | -------------------- | ------------------------------- | ----- | ----------------- |
+| input.get        | —                    | string                          | sync  | 回空串               |
+| input.set        | text                 | void                            | sync  | NOT_SUPPORTED     |
+| input.add        | text                 | void                            | sync  | NOT_SUPPORTED     |
+| input.insert     | text                 | void                            | sync  | NOT_SUPPORTED     |
+| input.clear      | —                    | void                            | sync  | NOT_SUPPORTED     |
+| input.focus      | —                    | void                            | sync  | NOT_SUPPORTED     |
+| input.blur       | —                    | void                            | sync  | NOT_SUPPORTED     |
+| input.getCursor  | —                    | number                          | sync  | 回 0               |
+| input.setCursor  | n                    | void                            | sync  | NOT_SUPPORTED     |
+| composer.show    | —                    | void                            | sync  | NOT_SUPPORTED     |
+| composer.hide    | —                    | void                            | sync  | NOT_SUPPORTED     |
+| composer.visible | —                    | boolean                         | sync  | 瘦预览回 true         |
+| message.send     | text?                | Promise<void>                   | async | NOT_SUPPORTED     |
+| message.edit     | id, text             | Promise<void>                   | async | NOT_SUPPORTED     |
+| cache.get        | key                  | unknown                         | sync  | 可用，回 undefined，不抛 |
+| cache.set        | key, value           | void                            | sync  | 可用                |
+| cache.remove     | key                  | void                            | sync  | 可用                |
+| save.get         | key                  | unknown                         | sync  | **同步抛 SdkError**  |
+| save.set         | key, value           | Promise<void>                   | async | NOT_SUPPORTED     |
+| save.remove      | key                  | Promise<void>                   | async | NOT_SUPPORTED     |
+| save.keys        | —                    | string[]                        | sync  | **同步抛 SdkError**  |
+| stage.open       | 'content' \| 'full'? | void                            | sync  | 可用                |
+| stage.close      | —                    | void                            | sync  | 可用                |
+| stage.el         | —                    | HTMLElement                     | sync  | 关闭时也返回 DIV        |
+| stage.visible    | —                    | boolean                         | sync  | 可用；判开关只能用它        |
+| role.get         | —                    | { name, avatarUrl }             | sync  | 回真实数据             |
+| user.get         | —                    | { nickname, avatarUrl }         | sync  | 回真实数据             |
+| chrome.favorite  | —                    | Promise<{ collected: boolean }> | async | NOT_SUPPORTED     |
+| chrome.share     | —                    | Promise<void>                   | async | NOT_SUPPORTED     |
+| chrome.comments  | —                    | Promise<void>                   | async | NOT_SUPPORTED     |
+| chrome.back      | —                    | Promise<void>                   | async | NOT_SUPPORTED     |
+| on               | event, cb            | void                            | sync  | 可用                |
+| debug.log        | ...args              | void                            | sync  | 可用                |
+| version          | —                    | string '1'                      | 值     | 可用                |
 
 ### 4.2 关键用法
 
@@ -153,16 +161,16 @@ sdk 顶层键恰好 12 个：cache, chrome, composer, debug, input, message, on,
 
 ready · message:new · message:done · message:stream · message:mount · message:unmount · input:change · conversation:switch · theme:change · back · stage:close · dispose
 
-| 想做的事 | 事件 | 说明 |
-| --- | --- | --- |
-| 首屏渲染 + 气泡按钮绑定 | message:mount | 会补发；content 可能为空或占位 |
-| 读完整回复 / 切剧情 | message:done | 会补发 |
-| 跟字动画 | message:stream | content 是当前已揭示累计文字，替换显示 |
-| 气泡滚走清定时器 | message:unmount | 无载荷 |
-| 换会话清计数 | conversation:switch | 无载荷 |
-| 切深浅色 | theme:change | 无载荷 |
-| 输入变化 | input:change | 自己 input.get；别在这里再 input.set |
-| 页面关闭收尾 | dispose | 无载荷 |
+| 想做的事          | 事件                  | 说明                           |
+| ------------- | ------------------- | ---------------------------- |
+| 首屏渲染 + 气泡按钮绑定 | message:mount       | 会补发；content 可能为空或占位          |
+| 读完整回复 / 切剧情   | message:done        | 会补发                          |
+| 跟字动画          | message:stream      | content 是当前已揭示累计文字，替换显示      |
+| 气泡滚走清定时器      | message:unmount     | 无载荷                          |
+| 换会话清计数        | conversation:switch | 无载荷                          |
+| 切深浅色          | theme:change        | 无载荷                          |
+| 输入变化          | input:change        | 自己 input.get；别在这里再 input.set |
+| 页面关闭收尾        | dispose             | 无载荷                          |
 
 ### 4.4 错误码与限频
 
@@ -172,12 +180,12 @@ ready · message:new · message:done · message:stream · message:mount · messa
 
 ## 5. 存档、缓存与状态变量
 
-| 数据 | 放哪 | 原因 |
-| --- | --- | --- |
-| 跨设备/跨会话进度（档案、计数、背包、地图、好感） | sdk.save | 只有它落服务端 |
-| 本机偏好（字号、行距、面板折叠、音量） | localStorage | 每台设备本来就该不一样 |
-| 图片本体 | localStorage | 塞 save 会让每轮都拖着走；跨设备就把 URL 存 save |
-| 当场状态（滚动、抽屉、草稿） | sdk.cache 或内存 | 刷新就该回初始 |
+| 数据                        | 放哪            | 原因                               |
+| ------------------------- | ------------- | -------------------------------- |
+| 跨设备/跨会话进度（档案、计数、背包、地图、好感） | sdk.save      | 只有它落服务端                          |
+| 本机偏好（字号、行距、面板折叠、音量）       | localStorage  | 每台设备本来就该不一样                      |
+| 图片本体                      | localStorage  | 塞 save 会让每轮都拖着走；跨设备就把 URL 存 save |
+| 当场状态（滚动、抽屉、草稿）            | sdk.cache 或内存 | 刷新就该回初始                          |
 
 - save.get / save.keys 必须 try/catch：瘦预览同步抛 SdkError，不 catch 就废掉整段脚本。
 - save 键 ≤ 64 字符，不能含冒号，值必须可 JSON.stringify；最多 10 个键、set 20 次/分钟。长线多槽位存档应打包进单个版本化对象（如 `slots` + `auto`），避免占满 10 键上限。
@@ -232,7 +240,7 @@ ready · message:new · message:done · message:stream · message:mount · messa
 
 - 会被删：iframe link meta base form object embed。
 - 非白名单标签只删标签，文字保留。
-- **中文尖括号标签会被整个剥掉**：剥壳正则含 \u4e00-\u9fa5。剥壳跑在场景规则之后，所以尖括号块能被规则先替换掉、正常渲染。但凡是直接读气泡 textContent 的路径（pinned 精简条、hydrate 兜底解析、自写脚本读原文），尖括号标记都读不到。信封与字段怎么选见 §7.1：交给 SBK 的原生状态块用方括号，只由卡自己的规则消费的块可以用尖括号信封。
+- **中文尖括号标签会被整个剥掉**：剥壳正则含 \u4e00-\u9fa5。**但剥壳跑在场景规则之后**，所以规则能先把 `<状态>…</状态>` 替换成外壳 HTML、完整保留内层 `[键=值]` 字段；且 `message:done` 的 `payload.content` 保留原始文本。SBK 3.0 已原生同时支持 `<状态>…</状态>` + `[键=值]`（推荐，LLM 极少漏闭标签）与 `[状态]…[/状态]` + `键: 值`，即使退化到裸文本读取也能兜底提取 `[键=值]` 行。
 - HTML 元素上任意 on* 保留（click/hover/input/change/focus 都能用）；**SVG 内 on* 被删**，交互必须套 HTML 壳。
 - **作者自写 data-* 全删**；aria-* 与 role 属性被删（平台限制）；id 撞 document 属性名即删，加前缀。
 - SAFE_FOR_XML 默认开：属性值命中 (--!?|])> 或闭合串会让整条属性消失 → 比较运算符两侧留空格，逻辑别写进属性。
@@ -241,21 +249,17 @@ ready · message:new · message:done · message:stream · message:mount · messa
 
 ### 7.1 协议标记：信封与字段
 
-模型吐的结构符号分两个角色，分开选：
+模型吐的结构符号分两个角色：
 
-| 角色 | 位置 | 默认形态 | 剥壳后 | 谁在读 |
+| 角色 | 位置 | 推荐形态（SBK 3.0 & 自研通用） | 兼容形态 | 剥壳后 |
 | --- | --- | --- | --- | --- |
-| 信封 | 整块首尾 | `<状态>…</状态>` | 标签删掉，文字保留 | 场景规则（靠它定位整块） |
-| 字段 | 块内一行 | `[键=值]` | 原样保留 | 规则、脚本、自研 UI |
-| 信封（SBK 原生） | 整块首尾 | `[状态]…[/状态]` | 原样保留 | SBK.parse（读 textContent 的路径） |
-| 字段（SBK 原生） | 块内一行 | `键: 值` | 原样保留但无边界 | SBK.parse |
-| 行内强调 | 正文 | `【…】` | 原样保留 | 人 |
+| 信封 | 整块首尾 | **`<状态>…</状态>`**（XML，模型极少漏闭标签） | `[状态]…[/状态]` | 规则先消费替换为外壳，玩家不看见标记 |
+| 字段 | 块内一行 | **`[键=值]`**（支持 `[键=数值\|详述]`、`[规则=]` 空值、多条 `[选项=标题\|说明]`） | `键: 值` | 方括号原样存活，规则未命中时脚本仍可兜底解析 |
+| 行内强调 | 正文 | `【…】` | — | 原样保留给人读 |
 
-- 剥壳顺序是「场景规则 → worker 标签剥壳 → DOMPurify」。信封只在第一步可见：规则能匹配，玩家看不到标记；字段在整条链路上都活着，规则没命中时脚本还能按行解析。
-- 默认写法：**外层信封用尖括号，块内字段用方括号**。`<状态>` 只写结构，`[键=值]` 才是数据；信封被剥掉不影响字段。
-- 例外：块要交给 SBK.parse（status 面板、pinned 精简条、hydrate 兜底）或任何读 textContent 的脚本时，信封必须用 `[状态]`，字段写 `键: 值`。SBK 的外壳规则见 sbk.md §4。
-- 字段规则：一行一条，键 1–12 字，值里不出现 `]`；自研解析用 `/^\s*\[([^\]\n]{1,12})\s*[=＝]\s*([\s\S]*)\]\s*$/`。同一块里不要混用 `[键=值]` 与 `键: 值`。
-- 信封名与 `protocolTag`、规则匹配式完全一致；规则写 `/<状态>([\s\S]*?)<\/状态>/`，`expectedMatches` 写 1。
+- 剥壳顺序是「场景规则 → worker 标签剥壳 → DOMPurify」。用 `<状态>…</状态>` 包裹 `[键=值]` 兼顾**模型生成稳定性**（XML 闭标签最稳）与**字段韧性**（方括号不被剥壳）。
+- SBK 3.0 的 `mmd-snap` 规则默认用 `/[<\[【]\s*状态\s*[>\]】]([\s\S]*?)[<\[【]\s*[\/／]\s*状态\s*[>\]】]/g`，同时兼容 `<状态>` 与 `[状态]`；`protocol.js` 原生解析 `[键=值]` 与 `键: 值`，并完整保留中文标点与 1200 字长描写。
+- 字段规则：一行一条，键 1–40 字，值里尽量不出现 `]`；同一块内保持统一写法，不混用 `[键=值]` 与 `键: 值`。
 - 不用 `{{…}}`（平台变量替换）、`<<…>>`（会被拆成两个标签）、反引号（内容原样成文本）。`【】` 只给人读，不进协议。
 
 ## 8. CSS
@@ -314,6 +318,7 @@ statusbar 平台没给任何样式，背景、高度全要自己写；留空则�
    - 明确**未开放**：`recharge`、`sdk-prompt`、`sandbox-lost`、`boot-loading`、登录页。
    - **过滤硬边界**：每条选择器必须直接从精确的开放 `[data-host="…"]` 开始，写平铺 CSS；**原生嵌套、含 `url(` 的声明、以及 `:has()` 会被丢弃**。不能改平台文案、图标、价格、权限或覆盖宿主 `transform` 动画。
    - `summary` 根直接挂在 `.summary-sheet` 上（写 `[data-host="summary"]`，不要写 `[data-host="summary"] .summary-sheet`），正文编辑与锚点层在其内部；`summary-confirm` 与 `persona-confirm` 属于独立树。
+   - 制作期直接用 `mmd_host_style`（或工作台「规则 → 宿主换肤 `[data-host]`」）生成 21 根平铺 CSS 脚手架并实时校验，通过 `sbk.config.json` 的 `hostStyles` 注入构建与预览。
 
 ## 9. 正则机制
 
@@ -354,40 +359,32 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 
 ## 10. 长度契约
 
-| 项 | 上限 / 要求 | 超出后果 |
-| --- | --- | --- |
-| chatVersion | 必须 1 | 非新版聊天页，SDK 与 data-* 全失效 |
-| pageDepth | 固定 2 | 新页不实现，非 2 WARN |
-| 角色名称 | 20 字 | 平台 UI 限制 |
-| statusbar | 200 字 | ERROR |
-| beginning | ≤4000 字（公开发布 ≥200 字） | 平台导入静默截断；构建/公开检查报错 |
-| personality | ≤10000 字 | ERROR |
-| 公开固定传输字符 | 2000–15000 字（含边界） | 仅公开发布审核要求：人设 + 已启用/常驻/100% 概率世界书正文 |
-| scriptName | UI 20 / 源码 200 | 交付按 20 |
-| findRegex | UI 1000 / 源码 4096 | 交付按 1000 |
-| replaceString | 导入 100000 / 编辑器 20000 | 编辑器超限静默拒绝保存整条修改 |
-| imageUrl | 2048 字 | 静默截断 |
-| regex_scripts | 130 条 | ERROR，导入截断 |
-| 世界书标题 / 单条正文 | 标题 ≤20 字 / 正文 ≤3000 字 | 标题超限 WARN；正文超限 ERROR |
+| 项             | 上限 / 要求               | 超出后果                               |
+| ------------- | --------------------- | ---------------------------------- |
+| chatVersion   | 必须 1                  | 非新版聊天页，SDK 与 data-* 全失效            |
+| pageDepth     | 固定 2                  | 新页不实现，非 2 WARN                     |
+| 角色名称          | 20 字                  | 平台 UI 限制                           |
+| statusbar     | 200 字                 | ERROR                              |
+| beginning     | ≤4000 字（公开发布 ≥200 字）  | 平台导入静默截断；构建/公开检查报错                 |
+| personality   | ≤10000 字              | ERROR                              |
+| 公开固定传输字符      | 2000–15000 字（含边界）     | 仅公开发布审核要求：人设 + 已启用/常驻/100% 概率世界书正文 |
+| scriptName    | UI 20 / 源码 200        | 交付按 20                             |
+| findRegex     | UI 1000 / 源码 4096     | 交付按 1000                           |
+| replaceString | 导入 100000 / 编辑器 20000 | 编辑器超限静默拒绝保存整条修改                    |
+| imageUrl      | 2048 字                | 静默截断                               |
+| regex_scripts | 130 条                 | ERROR，导入截断                         |
+| 世界书标题 / 单条正文  | 标题 ≤20 字 / 正文 ≤3000 字 | 标题超限 WARN；正文超限 ERROR               |
 
 导入正则 JSON 顶层恰好 6 键：`chatVersion`、`pageDepth`、`statusbar`、`beginning`、`personality`、`regex_scripts`。出现 `worldbook` / `entries` / `role` / `presentation` 等 → ERROR。`regex_scripts` 为空且 `personality` 空白 → ERROR。公开发布合规、NSFW/SFW 机制与分区规范见 `compliance.md`。
 
-## 11. 交付与人设
+## 11. 交付路线
 
-两条路线：
+两条路线（均要求**新建卡 + 首次保存前选「使用新版」**）：
 
-- **A：v2 整卡**（推荐）。PNG 或 v2 JSON，内含人设、character_book 世界书、data.extensions.regex_scripts。没有手工粘贴步骤。
-- **B：分离式**。6 键正则 JSON + persona 纯文本（JSON 的 personality 导入页不读，必须手工粘贴）+ 可选独立世界书 JSON（根对象只留 entries）。
+- **A：v2 整卡**（推荐）：运行 `mmd_export` 输出 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`，内含人设、`character_book` 世界书、`alternate_greetings` 开场选项与 `data.extensions.regex_scripts`，免手工粘贴。
+- **B：分离式**：`.mmd/regex.json`（走「导入正则」）+ `.mmd/persona.txt`（导入页不读 `personality`，须手工粘贴）+ `.mmd/worldbook.json`（根对象仅 `entries`，走世界书独立导入）。
 
-两条路线都要：新建卡 + 首次保存前选「使用新版」。
-
-人设格式：
-
-- 角色主标签写成 <角色设定 名字：真实角色名>…</角色设定>，开始与闭合标签各自独占一行，严格后开先闭嵌套。
-- 禁 {{char}} / $#char#$ / $#user#$；角色名直接写真名；玩家只用 {{user}}。
-- 禁【章节】方括号标题与 Markdown 标题，一律用成对单行标签。
-- 有界面需求必写 <输出格式>，把模型该吐的标记写清楚。
-- 推荐顺序：<世界观> / <历史背景> / <地图> → <角色设定>（内含基本信息、关系、性格、说话方式、外貌、背景、道具、能力与限制、行为逻辑）→ <养成规则>。
+人设标签格式、指代红线与开场白写法见 [persona-opening.md](persona-opening.md)。
 
 ## 12. CSP
 
@@ -404,38 +401,3 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 - **外部样式表、外部字体、跨源 fetch/XHR 封死**。
 - 外链 https script 是需定向验证的可选通道，固定版本、自行管理顺序与失败。
 - 默认自包含：系统字体栈 + 内联 CSS + SVG 装饰。
-
-## 13. 排查表
-
-| 症状 | 根因 | 修法 |
-| --- | --- | --- |
-| 按钮全不响应、样式对一半 | 不是新页 / chatVersion 没生效 | 新建卡 + 首次保存前选新版 |
-| 顶层 querySelector 全 null | 脚本早于 DOM | DOM 写入搬进事件回调 |
-| 气泡里出现「消息生成中」 | 在 mount 里把 DOM 当回复 | stream 跟字，done 收尾，isReplyText 判别 |
-| 按钮点了没反应 | 事件绑在顶层 | 绑进 message:mount |
-| 预览里整卡不工作、聊天页正常 | save.get/keys 在瘦预览抛错 | try/catch |
-| 预览里效果叠加多份 | 预览反复重装 | 幂等哨兵 |
-| stage.el() 判空恒真 | 关闭时仍返回 DIV | 只用 stage.visible() |
-| 规则匹配不到中文尖括号标记 | 剥壳删掉了尖括号标签 | 规则要在剥壳前命中；要读 textContent 的块把信封改方括号（§7.1） |
-| 长消息里某条规则失效 | 输出预算 volume | 收紧匹配式 |
-| 规则从没生效、调试面板 empty-match | 匹配式能匹配空串 | 量词用 + |
-| beginning 后半段丢了 | 真上限 4000 | 按 4000 卡 |
-| 标签变成文字印在页面上 | 被反引号包住 | 去掉反引号 |
-| 状态栏内容一多被压扁 | flex-shrink:1 | 补 flex-shrink:0 |
-| 颜色淡一档、浮层翻不出气泡 | message-body opacity:.9 | 重置 opacity，浮层换槽位 |
-| HTML 换行缩进全显形 | white-space:pre-line | white-space:normal |
-| 换页面背景没反应 | root 内联 background-image | !important |
-| aria-label 不见了 | 平台限制 | 靠可见文字与点击区 |
-| onclick 比较逻辑失效 | 属性含 ]> | 运算符留空格或逻辑进脚本 |
-| svg 里 onclick 不触发 | SVG 内 on* 被删 | 套 HTML 壳 |
-| 功能栏不刷新 | 功能栏静态 | JS 改 DOM |
-| fetch 外部接口失败 | CSP connect-src self | 数据来自正文 / save / cache / localStorage |
-| 同一件事触发多次 | sdk.on 写进 mount 回调 | 订阅只写脚本体 |
-| data-xxx 不见了 | 净化删作者 data-* | 用 class / id |
-| 事件一次都不触发 | 事件名写错 | 对照 12 个合法名 |
-| 画的东西滚一会儿就没了 | 面板挂气泡 | 挂舞台 |
-| 后面同标记规则永不生效 | 匹配式重复 | 换标记 |
-| 界面那块永远不出现 | 触发串没接上 | 接 statusbar / beginning / 其他 replaceString |
-| message.edit 报错 / 拼 null | 消息未落库没有 serverId | 判空 |
-| 发消息 UNAUTHORIZED | 不是手势当帧 | 点击当帧直接 send |
-| 存档在别人手机上全丢 | 游客存档不迁移 | 别把攒进度做成唯一玩法 |

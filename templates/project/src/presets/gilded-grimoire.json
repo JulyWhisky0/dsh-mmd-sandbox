@@ -1,0 +1,53 @@
+{
+  "name": "鎏金秘典",
+  "palette": {
+    "dark": {
+      "bg": "#120f18",
+      "surface": "#1c1724",
+      "text": "#f5efe6",
+      "muted": "#c2b6cb",
+      "border": "#6d5f80",
+      "accent": "#eab308",
+      "onAccent": "#1c1402",
+      "aiBubble": "#171320",
+      "userBubble": "#251e33",
+      "inputBg": "#1c1724",
+      "inputText": "#f5efe6",
+      "inputBorder": "#eab308"
+    },
+    "light": {
+      "bg": "#faf6ee",
+      "surface": "#ffffff",
+      "text": "#231a2e",
+      "muted": "#5d506b",
+      "border": "#7a6d8a",
+      "accent": "#925c06",
+      "onAccent": "#ffffff",
+      "aiBubble": "#ffffff",
+      "userBubble": "#f5ebd6",
+      "inputBg": "#ffffff",
+      "inputText": "#231a2e",
+      "inputBorder": "#925c06"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "12px", "pad": "13px", "gap": "9px" },
+    "light": { "radius": "12px", "pad": "13px", "gap": "9px" }
+  },
+  "ui": {
+    "dark": { "xp": "#fbbf24", "hp": "#f87171", "mp": "#818cf8" },
+    "light": { "xp": "#b45309", "hp": "#dc2626", "mp": "#4f46e5" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.6 },
+    "light": { "fontSize": 14, "lineHeight": 1.6 }
+  },
+  "decoration": {
+    "dark": { "glow": "8px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}

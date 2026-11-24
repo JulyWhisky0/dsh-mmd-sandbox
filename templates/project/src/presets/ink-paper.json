@@ -1,0 +1,53 @@
+{
+  "name": "墨韵纸笺",
+  "palette": {
+    "dark": {
+      "bg": "#151412",
+      "surface": "#201e1a",
+      "text": "#f2ece1",
+      "muted": "#bfb6a6",
+      "border": "#756d5e",
+      "accent": "#d9a45b",
+      "onAccent": "#1c1305",
+      "aiBubble": "#1b1916",
+      "userBubble": "#28241e",
+      "inputBg": "#201e1a",
+      "inputText": "#f2ece1",
+      "inputBorder": "#d9a45b"
+    },
+    "light": {
+      "bg": "#f8f4ec",
+      "surface": "#fffdf8",
+      "text": "#241f18",
+      "muted": "#615749",
+      "border": "#7d7262",
+      "accent": "#8c5319",
+      "onAccent": "#ffffff",
+      "aiBubble": "#fffdf8",
+      "userBubble": "#efe7d8",
+      "inputBg": "#fffdf8",
+      "inputText": "#241f18",
+      "inputBorder": "#8c5319"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "10px", "pad": "13px", "gap": "9px" },
+    "light": { "radius": "10px", "pad": "13px", "gap": "9px" }
+  },
+  "ui": {
+    "dark": { "xp": "#eab308", "sp": "#4ade80", "hp": "#f87171" },
+    "light": { "xp": "#a16207", "sp": "#15803d", "hp": "#b91c1c" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.65 },
+    "light": { "fontSize": 14, "lineHeight": 1.65 }
+  },
+  "decoration": {
+    "dark": { "glow": "4px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}

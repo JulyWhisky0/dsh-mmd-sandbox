@@ -124,7 +124,7 @@ mmd_content action=singleton_patch singleton=guide pointer=/data/nested/b value=
 mmd_content action=validate
 ```
 
-`record_put` / `singleton_put` / `singleton_patch` 写前校验，失败不落盘。
+`record_put` / `singleton_put` / `singleton_patch` 写前校验，失败不落盘并返回统一错误信封（`{ ok: false, tool, code, message, problems?, hint? }`）；`summary` 返回去重后的紧凑结构（集合数、单例名与视图摘要）。
 
 `schema_set` 先校验新 schema，再用现有数据按新 schema 校验。不兼容时返回 `{ ok:false, written:false, dataProblems }`，schema、数据与 `project.json` 都不写；兼容时才把三者作为一次事务原子写入，没有数据文件时写空数据并切换 schema 模式。
 

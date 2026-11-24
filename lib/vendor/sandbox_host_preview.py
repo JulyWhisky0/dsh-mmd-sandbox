@@ -20,7 +20,7 @@ SUMMARY_BODY = '''<div class="summary-top"><strong class="summary-top-title">剧
 <div class="summary-overlay summary-ov-edit" hidden><div class="summary-edit-header"><button data-summary-back>返回</button><strong>编辑正文</strong></div><div class="summary-ov-body"><textarea class="summary-ov-textarea" aria-label="示例总结正文">本地编辑示例，不向平台写入。</textarea></div></div>
 <div class="summary-overlay summary-ov-anchor" hidden><div class="summary-edit-header"><button data-summary-back>返回</button><strong>添加锚点</strong></div><div class="summary-ov-body"><textarea class="summary-oa-input" aria-label="示例锚点" placeholder="本地锚点示例"></textarea></div></div>'''
 
-# Historical 2026-09-06 content fixtures; ph-* are preview classes, not stable hooks.
+# ph-* are local preview classes, not platform hooks.
 HOST_FIXTURE_CSS = r'''.pano-host-popup[data-host-popup="model"],
 .pano-host-popup[data-host-popup="model-switch"],
 .pano-host-popup[data-host-popup="conversation"],
@@ -138,12 +138,18 @@ HOST_CSS = HOST_FIXTURE_CSS + '''.pano-host-popup{position:fixed;inset:0;z-index
 HOST_SCRIPT = '''<script data-preview-host-controls="1">(function(){
 var D=document,frame=D.querySelector('.pano-frame'),lastFocus=null;
 function all(){return D.querySelectorAll('.pano-host-popup');}
-function node(name){return D.querySelector('.pano-host-popup[data-host-popup="'+name+'"]');}
+function node(name){
+  var el=D.querySelector('.pano-host-popup[data-host-popup="'+name+'"]');
+  if(el)return el;
+  var sheet=D.querySelector('.pano-host-popup [data-host="'+name+'"]');
+  return sheet?sheet.closest('.pano-host-popup'):null;
+}
 function closeOne(name){var el=node(name);if(!el)return false;el.setAttribute('data-open','off');if(lastFocus&&lastFocus.focus)lastFocus.focus();return true;}
 function closeAll(){all().forEach(function(el){el.setAttribute('data-open','off');});if(lastFocus&&lastFocus.focus)lastFocus.focus();}
 function open2(name){var el=node(name);if(!el)return false;lastFocus=D.activeElement;el.setAttribute('data-open','on');var b=el.querySelector('button,textarea');if(b)b.focus();return true;}
 function open(name){closeAll();return open2(name);}
-window.__sbxHostPreview={open:open,open2:open2,closeOne:closeOne,closeAll:closeAll};
+function roots(){var out=[];D.querySelectorAll('.pano-host-popup [data-host]').forEach(function(el){var n=el.getAttribute('data-host');if(n&&out.indexOf(n)<0)out.push(n);});return out;}
+window.__sbxHostPreview={open:open,open2:open2,closeOne:closeOne,closeAll:closeAll,roots:roots};
 D.querySelectorAll('[data-host-close]').forEach(function(b){b.onclick=function(){closeOne(b.getAttribute('data-host-close'));};});
 D.querySelectorAll('[data-host-open2]').forEach(function(b){b.onclick=function(){open2(b.getAttribute('data-host-open2'));};});
 D.querySelectorAll('[data-summary-open]').forEach(function(b){b.onclick=function(){var root=b.closest('[data-host="summary"]');root.querySelector('.summary-ov-'+b.getAttribute('data-summary-open')).hidden=false;};});
@@ -152,8 +158,22 @@ D.querySelectorAll('[data-host-select]').forEach(function(b){b.onclick=function(
 D.querySelectorAll('[data-host-toggle]').forEach(function(b){b.onclick=function(){b.classList.toggle('on');b.textContent=b.classList.contains('on')?'开':'关';};});
 D.querySelectorAll('[data-host-demo-save]').forEach(function(b){b.onclick=function(){b.textContent='本地检查完成（未保存）';};});
 D.addEventListener('keydown',function(e){if(e.key==='Escape')closeAll();});
-window.addEventListener('message',function(e){if(!frame||e.source!==frame.contentWindow)return;var m=e.data;if(!m||m.type!=='mmd-preview-host')return;if(m.action==='open')open(m.name);else if(m.action==='open2')open2(m.name);else if(m.action==='close')closeAll();});
+window.addEventListener('message',function(e){var fromChild=frame&&e.source===frame.contentWindow;var fromParent=window.parent&&window.parent!==window&&e.source===window.parent;if(!fromChild&&!fromParent)return;var m=e.data;if(!m||m.type!=='mmd-preview-host')return;if(m.action==='open')open(m.name);else if(m.action==='open2')open2(m.name);else if(m.action==='close')closeAll();});
 })();</script>'''
+
+
+def inner_host_markup(legacy_markup, host_css, host_diagnostics=None):
+    """Host popup fixtures + filtered [data-host] CSS for standalone inner preview."""
+    import json
+    diag_json = json.dumps(list(host_diagnostics or []), ensure_ascii=False).replace('</', '<\\/')
+    return (
+        '<style data-preview-host-fixture="1">' + HOST_CSS + '</style>' +
+        complete_popups(legacy_markup) +
+        '<style data-preview-host-style="1">' + str(host_css or '') + '</style>' +
+        HOST_SCRIPT +
+        '<script data-preview-host-meta="1">if(window.__sbxHostPreview)window.__sbxHostPreview.diagnostics=' +
+        diag_json + ';</script>'
+    )
 
 
 def split_assets(assets):

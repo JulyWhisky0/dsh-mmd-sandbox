@@ -47,7 +47,7 @@ MMD 导入时按 12 个必需字段写：
 
 - `selective` 不是平台硬要求：校验器只对「蓝灯却 selective=true」告警；绿灯缺省 selective 也能触发。新项目建议显式写 `selective: true`。
 - 单角色卡：该角色的所有条目蓝灯常驻。
-- 多角色卡：角色速览蓝灯，各角色详情绿灯，keys 放全名 / 昵称 / 外号。
+- 多角色卡：角色速览蓝灯，各角色详情绿灯，`key` 放全名 / 昵称 / 外号。
 - 文风约束：蓝灯，放 after_char；不使用 ↑AT。
 
 ## 4. 写作与预算
@@ -67,7 +67,7 @@ MMD 导入时按 12 个必需字段写：
 - position 4（at_depth）可用：它把条目压到最近对话的指定深度，适合需要贴着当前场景注入的条目；代价是可能打断对话流，depth 越大越靠近当前消息。默认 depth=0；确需贴近时显式写 depth，不要把它当禁用项。
 - 校验器接受 position 4 / depth 4；真正的取舍是注入位置和 token 预算，不是“MMD 不允许”。
 - order 越大越靠后注入；同类条目保持稳定顺序，不要频繁重排。
-- 绿灯 keys 用英文逗号分隔，覆盖全名、昵称、外号；不要只写一个字。
+- 绿灯 `key`（主关键词）覆盖全名、昵称、外号（用工具写时传数组或英文逗号分隔字符串均可，写回统一存为 JSON 字符串）；不要只写一个字。
 
 ## 6. 交付
 
@@ -76,20 +76,23 @@ MMD 导入时按 12 个必需字段写：
 - **不能进 6 键正则 JSON**：出现 entries / worldbook / world_book / lorebook / lore_book / characterBook / character_book → ERROR。
 - 若世界书导入失败，兜底是压进 personality（会吃 10000 字额度）。
 
-## 7. 校验
+## 7. 校验与读写工具
 
-    python validate.py <worldbook.json> --type worldbook --platform mmdsandbox
-
-要求 0 error。标题超 20 字在沙盒是 WARN；content 空、entries 空、字段类型错是 ERROR。校验器不检查 `selective` 是否缺失、也不禁止 position 4；这些是写作约定，不是平台硬门禁。
-## 8. 读写工具
+优先通过插件工具读写并校验，避免手改 JSON 破坏格式：
 
      mmd_worldbook(action="summary", slug=...)
      mmd_worldbook(action="get", slug=..., comment="角色：莉娅")
      mmd_worldbook(action="put", slug=..., comment="角色：莉娅", entry={...})
+     mmd_worldbook(action="put_many", slug=..., entries=[{comment:"...", content:"...", constant:true}, ...])
+     mmd_worldbook(action="delete", slug=..., comment="角色：莉娅")
      mmd_worldbook(action="keys", slug=..., comment="角色：莉娅", keys='["莉娅","Lia"]')
      mmd_worldbook(action="lint", slug=...)
+     mmd_check(slug=..., build=true, publish=true)
 
-- put 省略的字段按官方导出默认值补齐：`disable=false`、`constant=false`、`position=4`、`depth=4`、`role=0`、`probability="100.00"`、`key="[]"`、`keysecondary="[]"`、`content=""`。
-- 新条目的 uid 自动取当前最大值 +1；写回统一为对象 map。
-- keys 接受 JSON 数组文本或英文逗号分隔；写回时统一成 JSON 字符串。
-- lint 是启发式检查：绿灯 key 没有出现在人设/开场白/世界书/内容/规则文本里时给 WARN；它不知道未来对话，别把 WARN 当硬错误。
+- `put_many` 一次原子写入多条世界书，并立即返回更新后的 `total`、`enabledCount`、`constantCount` 与 `constantChars`。
+
+- `summary` 返回总条目数、`enabledCount`、`constantCount`、`constantChars`（计入公开发布固定传输的常驻有效字数）及每条的 `disable`、`probability`、`countsTowardFixedTransmission`，方便直接核算 2000–15000 预算。
+- `put` / `put_many` 省略的字段按官方导出默认值补齐：`disable=false`、`constant=false`、`position=4`、`depth=4`、`role=0`、`probability="100.00"`、`key="[]"`、`keysecondary="[]"`、`content=""`（若误传 `keys`/`secondary_keys` 会自动归一到 `key`/`keysecondary`）；默认返回紧凑元数据（不回显整段长 `content`，需回显时传 `verbose=true`）。
+- 新条目的 `uid` 自动取当前最大值 +1；写回统一为对象 map；`keys` 接受 JSON 数组文本或英文逗号分隔，写回统一为 JSON 字符串。
+- `lint` 是启发式检查：绿灯 key 没有出现在人设/开场白/世界书/内容/规则文本里时给 WARN；它不知道未来对话，别把 WARN 当硬错误。
+- `mmd_check` 内置 `validate.py` 与单条 3000 字上限校验，要求 0 error（标题超 20 字在沙盒是 WARN；`content` 空、`entries` 空、字段类型错是 ERROR）。

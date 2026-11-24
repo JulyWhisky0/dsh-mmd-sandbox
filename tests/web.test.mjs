@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
-import { registerWeb } from '../lib/web/server.mjs'
+import { registerWeb, routeAuthPolicy } from '../lib/web/server.mjs'
 import { initProject } from '../lib/engine/project.mjs'
 
 // 一个真实的本机 HTTP 服务：registerWeb 只需要 ctx.effect / ctx.get /
@@ -28,16 +28,17 @@ let token = ''
 let shellHtml = ''
 let cookie = ''
 let webApi = null
+let registeredRoute = null
 const savedWebUrl = process.env.DSH_WEB_URL
 
 function fakeCtx() {
-  const box = { handler: null }
+  const box = { handler: null, route: null }
   return {
     box,
     ctx: {
       effect(fn) { fn() },
       get() { return null },
-      webServer: { register(def) { box.handler = def.handler; return () => {} } }
+      webServer: { register(def) { box.route = def; box.handler = def.handler; return () => {} } }
     }
   }
 }
@@ -67,6 +68,7 @@ before(async () => {
   delete process.env.DSH_WEB_URL
   const { ctx, box } = fakeCtx()
   webApi = registerWeb(ctx, { root })
+  registeredRoute = box.route
   server = http.createServer((req, res) => {
     Promise.resolve(box.handler(req, res)).catch((error) => {
       if (!res.headersSent) { res.writeHead(500); res.end('test handler failed') }
@@ -461,4 +463,84 @@ test('publish / artwork-groups / export 接口与 v2 产物下载', async () => 
   const getJpg = await request('/mmd/api/project/' + slug + '/cover?token=' + token)
   assert.equal(getJpg.status, 200)
   assert.equal(getJpg.headers['content-type'], 'image/jpeg')
+})
+
+
+test('host-styles API：查询目录、生成 21 根脚手架、实时校验与保存', async () => {
+  const slug = 'host-web-card'
+  initProject(root, { slug, name: '宿主样式接口卡', accent: '#33aa99' })
+  const headers = { cookie, 'content-type': 'application/json' }
+
+  const initRes = await request('/mmd/api/project/' + slug + '/host-styles', { headers: { cookie } })
+  assert.equal(initRes.status, 200)
+  assert.equal(initRes.json.ok, true)
+  assert.equal(initRes.json.enabled, false)
+  assert.equal(initRes.json.catalog.totalRoots, 21)
+
+  const scafRes = await request('/mmd/api/project/' + slug + '/host-styles', {
+    method: 'POST', headers, body: { mode: 'scaffold', preset: 'all' }
+  })
+  assert.equal(scafRes.status, 200)
+  assert.equal(scafRes.json.enabled, true)
+  assert.equal(scafRes.json.styledRoots.length, 21)
+
+  const valBad = await request('/mmd/api/project/' + slug + '/host-styles', {
+    method: 'POST', headers, body: { mode: 'validate', css: '[data-host="recharge"] { color: red; }' }
+  })
+  assert.equal(valBad.status, 200)
+  assert.equal(valBad.json.ok, false)
+  assert.ok(valBad.json.problems.some((p) => p.code === 'host-css-root'))
+
+  const saveOff = await request('/mmd/api/project/' + slug + '/host-styles', {
+    method: 'POST', headers, body: { css: '[data-host="summary"] { background: #222; }\n', enabled: false }
+  })
+  assert.equal(saveOff.status, 200)
+  assert.equal(saveOff.json.enabled, false)
+  assert.deepEqual(saveOff.json.styledRoots, ['summary'])
+})
+
+
+test('sbk-config API：读写 modes.choices、collapsible 与 assets 模式', async () => {
+  const slug = 'sbk-cfg-web-card'
+  initProject(root, { slug, name: 'SBK 配置接口卡' })
+  const headers = { cookie, 'content-type': 'application/json' }
+
+  const g1 = await request('/mmd/api/project/' + slug + '/sbk-config', { headers: { cookie } })
+  assert.equal(g1.status, 200)
+  assert.equal(g1.json.ok, true)
+  assert.equal(g1.json.config.assets, 'auto')
+
+  const p1 = await request('/mmd/api/project/' + slug + '/sbk-config', {
+    method: 'POST', headers,
+    body: {
+      modes: { status: true, chrome: true, pinned: false, choices: true },
+      schema: { collapsible: true, collapsed: false },
+      choices: { tag: '选项', title: '可选行动', layout: 'grid', sendMode: 'confirm', collapsible: true }
+    }
+  })
+  assert.equal(p1.status, 200)
+  assert.equal(p1.json.config.modes.choices, true)
+  assert.equal(p1.json.config.schema.collapsible, true)
+  assert.equal(p1.json.config.choices.layout, 'grid')
+  assert.equal(p1.json.config.choices.sendMode, 'confirm')
+})
+
+test('DSH WebServer auth 策略：回环返回 anonymous，非回环返回 required', () => {
+  assert.equal(registeredRoute && registeredRoute.auth, routeAuthPolicy)
+  assert.equal(routeAuthPolicy({ headers: { host: '127.0.0.1' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: { host: '127.0.0.1:61030' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: { host: 'localhost' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: { host: 'LOCALHOST:3000' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: { host: '::1' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: { host: '[::1]' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: { host: '[::1]:3000' } }), 'anonymous')
+  assert.equal(routeAuthPolicy({ headers: new Headers({ Host: '127.0.0.1:3080' }) }), 'anonymous')
+
+  assert.equal(routeAuthPolicy({ headers: { host: 'dsh.example.com' } }), 'required')
+  assert.equal(routeAuthPolicy({ headers: { host: '192.168.1.9:3000' } }), 'required')
+  assert.equal(routeAuthPolicy({ headers: { host: '[::1].evil.com' } }), 'required')
+  assert.equal(routeAuthPolicy({ headers: { host: '127.0.0.1:notaport' } }), 'required')
+  assert.equal(routeAuthPolicy({ headers: new Headers({ Host: 'remote.example.com:8443' }) }), 'required')
+  assert.equal(routeAuthPolicy({ headers: {} }), 'required')
+  assert.equal(routeAuthPolicy(null), 'required')
 })

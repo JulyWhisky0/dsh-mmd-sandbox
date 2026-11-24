@@ -1,130 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-r"""build_sbk.py —— SBK（MMD 沙盒模式基座）生成器。
+r"""build_sbk.py —— SBK 3.0 构建器（将声明式 sbk.config.json 编译为 MMD 沙盒 6 键正则 JSON）。
 
-把声明式 `sbk.config.json` 编译成**可直接导入 MMD 创卡页**的 6 键正则 JSON。
-历史依据：`资料/基座事实卡.md`（下称"事实卡"）；主题变量和宿主 CSS 另对齐 scripts 下的契约。
+用法：
+  python build_sbk.py sbk.config.json --out dist/regex.json
+  python build_sbk.py sbk.config.json --out dist/regex.json --verbose
+  python build_sbk.py sbk.config.json --out dist/regex.json --no-strip-comments
 
-用法
-----
-    python build_sbk.py sbk.config.json --out dist/sbk.json
-    python build_sbk.py sbk.config.json --out dist/sbk.json --verbose
-    python build_sbk.py sbk.config.json --out dist/sbk.json --no-strip-comments
-
-产出可再用仓库里的 skill 校验器复核（本脚本**不修改**它）：
-    python validate.py dist/sbk.json --type regex --platform mmdsandbox
-
-长度证据与保守门禁：
-  1. 沙盒源码归一常量为 beginning/name/regex/content = 4000/200/4096/100000；
-     创卡页 UI 显示 name/regex/content = 20/1000/20000。
-     `replaceString` 的编辑器 20000 拒存与导入 100000 双路径已确证；name/findRegex
-     是否存在同样双路径、超限如何失败仍待验证。本生成器对后两者按 UI 值告警、超过
-     源码观察值保守报错，并始终执行不可调高的 `MAX_SOURCE_RULE=18000` 最终门禁。
-  2. 两条对本基座产出的**误报**（均为 WARN，可忽略）：
-     - `findRegex 含独立保留字 css`：命中的是标记名 `{{sbk-css}}`。该标记是 plan.md 2.1
-       冻结的规则布局，不改。
-     - `含全局 CSS *{}`：命中的是 base.css 里 `.sbk-host, .sbk-host * { box-sizing }`,
-       已被 `.sbk-host` 作用域限定，并非全局选择器。校验器的正则
-       `(?:^|[\}\;\s>])\*\s*\{` 会把后代组合子前的 `*` 误判为全局。
-
-配置字段（JSON 不支持注释，故在此说明；示例见 sbk.config.example.json）
-------------------------------------------------------------------
-必填：
-  assetDir      str   基座源码目录（相对 config 文件所在目录），默认 "sbk"
-  beginning     str   开场白正文；若含状态块（供气泡面板渲染）需与 persona 约定一致
-  statusbar     str   功能栏字段。chrome/pinned 任一开启即必须包含 markers.hud（默认 "{{hud}}"）
-选填：
-  personality   str   人设文本（导入页不读该字段，仅随 JSON 归档）
-  chatVersion   int   必须 1（缺省即 1）
-  pageDepth     int   固定 2（缺省即 2）
-  theme         obj   【作者基线】主题 token。{dark:{...},light:{...}} 或扁平（两套同值）
-                      语义名见 theme.js MAP；也可直给 --chat-* / --sbk-*
-                      🚨 2.1 起它【不再】编译进静态 sbk-css，而是经 boot 信封下发给
-                      theme.js 作合成的最底层。理由见「主题所有权」一节。
-  presets       list|obj  六维风格包。路径数组 ["presets/素雅阅读.json", …]（相对本配置
-                      所在目录）或内联映射 {"包名":{六维…}}。六维键恰好
-                      palette/layout/ui/font/cohesion/decoration，每维必须【双侧完整】
-                      给 dark 与 light。生成器编译成 theme.register 可消费的
-                      {tokens, tune} 并放进 boot 信封；只下发本卡列出的包。
-  preset        str   默认风格包名（须在 presets 里）。玩家挑过后存档优先。
-  hostStyles    list  可选宿主 CSS 路径数组（相对配置目录），严格校验后输出独立静态 style
-                      规则。制作期宿主皮肤不受阅读主题开关控制，不承诺动态跨宿主联动。
-  modes         obj   {status:bool, chrome:bool, pinned:bool}，默认 true/true/false。
-                      🚨 2.0 语义（设计文档第二节）：三者【职责不同】，不是同一份数据的多个渲染器。
-                        status = 气泡内状态面板（唯一的状态数据渲染器，原 snapshot）
-                        chrome = 功能栏入口按钮组，【不渲染业务数据】
-                        pinned = 功能栏常驻精简条，只显示 pinnedFields 的 1..3 项
-                      1.0 的 {hud, snapshot} 是「两个渲染器渲染同一份 schema」，示例配置
-                      两个都开 → 实机截图里出现两个一模一样的状态面板。旧键仍被接受：
-                      snapshot→status；hud=true→pinned 并告警（形态不等价，见 normalize_config）
-  statusRenderer str  "sbk"（默认，SBK 自己渲染气泡内状态面板）或 "custom"（卡自己渲染协议块）。
-                       custom 是【声明】不是渲染器：声明后跳过 SBK 的双模接缝检查（B1/B2 假定
-                       hydrate 是唯一渲染者，卡自管时不成立），必须搭配 modes.status=false，
-                       否则就是 SBK hydrate 与卡侧渲染双写。SBK 的 hud/pinned 不受影响。
-  pinnedFields  list  精简条字段名，1..3 项。modes.pinned 开启时必填，且须是 schema.fields 里的 key
-  schema        obj   状态栏 schema，原样传给 SBK.ui.snapshot（经 SBK.boot 归一化）
-  protocolTag   str   数据协议块标签名，默认 "状态"
-                      SBK 自己的状态块用方括号 [状态]…[/状态]：§5.4 的剥壳正则会把
-                      <状态> 这类中文尖括号标签整个删掉。剥壳跑在正则管线【之后】，
-                      所以规则能先消费尖括号块；但凡从气泡 textContent 读标记的路径
-                      （hydrate 兜底、pinned、自写脚本）标记已经没了，SBK 属于这一类。
-                      只由卡自己的规则消费、自研 UI 渲染的块可以用 <状态> 信封 +
-                      内层 [键=值] 字段，解析不能依赖信封（见 knowledge/platform.md §7.1）。
-                      正则里方括号是元字符，必须写 /\[状态\]([\s\S]*?)\[\/状态\]/
-  hostId        str   功能栏宿主容器 id，默认 "sbk-hud"（chrome 与 pinned 共用）
-  markers       obj   五个固定规则的触发串，键 css/core/ui/hud/boot
-  sceneRules    list  场景规则；每项 {scriptName, findRegex, replaceString,
-                      expectedMatches?(int,默认1), allowNonWhitelistTags?(bool)}
-  idBase        int   规则 id 起始负数，默认 -1（依次 -1,-2,…）
-  splitThreshold int  脚本自动拆条阈值，默认 18000（编辑器上限 20000 留 2000 余量）
-  assets        list|str 可选：运行时模块装配。数组 = 模块白名单（src/sbk 下的文件名），
-                      只打包白名单里的模块 + 它们的依赖闭包（表见 ASSET_DEPS），其余
-                      模块完全不进正则；字符串 "auto" = 按 modes（status/chrome/pinned）
-                      推导本次真正启用的模块，再补依赖闭包。sbk-css 与 sbk-boot 恒在。
-                      省略该字段 = 全量 19 个模块。示例：
-                      ["core.js","core-store.js","core-boot.js","ui.js","ui-panel.js"]
-                      或 "auto"（新项目模板默认；关掉 modes 后构建会自动缩小运行时）
-
-主题所有权（2.1 / 审计报告高风险 1）
-------------------------------------
-1.0 有**两条**主题通道：本生成器把 `config.theme` 永久编译进静态 `sbk-css`，`theme.js`
-又写 `#sbk-theme-vars`。后果是 `prefs.enabled(false)` 只清得掉动态那条，静态覆写还在 →
-「关闭美化＝完全跟随平台」不成立，`preset` / `reset` / native 的优先级也无法证明。
-
-2.1 起**只有 `theme.js` 写主题**：
-  · `sbk-css` 只装 `base.css` 骨架（无 `[data-theme=…]` 覆写块）；
-  · `config.theme` 经 boot 信封下发，作合成的最底层「作者基线」；
-  · 最终样式 = author base + 选中的 preset + per-mode overrides，一个 `<style>` 承载。
-
-hostStyles 是独立的制作期宿主 CSS 通道，不由 theme.js 写入或撤销。启用该配置后，设置
-面板明确把开关命名为「阅读主题」并说明静态宿主皮肤不受控制。没有该配置时保持原语义。
-
-boot 信封形如 `{"v":2, "base":…, "presets":{…}, "preset":"…"}`，走 `o.theme` 这一个键。
-之所以搭这趟车：`core.js` 只有 `if (o.theme) SBK.theme.apply(o.theme)` 一条主题接线，
-而本工作包不改 `core.js`。信封**恒为非空对象**，故 `modes.chrome` 无论真假，boot 都会
-把主题层 start 一次（1.0 关掉 chrome 就没人读偏好存档，玩家上次的字号开局不生效）。
-
-自动拆条与安全门禁
---------------------
-生成器按 `ASSET_ORDER` 的固定顺序装载 19 个完整经典脚本模块：
-`core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → protocol.js →
-hud.js → hud-render.js → ui.js → ui-panel.js → ui-nav.js → ui-icon.js → ui-fan.js →
-ui-dock.js → ui-bubble.js → ui-inject.js → ui-codex.js → ui-map.js → ui-stage.js`。
-
-省略 `assets` 时全量打包 19 个内置模块；写了白名单或 "auto" 则只打包
-「装配计划 ∪ 依赖闭包 ∪ {core-boot.js}」，顺序仍取 ASSET_ORDER（见 resolve_assets）。
-"auto" 只推导内置模式：status 需要 protocol/hud/hud-render，pinned 需要 protocol，
-chrome 需要 ui-dock/theme-panel；ui-inject/ui-codex/ui-map/ui-stage 与 ui-bubble 属于
-作者按需调用的扩展组件，不自动加入。卡自己写脚本调 SBK.ui.* 时仍应显式列 assets。
-
-超过 `splitThreshold` 时只按连续的完整 IIFE 文件边界装箱，规则名变为 `sbk-core-N` /
-`sbk-ui-N`，每条拿唯一 slash marker；数组顺序就是运行时装载顺序。绝不从函数或字符串
-中间切脚本。`MAX_SOURCE_RULE=18000` 是不可调高的最终规则门禁：单模块、boot、场景规则
-任何一条超过它都直接 ERROR，必须拆源码/配置，不能让超限文件独占一条或提高阈值绕过。
-所有长度/预算按 UTF-16 单位计量。hostStyles 按完整 CSS 规则边界拆分，保留 @media；
-宿主 CSS 严格校验和最终 18000 门禁不受调试参数 --force 绕过。
-
-退出码：0 全绿（可能有 warn）／1 有 error（不写出文件）／2 配置或 IO 错误。
+构建约定：
+  · 按 ASSET_ORDER 与 ASSET_DEPS 解析模块闭包（支持 assets: "auto" 或显式白名单，共 27 个 JS 模块 + base.css）。
+  · 单条规则（含模块、sbk-boot、hostStyles、sceneRules）经剥注释与标签包裹后严格执行 MAX_SOURCE_RULE = 18000（UTF-16 码元）上限；脚本组超 splitThreshold 时按完整 IIFE 文件边界自动拆分为 sbk-core-N / sbk-ui-N。
+  · 主题由 theme.js 单一接管（base.css 仅提供结构骨架，theme / presets / preset 通过 boot 信封下发）；hostStyles 经 [data-host] 白名单校验后独立产出静态样式规则。
+  · 退出码：0 成功 / 1 校验失败（不写文件） / 2 参数或 IO 错误。
 """
 
 import argparse
@@ -138,7 +25,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-# ---------------------------------------------------------------- 事实卡 §6 常量
+# ---------------------------------------------------------------- 常量
 # 源码归一观察值。超过时为防裁切或拒存保守判 ERROR；只有 content 的导入路径已确认到 100000。
 HARD = {
     "beginning": 4000,
@@ -156,11 +43,11 @@ UI_SOFT = {
     "content": 20000,
 }
 
-# 事实卡 §5.2 输出预算：budget = max(262144, 输入文本长度 × 4)，按条规则累计所有匹配。
+# 输出预算：budget = max(262144, 输入文本长度 × 4)，按条规则累计所有匹配。
 # 超限 → 整条规则回滚（页面上完全不生效，只留告警）。
 BUDGET_FLOOR = 262144
 
-# 事实卡 §5.4 worker 侧标签白名单（逐字清单）。非白名单标签被正则剥壳，文字保留。
+# worker 侧标签白名单（逐字清单）。非白名单标签被正则剥壳，文字保留。
 WORKER_TAGS = set("""
 p b a div span h1 h2 h3 h4 h5 h6 ul li ol strong em br img pre font i button
 table th tr td input textarea label select option video script user summary
@@ -171,11 +58,11 @@ linearGradient radialGradient stop clipPath title style
 # `user` 在 worker 白名单里但不是真 HTML 元素，DOMPurify 默认白名单不含它 → 取交集后仍被剥。
 DOMPURIFY_MISSING = {"user"}
 
-# 事实卡 §5.5 SAFE_FOR_XML：属性值命中即【整条属性被删】，且早于 forceKeepAttr。
+# SAFE_FOR_XML：属性值命中即【整条属性被删】，且早于 forceKeepAttr。
 # 实测 title="a[0] > 1"（有空格）完整保留 → 只拦无空格的危险形态。
 SAFE_FOR_XML_RE = re.compile(r"((--!?|\])>)|</(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)", re.I)
 
-# 事实卡 §2 CSP：作者开这三类被 meta frame-src/form-action/object-src 'none' 封死。
+# CSP：作者开这三类被 meta frame-src/form-action/object-src 'none' 封死。
 CSP_BANNED_TAGS = ("iframe", "form", "object", "embed")
 
 DEFAULT_MARKERS = {
@@ -197,19 +84,20 @@ DEFAULT_MARKERS = {
 # 成旧的功能栏按钮排（正是「设置按钮镶嵌在页面里」那个观感问题）。
 # 三个扩展组件（inject/codex/map）只依赖 core + ui kit(+nav/icon)，互不依赖，可单独裁剪。
 CORE_ASSETS = ("core.js", "core-store.js", "core-boot.js", "theme.js", "theme-panel.js")
-UI_ASSETS = ("protocol.js", "hud.js", "hud-render.js", "ui.js", "ui-panel.js",
+UI_ASSETS = ("protocol.js", "hud.js", "hud-render.js", "hud-rich.js", "ui.js", "ui-panel.js",
              "ui-nav.js", "ui-icon.js", "ui-fan.js", "ui-dock.js", "ui-bubble.js",
+             "ui-feedback.js", "ui-choices.js",
              "ui-inject.js", "ui-codex.js", "ui-map.js",
+             "ui-wizard.js", "ui-roster.js", "ui-mods.js", "ui-gallery.js", "ui-ledger.js",
              "ui-stage.js")
 ASSET_ORDER = CORE_ASSETS + UI_ASSETS
 
-# "auto" 装配的最低集合：只覆盖内置 modes 实际会走到的模块。扩展组件（inject/codex/
-# map/stage/bubble）不自动加入——它们只有在卡自己的脚本/配置里被调用时才有意义，
-# 构建期无法从 modes 推断。卡自己调 SBK.ui.* 时仍应写显式 assets。
+# "auto" 装配的最低集合：只覆盖内置 modes 与声明式 components 实际会走到的模块。
 AUTO_BASE_ASSETS = ("core.js", "core-store.js", "core-boot.js", "theme.js")
-AUTO_STATUS_ASSETS = ("protocol.js", "hud.js", "hud-render.js")
+AUTO_STATUS_ASSETS = ("protocol.js", "hud.js", "hud-render.js", "hud-rich.js")
 AUTO_PINNED_ASSETS = ("protocol.js",)
 AUTO_CHROME_ASSETS = ("theme-panel.js", "ui-dock.js")
+AUTO_CHOICES_ASSETS = ("ui-choices.js", "ui-feedback.js")
 
 # ---------------------------------------------------------------- 依赖闭包
 # 每个模块「少了就跑不起来 / 只剩空壳」的直接依赖。这张表是手工维护的显式契约，依据是各
@@ -217,7 +105,7 @@ AUTO_CHROME_ASSETS = ("theme-panel.js", "ui-dock.js")
 # 构建期不执行任何模块，所以只能靠表 + 注释维持准确。
 #
 # assets 白名单写多少都行：resolve_assets 沿这张表反复展开到不动点，把补齐的模块记进
-# 「bundled N/19, auto: …」。新增/删除模块时必须同步本表，否则 check_asset_table() 直接
+# 「bundled N/27, auto: …」。新增/删除模块时必须同步本表，否则 check_asset_table() 直接
 # 抛错，构建起不来。
 #
 # 收录口径（重要，别把表撑成全量）：
@@ -246,6 +134,8 @@ ASSET_DEPS = {
     "hud.js": ("core.js", "protocol.js"),
     # hud-render.js —— 顶层守卫 SBK._hudKit（hud.js 导出）。
     "hud-render.js": ("core.js", "hud.js"),
+    # hud-rich.js —— 3.0 富状态控件（hero/gauge/quote/choices/checklist/grid）。
+    "hud-rich.js": ("core.js", "hud.js", "hud-render.js"),
     # ui.js —— 只依赖 core，负责建 SBK._uiKit（后面所有 ui-* 的门面）。
     "ui.js": ("core.js",),
     # ui-panel.js —— 顶层守卫 SBK._uiKit。
@@ -258,12 +148,22 @@ ASSET_DEPS = {
     "ui-fan.js": ("core.js", "ui.js"),
     # ui-bubble.js —— 顶层守卫 SBK._uiKit。
     "ui-bubble.js": ("core.js", "ui.js"),
+    # ui-feedback.js —— 轻提示 toast 与底部操作表 sheet，依赖 core + ui。
+    "ui-feedback.js": ("core.js", "ui.js"),
+    # ui-choices.js —— 气泡内选项栏，依赖 core + ui（ui-feedback 为可选增强）。
+    "ui-choices.js": ("core.js", "ui.js"),
     # ui-inject.js —— 顶层守卫 SBK._uiKit。
     "ui-inject.js": ("core.js", "ui.js"),
     # ui-codex.js —— _uiKit + ui-nav（layout=nav 时取 SBK.ui.nav；缺了 warn 并退平铺网格）。
     "ui-codex.js": ("core.js", "ui.js", "ui-nav.js"),
     # ui-map.js —— _uiKit；实测全文不引用 SBK.ui.nav（旧文档说法已更正），不收 nav。
     "ui-map.js": ("core.js", "ui.js"),
+    # 3.0 扩展组件：开局向导 / NPC 花名册 / 世界 Mod 控台 / CG 画廊 / 多页签账本。
+    "ui-wizard.js": ("core.js", "ui.js", "ui-feedback.js"),
+    "ui-roster.js": ("core.js", "ui.js", "ui-feedback.js"),
+    "ui-mods.js": ("core.js", "ui.js", "ui-feedback.js"),
+    "ui-gallery.js": ("core.js", "ui.js"),
+    "ui-ledger.js": ("core.js", "ui.js", "ui-feedback.js"),
     # ui-stage.js —— 顶层守卫 SBK._uiKit。
     "ui-stage.js": ("core.js", "ui.js"),
     # ui-dock.js —— 顶层守卫 SBK._uiKit；抽屉面要 SBK.ui.panel（缺 → surface 为 null，
@@ -389,7 +289,7 @@ def _safe_project_input(raw, base_dir, diag, where, label, roots=None, require_f
 
 
 # ---------------------------------------------------------------- 剥注释
-# plan.md 已裁决第 1 条：生成时剥注释，仓库保留带注释源码。
+# 生成时剥注释，仓库保留带注释源码。
 # 最终 18000 门禁独立于平台宽路径，确保生成规则可在编辑器中维护。
 
 _REGEX_OK_AFTER = re.compile(r"[(,=:\[!&|?{};+\-*%~^<>]$")
@@ -555,7 +455,7 @@ def node_check(js, diag, where):
 # ---------------------------------------------------------------- 单项校验器
 
 def check_module_syntax(text, diag, where):
-    """事实卡 §3：内联脚本经 (0,eval) 按经典脚本执行，type=module 被接受但仍按经典跑
+    """内联脚本经 (0,eval) 按经典脚本执行，type=module 被接受但仍按经典跑
     → 顶层 import/export 必报错。"""
     if re.search(r"^\s*import\s+[\w{*'\"]", text, re.M) or re.search(r"^\s*import\s*\(", text, re.M):
         diag.err(where, "含 import 语句——内联脚本按经典脚本执行（§3），import 必报错。改用 IIFE。")
@@ -564,7 +464,7 @@ def check_module_syntax(text, diag, where):
 
 
 def check_csp(text, diag, where):
-    """事实卡 §2 CSP 边界。注意：图片外链 https 是允许的（img-src https:），不要误报。"""
+    """CSP 边界。注意：图片外链 https 是允许的（img-src https:），不要误报。"""
     # 外部样式表 / 外部字体：style-src 无 https:、font-src 交集后仅 'self' → 封死
     if re.search(r"@import\s+(url\()?['\"]?https?:", text, re.I):
         diag.err(where, "含 @import 外部样式表——CSP style-src 无 https:（§2），封死。")
@@ -589,7 +489,7 @@ def check_csp(text, diag, where):
 
 
 def check_sanitize(text, diag, where):
-    """事实卡 §5.5 DOMPurify 关键行为。"""
+    """DOMPurify 关键行为。"""
     # 自写 data-* 全删（实测 data-mine → null）。平台自己的 data-chat/data-slot 由 Vue 创建，
     # 从未进净化器 → 作为【选择器】读它们是合法的，只有【自己写属性】才被删。
     for m in re.finditer(r"<[a-zA-Z][^>]*?\s(data-[\w-]+)\s*=", text):
@@ -630,7 +530,7 @@ def check_sanitize(text, diag, where):
 
 
 def check_tags(text, diag, where, allow_non_whitelist=False):
-    """事实卡 §5.4：worker 白名单 ∩ DOMPurify 才是真相。非白名单标签被正则剥壳，文字保留。"""
+    """worker 白名单 ∩ DOMPurify 才是真相。非白名单标签被正则剥壳，文字保留。"""
     if allow_non_whitelist:
         return
     # <style>/<script> 装卡时被抽走，不参与标签检查
@@ -650,7 +550,7 @@ def check_tags(text, diag, where, allow_non_whitelist=False):
 
 
 def classify_pattern(find_regex):
-    """复刻事实卡 §5.1 worker 的 p()：trim → 剥首尾反引号 → /…/flags 否则字面量。
+    """复刻worker 的 p()：trim → 剥首尾反引号 → /…/flags 否则字面量。
 
     返回 (kind, body, flags)，kind ∈ {'empty','slash','literal','bad-regex'}。
     """
@@ -691,7 +591,7 @@ def zero_width_hazard(find_regex):
     两类隐患要分开说，因为成因不同：
     - empty-match：匹配式**能匹配空串** → replace() 在每个位置都插一次 → 输出爆量 →
       `i.length>a` 成立 → 整条规则回滚并打 `empty-match` 标签（§5.2 逐字逻辑）。
-    - degenerate：`/(?!)/` 这类**恒失败**的零宽写法。plan.md 2.1 与硬约束明令禁止拿它当
+    - degenerate：`/(?!)/` 这类**恒失败**的零宽写法。与硬约束明令禁止拿它当
       「永不匹配」。⚠ 按 worker 源码它其实一次都不匹配、不会触发回滚，
       但仍统一按 ERROR 拦：约定是用「正文里不会出现的字面标记」，
       可读性与可校验性都更好，且不必赌宿主侧那一层额外处理的行为。
@@ -707,7 +607,7 @@ def zero_width_hazard(find_regex):
 
 
 def matches_empty(find_regex):
-    """事实卡 §5.2：匹配式能匹配空串 → 每个位置都插一次 → empty-match 告警 → 整条规则回滚。
+    """匹配式能匹配空串 → 每个位置都插一次 → empty-match 告警 → 整条规则回滚。
 
     返回 True/False/None（None = 无法判定）。
     """
@@ -735,7 +635,7 @@ def matches_empty(find_regex):
 
 
 def estimate_budget(rule, input_len, expected_matches, diag, where):
-    """事实卡 §5.2 输出预算估算。
+    """输出预算估算。
 
     budget = max(262144, 输入文本长度 × 4)；按条规则**累计所有匹配**的输出。
     超限 → 整条规则回滚（页面上完全不生效，只留告警）。三种形态：
@@ -752,7 +652,7 @@ def estimate_budget(rule, input_len, expected_matches, diag, where):
         diag.err(where, "匹配式能匹配空串——触发 worker 的 empty-match 判定，【整条规则被撤销】（§5.2）。"
                  "改用正文里不会出现的字面标记，包在 slash 里。")
     elif hazard and hazard[0] == "degenerate":
-        diag.err(where, "匹配式用了 /(?!)/ 这类零宽写法当「永不匹配」——plan.md 2.1 明令禁止。"
+        diag.err(where, "匹配式用了 /(?!)/ 这类零宽写法当「永不匹配」——明令禁止。"
                  "纯 CSS/JS 规则的 <style>/<script> 在装卡时就被抽走，与是否匹配解耦（§5.6），"
                  "所以只要用正文里不会出现的【字面标记】（包在 slash 里）即可。")
     elif hazard and hazard[0] == "unknown":
@@ -773,7 +673,7 @@ def estimate_budget(rule, input_len, expected_matches, diag, where):
 
 
 def check_lengths(rule, diag, where):
-    """事实卡 §6：UI 显示值保守告警；源码观察值外保守报错。"""
+    """UI 显示值保守告警；源码观察值外保守报错。"""
     pairs = (("scriptName", "name"), ("findRegex", "regex"), ("replaceString", "content"))
     for field, key in pairs:
         v = rule[field]
@@ -797,7 +697,7 @@ def check_lengths(rule, diag, where):
 
 
 def check_slash_form(rule, diag, where):
-    """findRegex 形态检查：裸字面量实机生效（卡 64304 A/B，2026-08-30），故只 WARN
+    """findRegex 形态检查：裸字面量实机生效，故只 WARN
     建议统一写 /…/ slash 形态；空值仍判 ERROR（worker p() 返回 'empty' 会跳过规则）。
 
     worker 源码 p() 有 literal 分支（`if(!n)return new RegExp(m(t),'g')`），宿主包只把
@@ -879,9 +779,9 @@ def load_assets(asset_dir, names, diag, strip, required=False, project_root=None
 
 
 def auto_asset_plan(cfg):
-    """按已归一化的 modes 推导本次实际启用的内置模块。
+    """按已归一化的 modes 与声明式 components 推导本次实际启用的内置模块。
 
-    只推导内置模式的入口；依赖闭包由 resolve_assets 统一补齐。返回按 ASSET_ORDER
+    只推导入口模块；依赖闭包由 resolve_assets 统一补齐。返回按 ASSET_ORDER
     排好序的模块名，因此调用方拿到的 requested 是稳定顺序。
     """
     modes = cfg.get("modes") if isinstance(cfg.get("modes"), dict) else {}
@@ -893,6 +793,31 @@ def auto_asset_plan(cfg):
         names.extend(AUTO_PINNED_ASSETS)
     if modes.get("chrome"):
         names.extend(AUTO_CHROME_ASSETS)
+    if modes.get("choices"):
+        names.extend(AUTO_CHOICES_ASSETS)
+    comps = cfg.get("components") if isinstance(cfg.get("components"), dict) else {}
+    if comps.get("codex"):
+        names.extend(("ui-codex.js", "ui-dock.js"))
+    if comps.get("map"):
+        names.extend(("ui-map.js", "ui-dock.js"))
+    if comps.get("inject"):
+        names.extend(("ui-inject.js", "ui-dock.js"))
+    if comps.get("wizard"):
+        names.extend(("ui-wizard.js", "ui-dock.js"))
+    if comps.get("roster"):
+        names.extend(("ui-roster.js", "ui-dock.js"))
+    if comps.get("mods"):
+        names.extend(("ui-mods.js", "ui-dock.js"))
+    if comps.get("gallery"):
+        names.extend(("ui-gallery.js", "ui-dock.js"))
+    if comps.get("ledger"):
+        names.extend(("ui-ledger.js", "ui-dock.js"))
+    if comps.get("feedback"):
+        names.append("ui-feedback.js")
+    if comps.get("stage"):
+        names.append("ui-stage.js")
+    if comps.get("bubble"):
+        names.append("ui-bubble.js")
     wanted = set(names)
     return [n for n in ASSET_ORDER if n in wanted]
 
@@ -900,7 +825,7 @@ def auto_asset_plan(cfg):
 def resolve_assets(cfg, diag):
     """把可选的 assets 配置展开成「本次真正打包的模块清单」。
 
-    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False（全量打包 19 个内置模块）。
+    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False（全量打包 27 个内置模块）。
     · assets 是 "auto" → 按 modes 推导内置模块，再补依赖闭包；
       等价于自动写出一份与实际装配一致的白名单。
     · assets 是数组 → 白名单 ∪ 依赖闭包 ∪ {core-boot.js}，按 ASSET_ORDER 排序。
@@ -976,7 +901,7 @@ def resolve_assets(cfg, diag):
 
 
 # ---------------------------------------------------------------- 自动拆条
-# plan.md 已裁决第 7 条：脚本合计超编辑器显示上限 20000 就自动拆条。
+# 脚本合计超编辑器显示上限 20000 就自动拆条。
 # regexList 上限 130 条（§6），额度极充裕，拆条成本可忽略。
 
 SCRIPT_WRAPPER = "<script>\n%s\n</script>"
@@ -1062,11 +987,9 @@ def emit_script_rules(rid, base_name, base_marker, loaded, threshold, diag, stri
 
 
 # ==================================================== 主题所有权与风格 bundle
-# 🚨 2.1 单一运行时所有权（审计报告高风险 1）：这里【不再】把 config.theme 编译进静态
-#    sbk-css。1.0 有两条主题通道（静态 sbk-css 覆写 + theme.js 的 #sbk-theme-vars），
-#    于是 prefs.enabled(false) 只清得掉动态那条，「关闭美化＝完全跟随平台」不成立，
-#    preset / reset / native 的优先级也无法证明。
-#    2.1 起 sbk-css 只装 base.css 骨架；config.theme 改由 boot 载荷作为【作者基线】下发，
+# 单一运行时所有权：这里【不再】把 config.theme 编译进静态
+#    sbk-css。
+#     sbk-css 只装 base.css 骨架；config.theme 改由 boot 载荷作为【作者基线】下发，
 #    与 preset、per-mode overrides 在 theme.js 里合成同一个 <style>。
 #    ⚠ 故本文件不再有 theme→CSS 的编译函数。要断言「静态通道已拆除」，测试应检查
 #      sbk-css 规则的 replaceString 里不含 [data-theme= 覆写块。
@@ -1089,7 +1012,7 @@ COHESION_KEYS = ("contrast", "density", "motion", "mood", "note", "pairing")
 #    值域漂移会让生成期放行的包在运行时被 okField 逐字段丢弃（静默失效）。
 #    test_build_sbk 有一条测试直接从 theme.js 读 FIELDS 比对本表。
 TUNE_FIELDS = {
-    "fontSize": {"kind": "int", "min": 12, "max": 22},      # 2.1 起是 CSS px，不再是 rpx
+    "fontSize": {"kind": "int", "min": 12, "max": 22},      # 是 CSS px，不再是 rpx
     "lineHeight": {"kind": "num", "min": 1.1, "max": 2.6},
     "opacity": {"kind": "int", "min": 40, "max": 100},
 }
@@ -1162,6 +1085,7 @@ CONTRAST_GRAPHIC = 3.0
 SBK_PRIVATE_FALLBACK = frozenset({
     "gap", "pad", "radius", "fs", "fs-sm", "lh", "on-accent",
     "shadow", "lift", "ball", "drw-w", "glow", "hp", "mp", "sp", "xp",
+    "fs-xs", "love", "warn", "danger", "info",
 })
 
 
@@ -1657,7 +1581,7 @@ def _theme_var(k):
 
 
 def hud_host_html(host_id):
-    """HUD 宿主容器。事实卡 §3 currentScript 恒 null → 靠固定 id 约定定位。
+    """HUD 宿主容器。currentScript 恒 null → 靠固定 id 约定定位。
     §5.5 自写 data-* 被删 → 只用 class/id。"""
     return '<div id="%s" class="sbk-host"></div>' % host_id
 
@@ -1714,6 +1638,12 @@ def boot_script(cfg, diag, protocol_loaded=True):
     chrome_cfg = cfg.get("chrome")
     if chrome_cfg:
         payload["chrome"] = chrome_cfg
+    choices_cfg = cfg.get("choices")
+    if choices_cfg:
+        payload["choices"] = choices_cfg
+    components_cfg = cfg.get("components")
+    if components_cfg:
+        payload["components"] = components_cfg
     js = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     # 内联脚本里出现 </script 会【真的】提前闭合 <script>（这与 §6.10 的 JSON 层转义是两件事）。
     # 配置来自作者，此处按 JS 字符串转义拆开，闭合序列不再成形。
@@ -1740,14 +1670,14 @@ def _need_str(cfg, key, diag, default=None):
     return v
 
 
-# ------------------------------------------------------- modes（2.0 语义）
+# ------------------------------------------------------- modes
 # 设计文档第二节：三者【职责不同】，不是同一份 schema 的多个渲染器。
 #   status = 气泡内状态面板（唯一的状态数据渲染器，1.0 叫 snapshot）
 #   chrome = 功能栏入口按钮组，不渲染业务数据
 #   pinned = 功能栏常驻精简条，只显示 pinnedFields 的 1..PIN_MAX 项，默认关
 # 1.0 的 {hud, snapshot} 语义是「两个渲染器渲染同一份 schema」，示例配置两个都开
 # → 实机截图里同时出现两个一模一样的状态面板。这就是本次重构要修的真实缺陷。
-DEFAULT_MODES = {"status": True, "chrome": True, "pinned": False}
+DEFAULT_MODES = {"status": True, "chrome": True, "pinned": False, "choices": False}
 PIN_MAX = 3          # 与 core.js 的 PIN_MAX 一致：精简条最多 3 项（形态强制区分的一部分）
 
 
@@ -1965,16 +1895,626 @@ def normalize_chrome(raw, diag):
 # 🚨 未知 type 在 hud.js 里走 `TYPES[type] || TYPES.text` 静默回落成 text ——
 #    多实体表渲染不出来却不报错，极难排查，故生成期直接 ERROR。
 SCHEMA_TYPES = ("bar", "num", "text", "tags", "entities", "path", "level", "stats",
-                "kvlist", "section", "time", "summary", "turn")
+                "kvlist", "section", "time", "summary", "turn",
+                "rating", "meter", "detail",
+                "hero", "gauge", "quote", "choices", "grid", "checklist")
+SCHEMA_SKINS = ("glass", "velvet", "editorial", "cyber", "rpg", "minimal")
+SCHEMA_KEYS = {"skin", "title", "collapsible", "collapsed", "gaugeLayout", "extra", "fields", "rows"}
+SCHEMA_TONES = ("hp", "mp", "sp", "xp", "love", "warn", "danger", "info")
+RATING_ICONS = ("star", "heart", "dot")
+
+# 与 sbk/ui-icon.js 28 枚图标逐字对齐，供 components.*.tab.icon 静态门禁使用。
+UI_ICONS = (
+    "gear", "wrench", "tools", "sliders", "map", "book", "spark", "dots",
+    "heart", "user", "users", "bag", "music", "mute", "eye", "eye-off",
+    "clock", "list", "choice", "search", "back", "close", "check", "alert",
+    "star", "chat", "image", "dice",
+)
+
+CHOICES_KEYS = {"tag", "title", "layout", "sendMode", "collapsible", "collapsed"}
+COMPONENT_KEYS = ("wizard", "roster", "mods", "gallery", "ledger", "codex", "map", "inject", "feedback", "stage", "bubble")
+COMPONENT_FLAG_KEYS = ("feedback", "stage", "bubble")
+
+
+def _check_keys(obj, valid, where, diag, typos=None):
+    """检查未知键：命中已知高频拼写错误直接 ERROR，其余未知键 WARN 并附合法键表。"""
+    typos = typos or {}
+    other = []
+    for k in sorted(obj.keys()):
+        if k in valid:
+            continue
+        if k in typos:
+            diag.err(where, "未知键 %r（疑似拼写/键名误用，应为 %s）；合法键：%s。"
+                     % (k, typos[k], sorted(valid)))
+        else:
+            other.append(k)
+    if other:
+        diag.warn(where, "未知键 %s 会被运行时静默忽略；合法键：%s。" % (other, sorted(valid)))
+
+
+def _check_bool(obj, key, where, diag):
+    if key in obj and obj[key] is not None and not isinstance(obj[key], bool):
+        diag.err(where, "%s 必须是布尔值，当前 %r。" % (key, obj[key]))
+
+
+def _check_str(obj, key, where, diag, non_empty=False):
+    if key not in obj or obj[key] is None:
+        return
+    v = obj[key]
+    if not isinstance(v, str) or (non_empty and not v.strip()):
+        diag.err(where, "%s 必须是%s字符串，当前 %r。" % (key, "非空" if non_empty else "", v))
+
+
+def _check_enum(obj, key, choices_vals, where, diag):
+    if key not in obj or obj[key] is None:
+        return
+    if obj[key] not in choices_vals:
+        diag.err(where, "%s 只能是 %s，当前 %r。" % (key, list(choices_vals), obj[key]))
+
+
+def _validate_tab(tab, where, diag, allow_false=False, wizard_mode=False):
+    if tab is None:
+        return
+    if allow_false and tab is False:
+        return
+    if not isinstance(tab, dict):
+        diag.err(where, "tab 必须是对象%s，当前 %r。" % ("（或 false）" if allow_false else "", tab))
+        return
+    valid = {"icon", "label"} if wizard_mode else {"icon", "label", "surface", "width"}
+    _check_keys(tab, valid, where, diag, {"title": "label", "name": "label", "mode": "surface"})
+    _check_str(tab, "label", where, diag, non_empty=True)
+    if "icon" in tab and tab["icon"] is not None:
+        if not isinstance(tab["icon"], str) or tab["icon"] not in UI_ICONS:
+            diag.err(where, "icon %r 不受支持（运行时会回落 gear）；合法图标：%s。" % (tab["icon"], list(UI_ICONS)))
+    if not wizard_mode:
+        _check_enum(tab, "surface", ("drawer", "bubble"), where, diag)
+        if "width" in tab and tab["width"] is not None:
+            if not isinstance(tab["width"], (str, int, float)) or isinstance(tab["width"], bool):
+                diag.err(where, "width 必须是字符串或数字，当前 %r。" % (tab["width"],))
+
+
+def normalize_choices(raw, diag):
+    """顶层 choices 配置校验，消灭 sendMode/layout 拼错导致的静默回落。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        diag.err("config.choices", "choices 必须是对象（可含 %s），当前 %r。" % (sorted(CHOICES_KEYS), raw))
+        return None
+    _check_keys(raw, CHOICES_KEYS, "config.choices", diag, {
+        "mode": "sendMode",
+        "style": "layout",
+        "items": "（选项正文由 <选项> / [选项] 块提供，不写在 choices 配置中）",
+    })
+    _check_str(raw, "tag", "config.choices", diag, non_empty=True)
+    _check_str(raw, "title", "config.choices", diag)
+    _check_enum(raw, "layout", ("list", "grid"), "config.choices", diag)
+    _check_enum(raw, "sendMode", ("draft", "confirm"), "config.choices", diag)
+    _check_bool(raw, "collapsible", "config.choices", diag)
+    _check_bool(raw, "collapsed", "config.choices", diag)
+    return raw
+
+
+def _validate_wizard(w, diag):
+    where = "config.components.wizard"
+    if not isinstance(w, dict):
+        diag.err(where, "wizard 必须是对象。")
+        return
+    _check_keys(w, {
+        "title", "subtitle", "storeKey", "autoOpen", "finishLabel", "doneTitle",
+        "promptHeader", "promptFooter", "splash", "steps", "tab",
+    }, where, diag, {
+        "autoStart": "autoOpen",
+        "intro": "splash",
+        "pages": "steps",
+        "buttonLabel": "tab.label",
+        "finishText": "finishLabel",
+    })
+    for k in ("title", "subtitle", "storeKey", "finishLabel", "doneTitle", "promptHeader", "promptFooter"):
+        _check_str(w, k, where, diag)
+    _check_bool(w, "autoOpen", where, diag)
+    _validate_tab(w.get("tab"), where + ".tab", diag, allow_false=True, wizard_mode=True)
+
+    sp = w.get("splash")
+    if sp is not None:
+        sw = where + ".splash"
+        if not isinstance(sp, dict):
+            diag.err(sw, "splash 必须是对象。")
+        else:
+            _check_keys(sp, {"eyebrow", "title", "lines", "duration", "skipLabel"}, sw, diag, {
+                "ms": "duration",
+                "timeout": "duration",
+                "text": "lines",
+                "subtitle": "lines",
+                "skip": "skipLabel",
+            })
+            for k in ("eyebrow", "title", "skipLabel"):
+                _check_str(sp, k, sw, diag)
+            if "lines" in sp and sp["lines"] is not None:
+                if not isinstance(sp["lines"], list) or not all(isinstance(x, str) for x in sp["lines"]):
+                    diag.err(sw, "lines 必须是字符串数组。")
+            if "duration" in sp and sp["duration"] is not None:
+                dur = sp["duration"]
+                if isinstance(dur, bool) or not isinstance(dur, (int, float)):
+                    diag.err(sw, "duration 必须是数字（600..6000 毫秒），当前 %r。" % (dur,))
+                elif dur < 600 or dur > 6000:
+                    diag.warn(sw, "duration=%r 超出 600..6000 毫秒范围，运行时会夹取到区间内。" % (dur,))
+
+    steps = w.get("steps")
+    if not isinstance(steps, list) or not steps:
+        diag.err(where, "steps 必须是非空数组（否则向导无内容可渲染）。")
+        return
+    field_types = ("text", "textarea", "pills", "cards", "toggles")
+    for si, st in enumerate(steps):
+        stw = "%s.steps[%d]" % (where, si)
+        if not isinstance(st, dict):
+            diag.err(stw, "每步必须是对象（{title, fields}）。")
+            continue
+        _check_keys(st, {"title", "fields"}, stw, diag, {"name": "title", "label": "title", "items": "fields"})
+        _check_str(st, "title", stw, diag)
+        flds = st.get("fields")
+        if not isinstance(flds, list) or not flds:
+            diag.err(stw, "fields 必须是非空数组。")
+            continue
+        for fi, f in enumerate(flds):
+            fw = "%s.fields[%d]" % (stw, fi)
+            if not isinstance(f, dict):
+                diag.err(fw, "字段必须是对象。")
+                continue
+            _check_keys(f, {
+                "id", "label", "hint", "type", "placeholder", "default",
+                "multiple", "max", "showWhen", "options",
+            }, fw, diag, {
+                "key": "id",
+                "name": "id",
+                "show": "showWhen",
+                "when": "showWhen",
+                "condition": "showWhen",
+                "choices": "options",
+                "items": "options",
+                "multi": "multiple",
+            })
+            if not isinstance(f.get("id"), str) or not f["id"].strip():
+                diag.err(fw, "缺少必填非空字符串 id。")
+            _check_str(f, "label", fw, diag)
+            _check_str(f, "hint", fw, diag)
+            _check_str(f, "placeholder", fw, diag)
+            _check_enum(f, "type", field_types, fw, diag)
+            _check_bool(f, "multiple", fw, diag)
+            if "max" in f and f["max"] is not None:
+                if isinstance(f["max"], bool) or not isinstance(f["max"], (int, float)) or f["max"] <= 0:
+                    diag.err(fw, "max 必须是正数，当前 %r。" % (f["max"],))
+            if "showWhen" in f and f["showWhen"] is not None and not isinstance(f["showWhen"], dict):
+                diag.err(fw, "showWhen 必须是对象（{field, eq} 或 {字段id: 值}）。")
+            fty = f.get("type") or "text"
+            opts = f.get("options")
+            if fty in ("pills", "cards", "toggles"):
+                if not isinstance(opts, list) or not opts:
+                    diag.err(fw, "type=%r 需要非空 options 数组。" % fty)
+                else:
+                    for oi, op in enumerate(opts):
+                        ow = "%s.options[%d]" % (fw, oi)
+                        if isinstance(op, str):
+                            continue
+                        if not isinstance(op, dict):
+                            diag.err(ow, "选项必须是字符串或对象。")
+                            continue
+                        _check_keys(op, {"id", "label", "desc", "tag", "exclusiveGroup"}, ow, diag, {
+                            "value": "id",
+                            "name": "label",
+                            "description": "desc",
+                            "badge": "tag",
+                            "exclusive": "exclusiveGroup",
+                            "mutex": "exclusiveGroup",
+                        })
+                        if not (isinstance(op.get("id"), str) and op["id"].strip()) and not (isinstance(op.get("label"), str) and op["label"].strip()):
+                            diag.err(ow, "选项至少需要非空 id 或 label。")
+
+
+def _validate_roster(r, diag):
+    where = "config.components.roster"
+    if not isinstance(r, dict):
+        diag.err(where, "roster 必须是对象。")
+        return
+    _check_keys(r, {"storeKey", "portraits", "pools", "summonModes", "initial", "autoCapture", "autoPortrait", "autoPortraitType", "tab"}, where, diag, {
+        "npcs": "initial",
+        "characters": "initial",
+        "items": "initial",
+        "list": "initial",
+        "avatars": "portraits",
+        "modes": "summonModes",
+        "pool": "pools",
+    })
+    _check_str(r, "storeKey", where, diag)
+    _check_bool(r, "autoCapture", where, diag)
+    _check_bool(r, "autoPortrait", where, diag)
+    _check_str(r, "autoPortraitType", where, diag)
+    _validate_tab(r.get("tab"), where + ".tab", diag)
+    if "portraits" in r and r["portraits"] is not None:
+        ps = r["portraits"]
+        if isinstance(ps, str):
+            pass  # 已展开的 {{assetGroup?:...}} JSON 串或空串
+        elif isinstance(ps, list):
+            for i, p in enumerate(ps):
+                pw = "%s.portraits[%d]" % (where, i)
+                if not isinstance(p, dict) or not (isinstance(p.get("src"), str) and p["src"].strip()):
+                    diag.err(pw, "立绘项必须是含非空 src 的对象（{name?, src}）。")
+        else:
+            diag.err(where, "portraits 必须是立绘对象数组或 {{assetGroup?:组key}} 展开串。")
+    if "pools" in r and r["pools"] is not None:
+        pl = r["pools"]
+        pw = where + ".pools"
+        if not isinstance(pl, dict):
+            diag.err(pw, "pools 必须是对象。")
+        else:
+            valid_pools = {"surnames", "givenNames", "names", "roles", "traits", "types"}
+            _check_keys(pl, valid_pools, pw, diag, {"genders": "types", "jobs": "roles", "personalities": "traits"})
+            for k in valid_pools:
+                if k in pl and pl[k] is not None:
+                    if not isinstance(pl[k], list) or not all(isinstance(x, str) for x in pl[k]):
+                        diag.err(pw, "%s 必须是字符串数组。" % k)
+    if "summonModes" in r and r["summonModes"] is not None:
+        sm = r["summonModes"]
+        if not isinstance(sm, list) or not all(isinstance(x, str) and x.strip() for x in sm):
+            diag.err(where, "summonModes 必须是非空字符串数组。")
+    if "initial" in r and r["initial"] is not None:
+        ini = r["initial"]
+        if not isinstance(ini, list):
+            diag.err(where, "initial 必须是角色对象数组。")
+        else:
+            for i, c in enumerate(ini):
+                cw = "%s.initial[%d]" % (where, i)
+                if not isinstance(c, dict):
+                    diag.err(cw, "角色项必须是对象。")
+                    continue
+                _check_keys(c, {"id", "name", "type", "age", "role", "trait", "favor", "note", "portrait"}, cw, diag, {
+                    "avatar": "portrait",
+                    "image": "portrait",
+                    "gender": "type",
+                    "desc": "trait",
+                    "affection": "favor",
+                })
+                if not isinstance(c.get("name"), str) or not c["name"].strip():
+                    diag.err(cw, "角色项缺少必填非空字符串 name。")
+
+
+def _validate_mods(m, diag):
+    where = "config.components.mods"
+    if not isinstance(m, dict):
+        diag.err(where, "mods 必须是对象。")
+        return
+    _check_keys(m, {"storeKey", "items", "allowCustom", "customPlaceholder", "syncHeader", "tab"}, where, diag, {
+        "mods": "items",
+        "entries": "items",
+        "list": "items",
+        "rules": "items",
+        "custom": "allowCustom",
+    })
+    for k in ("storeKey", "customPlaceholder", "syncHeader"):
+        _check_str(m, k, where, diag)
+    _check_bool(m, "allowCustom", where, diag)
+    _validate_tab(m.get("tab"), where + ".tab", diag)
+    items = m.get("items")
+    if not isinstance(items, list) or not items:
+        diag.err(where, "items 必须是非空数组。")
+        return
+    for i, it in enumerate(items):
+        iw = "%s.items[%d]" % (where, i)
+        if not isinstance(it, dict):
+            diag.err(iw, "Mod 项必须是对象。")
+            continue
+        _check_keys(it, {"id", "label", "desc", "tag", "group", "exclusiveGroup", "default"}, iw, diag, {
+            "name": "label",
+            "description": "desc",
+            "category": "group",
+            "exclusive": "exclusiveGroup",
+            "enabled": "default",
+        })
+        if not (isinstance(it.get("id"), str) and it["id"].strip()) and not (isinstance(it.get("label"), str) and it["label"].strip()):
+            diag.err(iw, "Mod 项至少需要非空 id 或 label。")
+        _check_bool(it, "default", iw, diag)
+
+
+def _validate_gallery(g, diag):
+    where = "config.components.gallery"
+    if not isinstance(g, dict):
+        diag.err(where, "gallery 必须是对象。")
+        return
+    _check_keys(g, {"items", "tab"}, where, diag, {
+        "entries": "items",
+        "images": "items",
+        "list": "items",
+        "cgs": "items",
+    })
+    _validate_tab(g.get("tab"), where + ".tab", diag)
+    items = g.get("items")
+    if isinstance(items, str):
+        return
+    if not isinstance(items, list) or not items:
+        diag.err(where, "items 必须是非空数组或 {{assetGroup?:组key}} 展开串。")
+        return
+    for i, it in enumerate(items):
+        iw = "%s.items[%d]" % (where, i)
+        if not isinstance(it, dict):
+            diag.err(iw, "画廊项必须是对象。")
+            continue
+        _check_keys(it, {
+            "id", "name", "title", "src", "image", "category", "tags",
+            "caption", "note", "desc", "locked", "lockedHint",
+        }, iw, diag, {"url": "src", "hint": "lockedHint"})
+        _check_bool(it, "locked", iw, diag)
+
+
+def _validate_ledger(l, diag):
+    where = "config.components.ledger"
+    if not isinstance(l, dict):
+        diag.err(where, "ledger 必须是对象。")
+        return
+    _check_keys(l, {
+        "defaultTab", "itemsLabel", "relationsLabel", "questsLabel",
+        "items", "relations", "quests", "tab",
+    }, where, diag, {
+        "tabDefault": "defaultTab",
+        "inventory": "items",
+        "bag": "items",
+        "npcs": "relations",
+        "tasks": "quests",
+    })
+    _check_enum(l, "defaultTab", ("items", "relations", "quests"), where, diag)
+    for k in ("itemsLabel", "relationsLabel", "questsLabel"):
+        _check_str(l, k, where, diag)
+    _validate_tab(l.get("tab"), where + ".tab", diag)
+    if "items" in l and l["items"] is not None:
+        if not isinstance(l["items"], list):
+            diag.err(where, "items 必须是数组。")
+        else:
+            for i, it in enumerate(l["items"]):
+                iw = "%s.items[%d]" % (where, i)
+                if not isinstance(it, dict):
+                    diag.err(iw, "物品项必须是对象。")
+                    continue
+                _check_keys(it, {"name", "qty", "desc", "usable", "actionLabel", "useText"}, iw, diag, {
+                    "count": "qty",
+                    "description": "desc",
+                })
+                if not isinstance(it.get("name"), str) or not it["name"].strip():
+                    diag.err(iw, "物品项缺少必填非空字符串 name。")
+                _check_bool(it, "usable", iw, diag)
+    if "relations" in l and l["relations"] is not None:
+        if not isinstance(l["relations"], list):
+            diag.err(where, "relations 必须是数组。")
+        else:
+            for i, r in enumerate(l["relations"]):
+                rw = "%s.relations[%d]" % (where, i)
+                if not isinstance(r, dict):
+                    diag.err(rw, "关系项必须是对象。")
+                    continue
+                _check_keys(r, {"name", "value", "max", "stage", "note"}, rw, diag, {
+                    "favor": "value",
+                    "desc": "note",
+                })
+                if not isinstance(r.get("name"), str) or not r["name"].strip():
+                    diag.err(rw, "关系项缺少必填非空字符串 name。")
+    if "quests" in l and l["quests"] is not None:
+        if not isinstance(l["quests"], list):
+            diag.err(where, "quests 必须是数组。")
+        else:
+            for i, q in enumerate(l["quests"]):
+                qw = "%s.quests[%d]" % (where, i)
+                if not isinstance(q, dict):
+                    diag.err(qw, "任务项必须是对象。")
+                    continue
+                _check_keys(q, {"title", "name", "desc", "status"}, qw, diag, {"state": "status", "description": "desc"})
+                if not (isinstance(q.get("title"), str) and q["title"].strip()) and not (isinstance(q.get("name"), str) and q["name"].strip()):
+                    diag.err(qw, "任务项缺少必填非空字符串 title。")
+                _check_enum(q, "status", ("active", "done", "fail"), qw, diag)
+
+
+def _validate_codex(c, diag):
+    where = "config.components.codex"
+    if not isinstance(c, dict):
+        diag.err(where, "codex 必须是对象。")
+        return
+    _check_keys(c, {"entries", "layout", "searchable", "searchPlaceholder", "filterable", "detail", "tab"}, where, diag, {
+        "items": "entries",
+        "list": "entries",
+        "search": "searchable",
+        "filter": "filterable",
+    })
+    _check_enum(c, "layout", ("single", "double", "nav", "swipe"), where, diag)
+    for k in ("searchable", "filterable", "detail"):
+        _check_bool(c, k, where, diag)
+    _check_str(c, "searchPlaceholder", where, diag)
+    _validate_tab(c.get("tab"), where + ".tab", diag)
+    entries = c.get("entries")
+    if not isinstance(entries, list) or not entries:
+        diag.err(where, "entries 必须是非空数组（注意键名是 entries 而非 items）。")
+        return
+    for i, e in enumerate(entries):
+        ew = "%s.entries[%d]" % (where, i)
+        if not isinstance(e, dict):
+            diag.err(ew, "图鉴词条必须是对象。")
+            continue
+        _check_keys(e, {
+            "id", "name", "desc", "bio", "detail", "category", "tags",
+            "image", "meta", "locked", "lockedName", "lockedHint",
+        }, ew, diag, {"title": "name", "src": "image", "content": "detail"})
+        if not isinstance(e.get("name"), str) or not e["name"].strip():
+            diag.err(ew, "图鉴词条缺少必填非空字符串 name。")
+        _check_bool(e, "locked", ew, diag)
+        if "tags" in e and e["tags"] is not None and not isinstance(e["tags"], list):
+            diag.err(ew, "tags 必须是字符串数组。")
+        if "meta" in e and e["meta"] is not None and not isinstance(e["meta"], dict):
+            diag.err(ew, "meta 必须是键值对象。")
+
+
+def _validate_marks(marks, where, diag, depth=0):
+    if depth > 6:
+        diag.warn(where, "子地图嵌套层数超过 6 层，请检查是否存在循环。")
+        return
+    if not isinstance(marks, list):
+        diag.err(where, "marks 必须是标点对象数组。")
+        return
+    for i, mk in enumerate(marks):
+        mw = "%s[%d]" % (where, i)
+        if not isinstance(mk, dict):
+            diag.err(mw, "标点必须是对象。")
+            continue
+        _check_keys(mk, {
+            "name", "x", "y", "desc", "icon", "badge", "tone", "actionLabel", "map", "marks",
+        }, mw, diag, {
+            "label": "name",
+            "title": "name",
+            "submap": "map",
+            "children": "marks",
+            "markers": "marks",
+        })
+        if not isinstance(mk.get("name"), str) or not mk["name"].strip():
+            diag.err(mw, "标点缺少必填非空字符串 name。")
+        for coord in ("x", "y"):
+            v = mk.get(coord)
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+                diag.err(mw, "%s 必须是 0..100 的百分比数字，当前 %r。" % (coord, v))
+            elif isinstance(v, (int, float)) and (v < 0 or v > 100):
+                diag.warn(mw, "%s=%r 超出 0..100%% 范围，标点可能落在地图外。" % (coord, v))
+        _check_enum(mk, "tone", ("warn", "love"), mw, diag)
+        if "marks" in mk and mk["marks"] is not None:
+            _validate_marks(mk["marks"], mw + ".marks", diag, depth + 1)
+
+
+def _validate_map(mp, diag):
+    where = "config.components.map"
+    if not isinstance(mp, dict):
+        diag.err(where, "map 必须是对象。")
+        return
+    _check_keys(mp, {
+        "kind", "title", "src", "marks", "rows", "here", "height", "wheel", "showWhere", "actionLabel", "tab",
+    }, where, diag, {
+        "markers": "marks",
+        "pins": "marks",
+        "points": "marks",
+        "image": "src",
+        "grid": "rows",
+        "current": "here",
+    })
+    _check_enum(mp, "kind", ("image", "grid"), where, diag)
+    for k in ("title", "src", "here", "height", "actionLabel"):
+        _check_str(mp, k, where, diag)
+    _check_bool(mp, "wheel", where, diag)
+    _check_bool(mp, "showWhere", where, diag)
+    _validate_tab(mp.get("tab"), where + ".tab", diag)
+    kind = mp.get("kind") or ("grid" if mp.get("rows") is not None else "image")
+    if kind == "grid":
+        rows = mp.get("rows")
+        if not isinstance(rows, list) or not rows:
+            diag.err(where, "kind=grid 需要非空 rows 数组。")
+    else:
+        if not mp.get("src"):
+            diag.warn(where, "kind=image 未提供 src 底图 URL，运行时只会渲染标点并打 SBK.warn。")
+        if "marks" in mp and mp["marks"] is not None:
+            _validate_marks(mp["marks"], where + ".marks", diag)
+
+
+def _validate_inject(inj, diag):
+    where = "config.components.inject"
+    if not isinstance(inj, dict):
+        diag.err(where, "inject 必须是对象。")
+        return
+    _check_keys(inj, {
+        "enabled", "text", "position", "separator", "maxLength", "auto",
+        "label", "note", "placeholder", "presets", "tab",
+    }, where, diag, {
+        "default": "enabled",
+        "on": "enabled",
+        "pos": "position",
+        "sep": "separator",
+        "max": "maxLength",
+    })
+    _check_bool(inj, "enabled", where, diag)
+    _check_bool(inj, "auto", where, diag)
+    _check_enum(inj, "position", ("prefix", "suffix"), where, diag)
+    for k in ("text", "separator", "label", "note", "placeholder"):
+        _check_str(inj, k, where, diag)
+    if "maxLength" in inj and inj["maxLength"] is not None:
+        ml = inj["maxLength"]
+        if isinstance(ml, bool) or not isinstance(ml, (int, float)) or ml <= 0:
+            diag.err(where, "maxLength 必须是正数，当前 %r。" % (ml,))
+    _validate_tab(inj.get("tab"), where + ".tab", diag)
+    if "presets" in inj and inj["presets"] is not None:
+        prs = inj["presets"]
+        if not isinstance(prs, list):
+            diag.err(where, "presets 必须是数组（[{label?, text}]）。")
+        else:
+            for i, pr in enumerate(prs):
+                pw = "%s.presets[%d]" % (where, i)
+                if not isinstance(pr, dict):
+                    diag.err(pw, "预设项必须是对象（{label?, text}）。")
+                    continue
+                _check_keys(pr, {"label", "text"}, pw, diag, {"name": "label", "value": "text", "content": "text"})
+                if not isinstance(pr.get("text"), str) or not pr["text"].strip():
+                    diag.err(pw, "预设项缺少必填非空字符串 text。")
+
+
+_COMPONENT_VALIDATORS = {
+    "wizard": _validate_wizard,
+    "roster": _validate_roster,
+    "mods": _validate_mods,
+    "gallery": _validate_gallery,
+    "ledger": _validate_ledger,
+    "codex": _validate_codex,
+    "map": _validate_map,
+    "inject": _validate_inject,
+}
+
+_COMPONENT_TYPOS = {
+    "npc": "roster",
+    "npcs": "roster",
+    "characters": "roster",
+    "mod": "mods",
+    "cg": "gallery",
+    "cgs": "gallery",
+    "wiki": "codex",
+    "encyclopedia": "codex",
+    "bag": "ledger",
+    "inventory": "ledger",
+    "guide": "wizard",
+    "intro": "wizard",
+    "creator": "wizard",
+    "toast": "feedback",
+}
+
+
+def normalize_components(raw, diag):
+    """顶层 components 静态 Schema 校验：拦截未知组件键、常见拼错与缺必填项，避免运行时静默空白。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        diag.err("config.components", "components 必须是对象（合法组件：%s），当前 %r。"
+                 % (list(COMPONENT_KEYS), raw))
+        return None
+    for k in sorted(raw.keys()):
+        if k not in COMPONENT_KEYS:
+            hint = "（应为 %r）" % _COMPONENT_TYPOS[k] if k in _COMPONENT_TYPOS else ""
+            diag.err("config.components", "未知组件键 %r%s——运行时不会挂载该组件。合法组件：%s。"
+                     % (k, hint, list(COMPONENT_KEYS)))
+            continue
+        v = raw[k]
+        if v is None or v is False:
+            continue
+        if k in COMPONENT_FLAG_KEYS:
+            if not isinstance(v, bool):
+                diag.err("config.components." + k, "%s 是按需打包开关，只接受布尔值 true/false，当前 %r。" % (k, v))
+            continue
+        fn = _COMPONENT_VALIDATORS.get(k)
+        if fn:
+            fn(v, diag)
+    return raw
 
 
 def normalize_schema(schema, diag):
     """schema 校验 + 归一化。
 
     · 未知 type → ERROR（静默回落 text，是本轮要消灭的一类静默失效）
-    · schema.persist → WARN 并【删除】：审计报告 3 认定它是假契约（协议说明声称走
-      SBK.store，运行时既没有加载也没有保存，更没有作用域定义）。与 runtime 裁决一致：
-      删掉这个键，显式调 SBK.store 的路径不受影响。
+    · schema.persist → WARN 并【删除】：该字段属于废弃空契约（运行时既没有加载也没有保存）。
     """
     if not isinstance(schema, dict):
         diag.err("config", "schema 必须是对象。")
@@ -1982,10 +2522,18 @@ def normalize_schema(schema, diag):
     out = {k: v for k, v in schema.items()}
     if "persist" in out:
         diag.warn("schema", "schema.persist 是【假契约】，已丢弃（不会进 boot 载荷）。"
-                            "协议说明曾声称它走 SBK.store，但运行时既没有加载也没有保存，"
-                            "更没有定义作用域——留着只会让人以为存档已生效。"
+                            "运行时既没有加载也没有保存，更没有定义作用域——留着只会让人以为存档已生效。"
                             "确实要持久化请显式调 SBK.store.save()/load()。")
         out.pop("persist", None)
+    _check_keys(out, SCHEMA_KEYS, "schema", diag, {"theme": "skin", "layout": "gaugeLayout"})
+    if "skin" in out and out["skin"] is not None:
+        if not isinstance(out["skin"], str) or out["skin"].strip().lower() not in SCHEMA_SKINS:
+            diag.err("schema", "schema.skin %r 不受支持（运行时会回落 glass）；合法皮肤：%s。"
+                     % (out["skin"], list(SCHEMA_SKINS)))
+    _check_enum(out, "gaugeLayout", ("stack", "grid"), "schema", diag)
+    _check_bool(out, "collapsible", "schema", diag)
+    _check_bool(out, "collapsed", "schema", diag)
+    _check_bool(out, "extra", "schema", diag)
     fields = out.get("fields")
     if fields is None:
         return out
@@ -1993,17 +2541,30 @@ def normalize_schema(schema, diag):
         diag.err("schema", "schema.fields 必须是数组。")
         return out
     for i, f in enumerate(fields):
+        if isinstance(f, str):
+            continue
         if not isinstance(f, dict):
             diag.err("schema", "fields[%d] 必须是对象。" % i)
             continue
         t = f.get("type")
-        if t is None:
-            continue
-        if t not in SCHEMA_TYPES:
+        if t is not None and t not in SCHEMA_TYPES:
             diag.err("schema", "fields[%d] 的 type %r 不受支持——hud.js 走 "
                                "`TYPES[type] || TYPES.text` 会【静默回落成 text】，"
                                "该项看着像渲染了其实结构全丢。合法 type：%s。"
                      % (i, t, list(SCHEMA_TYPES)))
+        if "tone" in f and f["tone"] is not None and f["tone"] != "":
+            if not isinstance(f["tone"], str) or f["tone"].lower() not in SCHEMA_TONES:
+                diag.err("schema", "fields[%d] 的 tone %r 不受支持；合法 tone：%s。"
+                         % (i, f["tone"], list(SCHEMA_TONES)))
+        if t == "rating" and "icon" in f and f["icon"] is not None:
+            if f["icon"] not in RATING_ICONS:
+                diag.err("schema", "fields[%d]（rating）的 icon %r 不受支持；合法值：%s。"
+                         % (i, f["icon"], list(RATING_ICONS)))
+        if t == "choices":
+            _check_enum(f, "layout", ("list", "grid"), "schema.fields[%d]" % i, diag)
+            _check_enum(f, "sendMode", ("draft", "confirm"), "schema.fields[%d]" % i, diag)
+        if t == "grid" and (not isinstance(f.get("keys"), list) or not f["keys"]):
+            diag.err("schema", "fields[%d]（grid）需要非空 keys 数组。" % i)
     return out
 
 
@@ -2169,6 +2730,8 @@ def normalize_config(raw, config_path, diag):
         "schema": normalize_schema(cfg.get("schema") or {}, diag),
         "protocolTag": cfg.get("protocolTag") or "状态",
         "chrome": normalize_chrome(cfg.get("chrome"), diag),
+        "choices": normalize_choices(cfg.get("choices"), diag),
+        "components": normalize_components(cfg.get("components"), diag),
         "hostId": check_host_id(cfg.get("hostId") or "sbk-hud", diag),
         "markers": markers,
         "sceneRules": scenes,
@@ -2205,7 +2768,7 @@ def escape_js_regex(s):
 
 def _rule(rid, name, marker, body):
     """每条规则恰好四键：id/scriptName/findRegex/replaceString，id 为负数。
-    findRegex 统一 slash 形态（约定；裸字面量实机也生效，卡 64304 A/B 2026-08-30）。
+    findRegex 统一 slash 形态（约定；裸字面量实机也生效）。
     marker 用正文里不会出现的字面标记，绝不用 /(?!)/ 这类零宽写法当"永不匹配"——那会
     触发 empty-match 撤销整条规则（§5.2）。"""
     return {
@@ -2268,12 +2831,11 @@ def _class_tokens(rs):
 
 
 def _shell_hint(cfg, cls):
-    """给出可直接粘贴的修复样板。方括号在正则里是元字符，必须转义（漏转义会变成字符类）。"""
+    """给出可直接粘贴的修复样板：同时支持 XML <状态>…</状态> 与 [状态]…[/状态]。"""
     tag = cfg["protocolTag"]
     return ('sceneRules 里加一条：{"scriptName": "sbk-snap", "findRegex": '
-            '"/\\\\[%s\\\\]([\\\\s\\\\S]*?)\\\\[\\\\/%s\\\\]/", "replaceString": '
-            '"<div class=\\"sbk-snap sbk-card sbk-pre %s\\">$1</div>"}'
-            '（findRegex 写进 JSON 时反斜杠要再叠一层，如上）' % (tag, tag, cls))
+            '"/[<\\\\[【]\\\\s*%s\\\\s*[>\\\\]】]([\\\\s\\\\S]*?)[<\\\\[【]\\\\s*[\\\\/／]\\\\s*%s\\\\s*[>\\\\]】]/g", '
+            '"replaceString": "<div class=\\"sbk-snap sbk-card sbk-pre %s\\">$1</div>"}' % (tag, tag, cls))
 
 
 def _dual_mode_on(cfg, diag, cls, base, shells, base_only):
@@ -2446,7 +3008,7 @@ def build(cfg, diag, strip=True):
     rid = cfg["idBase"]
 
     # ---- 1. sbk-css：【只装】base.css 骨架 ----
-    # 🚨 2.1 单一运行时所有权（审计报告高风险 1）：这里【不再】拼 config.theme 的永久覆写。
+    # 单一运行时所有权：这里【不再】拼 config.theme 的永久覆写。
     #    1.0 把作者主题编译进这条静态规则，导致 prefs.enabled(false) 只清得掉 theme.js 的
     #    动态 <style>，静态覆写还在 → 「关闭美化＝完全跟随平台」不成立。
     #    作者基线现在走 boot 信封（theme_envelope）交给 theme.js，与 preset/overrides
@@ -2517,6 +3079,24 @@ def build(cfg, diag, strip=True):
                   % boot_script(cfg, diag, "protocol.js" in plan["bundled"])))
     rid -= 1
 
+    # ---- 5b. 声明式 choices 壳规则（modes.choices 开启且作者未手写 .sbk-choices--raw 规则时自动补齐）----
+    if cfg["modes"].get("choices"):
+        has_choices_shell = any(
+            isinstance(sc, dict) and "sbk-choices--raw" in str(sc.get("replaceString") or "")
+            for sc in cfg["sceneRules"]
+        )
+        if not has_choices_shell:
+            ch_tag = str((cfg.get("choices") or {}).get("tag") or "选项").strip() or "选项"
+            ch_esc = escape_js_regex(ch_tag)
+            ch_re = "/[<\\[【]\\s*" + ch_esc + "\\s*[>\\]】]([\\s\\S]*?)[<\\[【]\\s*[\\/／]\\s*" + ch_esc + "\\s*[>\\]】]/g"
+            rules.append({
+                "id": rid,
+                "scriptName": "sbk-choices",
+                "findRegex": ch_re,
+                "replaceString": '<div class="sbk-snap sbk-choices--raw">$1</div>'
+            })
+            rid -= 1
+
     # ---- 6+. 场景规则 ----
     for i, sc in enumerate(cfg["sceneRules"]):
         label = "sceneRules[%d]" % i
@@ -2570,7 +3150,7 @@ def build(cfg, diag, strip=True):
 
 def validate_rules(rules, cfg, diag):
     """逐条跑全部校验，返回每条的度量。"""
-    # 事实卡 §6 regexList 上限 130 条
+    # regexList 上限 130 条
     if len(rules) > HARD["regexList"]:
         diag.err("rules", "共 %d 条 > 上限 %d 条（§6）。" % (len(rules), HARD["regexList"]))
 

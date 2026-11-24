@@ -38,17 +38,23 @@ tags 是登记簿上的自由标签，不是枚举，也没有固定词表：
 - 不校验标签含义，也不要求项目里先定义词表；`立绘`、`主角`、`第一章` 都可以。
 - 查询时 tag 精确匹配且不区分大小写，存储保留原始写法。
 
-资产多起来以后，先过滤再分组，不要靠模型记住整张表：
+资产多起来以后，先过滤再分组，并用 `put` / `delete` 单项增删改，不要整份重写 `artwork.json`：
 
 ```text
-mmd_asset action=list type=image tag=背景 keyword=雨夜
-mmd_asset action=group groupBy=tag
-mmd_asset action=group groupBy=type
+mmd_asset action=list slug=... type=image tag=背景 keyword=雨夜
+mmd_asset action=group slug=... groupBy=tag
+mmd_asset action=group slug=... groupBy=type
+mmd_asset action=put slug=... name=雨夜 src=https://example.com/rain.jpg type=image tags=["背景","雨"]
+mmd_asset action=put_many slug=... items=[{name:"立绘01",src:"https://...",tags:["NPC立绘"]}] group={key:"npc-portraits",label:"NPC立绘池"}
+mmd_asset action=delete slug=... name=雨夜
 ```
 
-- `list` 的三个过滤可组合：`type` 只能是 image / audio / video / other；`tag` 精确匹配；`keyword` 在 name、src、note、tags 里做不区分大小写包含。
+- `put_many` 一次原子写入整批资产，可选 `group: { key, label?, default?, replace? }` 直接创建或追加到显式资产组（非常适合批量导入立绘池）。
+
+- `list` 默认返回 `{ ok, slug, total, assets }`，并对超长 `data:` URL 做摘要（如 `data:image/png;base64,... (18420 chars)`），需要完整内联正文时传 `verbose=true`。
+- `put` 按 `name` 新增或更新单条资产（保留其余条目与 `groups`），写前强校验地址与 `tags`；`delete` 删除单条并自动清理显式组里的失效引用。
+- `list` 的三个过滤可组合：`type` 只能是 `image` / `audio` / `video` / `other`；`tag` 精确匹配；`keyword` 在 `name`、`src`、`note`、`tags` 里做不区分大小写包含。
 - `group` 先套用同样的过滤，再分组。`groupBy=tag`（默认）时一个资产可以出现在多个组，没打标签的进 `__untagged__`；`groupBy=type` 只返回非空类型组。
-- 返回 `{ total, groups: [{ key, label, count, assets }] }`；资产条目都带 `tags` 数组（没标签时为空数组），可以直接喂给下一步分类或写回。
 - 资产表不分页：通常几十条，过滤后一次返回即可。
 
 ### 显式资产组
@@ -109,19 +115,22 @@ schema 里 `type: "asset"` 的字段，值可以写 `@立绘`：
 - `@` 后为空或名字不在资产表会报错；构建 / 检查还会拒绝没有地址的资产。错误里带字段位置。
 - 工作台表单保存的仍是 `@立绘` 原值，预览时按当前资产表显示地址。
 
-### 4.2 任意字符串：`{{asset:名}}`
+### 4.2 任意字符串与脚本资产池：`{{asset:名}}` / `{{assetGroup:组}}` / `{{assetTag:标签}}`
 
-内容数据的任意字符串，以及 `sbk.config.json` 里的字符串（`statusbar`、`sceneRules[].replaceString`、`beginning` / `personality` 等），都可以写：
+内容数据的任意字符串，以及 `sbk.config.json` / `src/rules/*` 里的字符串，都可以写：
 
-```json
-{ "bgm": "{{asset:BGM}}" }
+```js
+var bgm = '{{asset:BGM}}'                        // 单条资产 URL
+var pool = {{assetGroup?:npc-portraits}}         // 可选资产组：展开为 JSON 数组，组不存在时展开为 []
+var strictPool = {{assetGroup:cast}}             // 严格资产组：组不存在时构建/检查报错
+var tagged = {{assetTag:NPC立绘}}                 // 按标签展开为 JSON 数组，无匹配时为 []
 ```
 
-构建时展开为资产 `src`。解析顺序是：先解析 `@file:rules/` 与 `sceneRules`，再统一展开资产占位，所以规则文件里的占位也生效。
+构建时在 `@file:rules/` 展开之后统一替换，所以外置脚本里的占位符完全生效：
 
-- 名字存在且资产有 `src` → 替换成地址。
-- 空名或未知名字 → `mmd_build` / `mmd_check` 直接报错，不会静默留下占位。
-- `{{asset:名}}` 只替换成地址字符串，不生成任何规则、不补 HTML 标签；要正文图片规则用下一节的 `{{art:名}}`。
+- `{{asset:名}}`：替换为单个地址字符串；未知名字直接报错。
+- `{{assetGroup:key}}` / `{{assetGroup?:key}}` / `{{assetTag:tag}}`：展开为安全的 JSON 数组字面量 `[{"name":"…","src":"…","type":"image","tags":[…]}]`（已转义 `</` 防破坏 `<script>`），非常适合立绘池、随机抽图或画廊——用户后续在工作台增删资产后只需重新构建，无需手改 JS。
+- `{{asset:*}}` 系列不生成任何规则、不补 HTML 标签；要正文图片规则用下一节的 `{{art:名}}`。
 - 内容数据里的占位在构建时解析，不会改写 `content.json` 源文件。
 
 ### 4.3 视图 helpers
@@ -246,15 +255,13 @@ bgm.loop = true
 
 ## 8. 工作台
 
-「资产」页做五件事：
+「资产」页分为「资产库」与「显式资产组」两个子页签：
 
-- 填名字和地址，添加外链；
-- 按图片 / 音频 / 视频 / 其他分组列出；
-- 每行下方编辑 tags：点建议胶囊添加，点已选胶囊的 × 移除，或输入任意标签回车；改动即时保存；
-- 保存资产时保留 `groups`，但工作台资产页没有组编辑 UI；要改组用 `mmd_asset action=groups_set`；
-- 点「预览」看图片、听音频、播视频，或新窗口打开。
-
-tags 的建议来自固定常用词与当前项目已有标签，但不受词表限制。建议用 `mmd_asset action=list/group` 先看清资产再打标签。工作台不提供「生成规则」按钮；要正文图片规则，用 `mmd_asset(action="rule")` 或自己写规则。保存时检查名字唯一、地址是外链或 data URL、tags 是合法字符串数组。
+- 顶部单行速填条添加外链或点「批量粘贴导入」按行录入；
+- 按类型 / 标签 / 关键词筛选，支持网格卡片与紧凑列表切换；
+- 每条支持弹窗编辑标签、就地修改名称/地址/类型/备注（改名自动同步显式组引用）、一键复制 `@名` / `{{asset:名}}`、图片一键设为发布封面；
+- 「显式资产组」子页签可直接新建组、调整顺序与设默认项（模型侧同样支持 `mmd_asset(action="groups_set")`）。
+- 工作台不提供「生成规则」按钮；需要正文 `{{art:名}}` 规则时用 `mmd_asset(action="rule")` 生成候选。
 
 ## 9. 校验
 
@@ -263,4 +270,4 @@ tags 的建议来自固定常用词与当前项目已有标签，但不受词表
 - `artwork.json` 不原样进入构建产物；资产地址只有在被规则、配置或内容引用时才进入 `regex.json`。只改资产表不会改变产物，改了引用地址才需要重建。
 - 单条规则 20000 字符上限仍然适用（data URL 太大时换外链或压图）。
 - 规则数超过 130 时，合并图片规则、删掉死规则，或改成 JS 映射。
-- 封面、生图提示词不是卡内资产，不进资产表。
+- 封面、生图提示词不是卡内资产，不进资产表。用户未提供封面时**绝不要用脚本自绘纯文字海报当作 `src/cover.png`**（`mmd_export` 无封面会自动用占位 PNG）；且 MMD 整卡 PNG 导入不会自动应用封面图，正式封面仍需用户在平台手动上传。

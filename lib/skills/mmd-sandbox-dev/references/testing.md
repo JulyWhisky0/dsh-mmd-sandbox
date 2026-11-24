@@ -55,6 +55,8 @@
 | `timeout` | 10000 | 单步默认超时；工具参数 `timeout` 覆盖它 |
 | `unsafe` | false | 必须显式 true 才允许 `evaluate` |
 | `failOnConsoleError` | true | 控制台 error 计为失败 |
+| `failOnConsoleWarning` | false | true 时控制台 warning 也计为失败 |
+| `failOnSbkWarning` | false | true 时运行时 `SBK.warn(...)`（含未知组件键、缺底图、缺模块等）计为失败 |
 | `failOnPageError` | true | 未捕获页面异常计为失败 |
 | `failOnRequestError` | false | true 时网络失败与 HTTP ≥400 也计为失败 |
 | `screenshotOnFailure` | true | 失败时截 `failure.png` |
@@ -69,18 +71,28 @@
 | --- | --- | --- | --- |
 | `open` | URL | — | 只接受 `http(s)`、`data:`、`about:`；页面内相对路径不作为 open 目标 |
 | `waitFor` | CSS selector | `index`、`timeout` | 等到第 index 个匹配元素出现 |
+| `waitForGone` | CSS selector | `index`、`timeout` | 等到匹配元素全部从 DOM 移除或不可见（省略 `index` 时检查全部匹配项），适用于开屏/弹窗/toast 淡出 |
 | `waitForText` | 文本 | `selector`、`timeout` | 等元素（省略则 body）包含该文本 |
 | `click` | CSS selector | `index`、`timeout` | 用 CDP 鼠标事件点击元素中心 |
 | `type` | 要输入的文本 | `selector`、`index`、`clear` | 先点元素，再插入文本；`clear` 先清空 |
 | `press` | 按键名 | `selector`、`index` | 支持 Enter / Tab / Escape / Backspace / Delete / Arrow* / Space |
 | `expectCount` | 数量 | `selector`、`eq` / `gte` / `lte` | 默认与 action 值比较；给了比较器则按比较器 |
-| `expectText` | 期望文本 | `selector`、`eq` / `contains` / `regex` | 默认包含匹配；省略 selector 读 body |
+| `expectText` | 期望文本（传了 `eq`/`contains`/`regex` 时可留空 `""`） | `selector`、`eq` / `contains` / `regex` | 默认包含匹配；省略 selector 读 body |
 | `expectAttr` | CSS selector | `name`、`eq` / `contains` / `regex` | 读属性；`name` 必填 |
 | `expectVisible` | CSS selector | `index` | display / visibility / opacity / 尺寸都正常 |
 | `expectValue` | CSS selector | `eq` / `contains` / `regex` | 读表单值或 value 属性 |
 | `reload` | 空字符串 | — | 忽略缓存重载，等待文档可用 |
 | `screenshot` | 文件名 | `fullPage` | 相对路径写入本次输出目录，可用子目录 |
 | `evaluate` | JS 表达式 | — | 仅在 `plan.unsafe=true` 时可用；返回值截断 4000 字符 |
+
+**三类断言字段对照（注意 action 值放什么）**：
+
+```json
+{ "expectText": "已保存", "selector": ".status-msg" }
+{ "expectText": "", "selector": ".status-msg", "regex": "已保存|完成" }
+{ "expectAttr": ".drawer", "name": "class", "contains": "sbk-drw--on" }
+{ "expectValue": "textarea.composer", "contains": "开始吧" }
+```
 
 选择器是 CSS，不是 Playwright locator；没有按可访问名称查找。要按文字定位时，用 `expectText` 做断言，或给项目组件加稳定 class 后用 `click`。`index` 从 0 开始。
 
@@ -91,8 +103,9 @@
 - `ok`：所有步骤执行且没有失败项。
 - `steps`：实际执行到的步骤数组，每项含 `index`、`action`、`ok`、`durationMs`；断言步骤带 `count` / `value`，截图步骤带 `file` / `bytes`。
 - `failures`：步骤失败、控制台 error、页面异常、网络失败等统一列表。
-- `summary`：`total`（实际执行步数）、`passed`、`failed`、`failures`、`consoleErrors`、`pageErrors`、`networkFailures`、`httpErrors`。
-- `console.counts` / `console.errors` / `console.warnings`、`pageErrors`、`logErrors`、`network.failures` / `httpErrors`。
+- `summary`：`total`（实际执行步数）、`passed`、`failed`、`failures`、`consoleErrors`、`consoleWarnings`、`sbkWarnings`、`warnings`（摘要告警总数）、`pageErrors`、`networkFailures`、`httpErrors`。
+- `warnings`：合并后的运行时摘要告警列表（`{ source: "sbk"|"console", message }`），自动捕获经由 `sdk.debug.log` 输出的 `[SBK] WARN ...` 与浏览器 `console.warn`，防止配置静默失效被掩盖。
+- `console.counts` / `console.errors` / `console.warnings` / `console.sbkWarnings`、`pageErrors`、`logErrors`、`network.failures` / `httpErrors`。
 - `screenshots`：每张图的 `name`、绝对 `file`、字节数。
 - `outputDir`：项目下 `.mmd/test/<时间戳>/`。
 - `preview`：预览 URL、是否缓存/重建、构建状态与字节数。
@@ -107,14 +120,15 @@
 
 - `html.mmd-preview-ready`：预览 boot 完成，`window.__MMD_PREVIEW_READY__` 同时为 true。
 - `.mmd-preview-root`、`.mmd-preview-page`、`.mmd-preview-tabs`、`.mmd-preview-content`、`.mmd-preview-messages`、`.mmd-preview-composer`、`.mmd-preview-panel`。
+- 宿主弹窗预览：`preview-inner.html` 已内置 21 个 `[data-host]` 弹窗夹具，UI 测试可在 `unsafe: true` 下通过 `window.__sbxHostPreview.open('summary')`（或向窗口发 `{ type: 'mmd-preview-host', action: 'open', name: 'summary' }`）打开指定弹窗并断言计算样式。
 
-项目组件的 class（例如 `.sbk-*`、`.cm-*`）由项目自己维护；先看 `mmd_preview` 返回的 `recommendedSelectors` 与当前源码，不要照抄旧卡的 class。
+项目组件的 class（例如 `.sbk-*`、`.mycard-*`）由项目自己维护；先看当前项目源码与 `mmd_preview` 返回（默认紧凑，传 `verbose=true` 展开推荐选择器与明细），不要照抄旧卡的 class。
 
-预览会持续加载远程图片，`document.readyState` 可能长时间停在 `interactive`。runner 在 body 可用后放行，不等所有图解码。因此：
+预览可以正常加载公网外链图片，但远程图解码需要时间，`document.readyState` 可能停在 `interactive`。runner 在 body 可用后即放行，不等所有外链图解码完成。因此：
 
 - 先 `waitFor` 根节点和内容区，再点交互。
-- 截图时外部立绘可能还是占位图，但元素、`src`、徽标等断言已经可做；要证明图片真的解码，加一条 `evaluate` 读 `img.complete && img.naturalWidth > 0`（需 `unsafe:true`）。
-- 不要用固定 `sleep`；用 `waitFor` / `waitForText` / `expectVisible`。
+- **刚开页时读到 `img.naturalWidth === 0` 只说明远程图还在异步下载，绝不等于图床不可达或被沙盒屏蔽**；要断言图片解码成功，请先等待图片 `complete` 再检查 `naturalWidth > 0`。
+- 不要用固定 `sleep`；用 `waitFor` / `waitForGone` / `waitForText` / `expectVisible`。
 
 ## 7. 失败排查
 

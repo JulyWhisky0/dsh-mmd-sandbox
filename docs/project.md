@@ -13,6 +13,7 @@ projects/<slug>/
 │  ├─ cover.<ext>       可选：本地上传的封面图（png/jpg/webp/gif/avif，≤12 MB）
 │  ├─ sbk.config.json
 │  ├─ sbk/
+│  ├─ styles/           可选：`[data-host]` 宿主弹窗换肤平铺 CSS
 │  ├─ rules/            可选：@file: 规则源文件
 │  ├─ artwork.json
 │  ├─ content.schema.json 可选：内容库结构（新卡）
@@ -31,7 +32,7 @@ projects/<slug>/
 | 开场白 | `src/beginning.txt` |
 | 世界书 | `src/worldbook.json` |
 | 发布信息（标题/简介/分区/标签/封面） | `src/publish.json` 与可选本地图 `src/cover.<ext>` |
-| 状态栏、场景规则、主题 | `src/sbk.config.json` 与 `src/sbk/` |
+| 状态栏、场景规则、主题与宿主换肤 | `src/sbk.config.json`、`src/sbk/` 与 `src/styles/*.css` |
 | 图片、音频、视频等资产 | `src/artwork.json`（纯外链 / data URL） |
 | 项目元信息 | `project.json` |
 | 内容库结构（可选） | `src/content.schema.json` |
@@ -69,7 +70,7 @@ projects/<slug>/
 
 ## UI 测试
 
-`mmd_ui_test` 读取项目里的 `src/tests/*.json`（默认 `src/tests/ui.json`），在预览页上执行数据驱动步骤，输出到 `.mmd/test/<时间戳>/`（截图、失败图）。计划示例、步骤表与选择器约定见 [skill 的 testing.md](../lib/skills/mmd-sandbox-dev/knowledge/testing.md)。
+`mmd_ui_test` 读取项目里的 `src/tests/*.json`（默认 `src/tests/ui.json`），在预览页上执行数据驱动步骤，输出到 `.mmd/test/<时间戳>/`（截图、失败图）。计划示例、步骤表与选择器约定见 [skill 的 testing.md](../lib/skills/mmd-sandbox-dev/references/testing.md)。
 
 - 测试计划是项目数据，走工作台文件白名单与原子写；不参与构建，不进入 persona / worldbook / regex 三产物。
 - 没有 `src/tests/ui.json` 时跑内置 smoke：等预览根节点、确认唯一、截一张图。
@@ -147,8 +148,9 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 
 `src/sbk/` 在建卡时从插件复制，之后由卡自己保存；构建只补缺失文件，不覆盖已有文件。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
 
-- `assets`：模块文件名数组，或字符串 `"auto"`。数组的装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`；`"auto"` 按 `modes` / `statusRenderer` 推导内置模块再补闭包（status → protocol/hud/hud-render，pinned → protocol，chrome → theme-panel/ui-dock；ui-bubble / ui-inject / ui-codex / ui-map / ui-stage 属于作者按需扩展，不自动加入）。仍按固定顺序输出；省略时全量 19 个模块。新项目模板默认 `"assets": "auto"`，默认 status+chrome 为 14 个模块，关掉界面后只剩基础 4 个。写错模块名或运行时缺文件会在构建期报 ERROR。
+- `assets`：模块文件名数组，或字符串 `"auto"`。数组的装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`；`"auto"` 按 `modes`（`status` / `chrome` / `pinned` / `choices`）、`statusRenderer` 与声明式 `components`（`codex` / `map` / `inject` / `feedback` / `stage` / `bubble`）自动推导入口模块再补闭包（status → protocol/hud/hud-render，pinned → protocol，chrome → theme-panel/ui-dock，choices → ui-choices/ui-feedback，components.* → 对应模块）。仍按固定顺序输出；省略时全量 21 个模块。新项目模板默认 `"assets": "auto"`，写错模块名或运行时缺文件会在构建期报 ERROR。
 - `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。
+- `hostStyles`：相对 `src/` 的 `[data-host]` 平铺 CSS 路径数组（如 `["styles/host.css"]`），由 `mmd_host_style` 管理并在构建期独立编译为 `sbk-host-css`。
 
 构建返回 `runtime`，同时写到 `.mmd/sbk-runtime.json`：
 
@@ -156,7 +158,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 {
   "schemaVersion": 1,
   "pluginVersion": "0.1.0",
-  "total": 19,
+  "total": 21,
   "explicit": false,
   "bundled": ["core.js", "…"],
   "auto": [],
@@ -168,7 +170,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```
 
 - 构建开始时，`lib/vendor/sbk` 中缺失的文件会补进 `src/sbk/`，已有文件不覆盖；`restored` 记录本次补入、且构建成功后仍在 `src/sbk/` 的文件名。若补入的模块随后被 `assets` 裁剪，不会留在 `restored` 里。
-- 构建成功后，只保留本次 `assets` 闭包内的 `.js`；`base.css`、`协议说明.md` 与自定义文件保留，`pruned` 记录本次删掉的模块（完整清单，不受 `restored` 过滤影响）。构建失败不裁剪，`restored` 保留本次补入的全部文件名，`pruned` 为 `[]`。
+- 构建成功后，只保留本次 `assets` 闭包内的 `.js`；`base.css` 与自定义文件保留，`pruned` 记录本次删掉的模块（完整清单，不受 `restored` 过滤影响）。构建失败不裁剪，`restored` 保留本次补入的全部文件名，`pruned` 为 `[]`。
 - `hashes` 是本次 `bundled` 模块在磁盘上的 sha256；`pluginVersion` 是写出这份清单时的插件版本（来自 `package.json`）。
 - 它与 `ruleCounts.runtime`（运行时规则条数）不是一个东西。`mmd_project action=inspect`、`mmd_build`、`mmd_check` 顶层都返回 `pluginVersion` 与 `runtimeModules`（即清单里的 `bundled`，没有清单时为 `[]`），便于核对卡内运行时是否与当前插件一致。
 - `mmd_check` 发现 `.mmd/sbk-runtime.json` 的 `pluginVersion` 与当前插件版本不同时，加一条 `runtime-version` 警告（`origin=runtime`）：「卡内运行时由插件 X 构建，当前插件 Y；重新构建可对齐」。只提示，不自动改卡；没有清单不报；重新构建后消失。

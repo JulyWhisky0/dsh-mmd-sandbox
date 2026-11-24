@@ -1,0 +1,53 @@
+{
+  "name": "梦境星雾",
+  "palette": {
+    "dark": {
+      "bg": "#0f1021",
+      "surface": "#191b33",
+      "text": "#eef0ff",
+      "muted": "#b4b9de",
+      "border": "#5f659c",
+      "accent": "#a78bfa",
+      "onAccent": "#120c29",
+      "aiBubble": "#15172c",
+      "userBubble": "#222546",
+      "inputBg": "#191b33",
+      "inputText": "#eef0ff",
+      "inputBorder": "#a78bfa"
+    },
+    "light": {
+      "bg": "#f6f5fe",
+      "surface": "#ffffff",
+      "text": "#1f1a3d",
+      "muted": "#5c5485",
+      "border": "#7168a6",
+      "accent": "#6d28d9",
+      "onAccent": "#ffffff",
+      "aiBubble": "#ffffff",
+      "userBubble": "#ede9fe",
+      "inputBg": "#ffffff",
+      "inputText": "#1f1a3d",
+      "inputBorder": "#6d28d9"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "16px", "pad": "13px", "gap": "9px" },
+    "light": { "radius": "16px", "pad": "13px", "gap": "9px" }
+  },
+  "ui": {
+    "dark": { "love": "#f472b6", "mp": "#818cf8", "info": "#38bdf8" },
+    "light": { "love": "#db2777", "mp": "#4f46e5", "info": "#0284c7" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.6 },
+    "light": { "fontSize": 14, "lineHeight": 1.6 }
+  },
+  "decoration": {
+    "dark": { "glow": "10px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}

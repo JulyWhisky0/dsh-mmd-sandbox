@@ -36,6 +36,7 @@
 | --- | --- |
 | `rules` / `rule-script-syntax` | 某条规则的 `<script>` 语法错误，或使用了 `<script type="module">`（平台仅按经典脚本执行，不支持 `import`/`export`）。用 `mmd_project(action="rule")` 定位修改。 |
 | `rules` / `rule-dead` | 可见规则的触发串未出现在开场白、状态栏或前序规则输出中。若确为模型运行期吐出的标记，在 `sceneRules` 对应项加 `"dynamicTrigger": "<标记>"` 仅抑制该条 WARN。 |
+| `rules` / `host-css-*` | `[data-host]` 宿主换肤 CSS 触发过滤门禁（非开放根、含 `url()`、原生嵌套、`:has()` 或裸父页选择器）。用 `mmd_host_style(action="validate")` 定位行号修复。 |
 | `assets` / `asset-json-invalid` | `src/artwork.json` JSON 损坏。构建已终止且保留旧产物，修复 JSON 后重跑。 |
 | `assets` / `asset-ref` / `asset-problem` | `@资产名` 或 `{{asset:名}}` 指向不存在的资产，或资产组配置非法。 |
 | `schema` / `content-schema`、`content` / `content` | 内容库 schema 或数据校验失败。 |
@@ -48,7 +49,7 @@
 - `assetDir`、`presets`、`hostStyles` 与 `@file:` 规则文件都必须经 `realpath` 落在项目 `src/` 内（唯一例外是插件内置的只读 SBK 运行时目录）。不要写绝对路径、`../` 或指向外部的符号链接。
 
 ### 构建后 `src/sbk/` 里的 `.js` 文件变少了
-- 这是按 `assets` 装配裁剪的结果：成功构建只保留本次打包的模块（`base.css`、`协议说明.md` 和自定义文件不动），失败构建不裁剪。需要其他模块时加回 `sbk.config.json` 的 `assets` 后重建，构建会自动补齐缺失文件。
+- 这是按 `assets` 装配裁剪的结果：成功构建只保留本次打包的模块（`base.css` 和自定义文件不动），失败构建不裁剪。需要其他模块时加回 `sbk.config.json` 的 `assets` 后重建，构建会自动补齐缺失文件。
 
 ---
 
@@ -63,7 +64,10 @@
 - 资产地址只接受 `http(s)://` 或 `data:image|audio|video/...`，拒绝本地路径与 `file://`。
 
 ### `test_rule` 报错或截断
-- `name` 须填 `scriptName`；`text` 上限 100000 字符；最多列出 20 条匹配与 20000 字符替换结果（`matchCount` 仍为全量）。
+- `name` 须填 `scriptName`；`text` 上限 100000 字符；默认返回最多 20 条匹配与前 600 字 `replacedPreview`（传 `includeReplaced=true` 获取最多 20000 字完整替换结果，`matchCount` 仍为全量）。
+
+### 工具返回 `{ ok: false, tool, code, message }`
+- 除参数 schema 校验错误直接抛出外，领域执行失败统一返回上述结构化信封（按需附带 `problems` 与 `hint`），可按 `code` 与 `problems[].origin/code` 排查；多数工具默认返回紧凑 JSON，排查原始日志或完整检查项时传 `verbose=true`。
 
 ---
 

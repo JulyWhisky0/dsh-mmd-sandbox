@@ -1,0 +1,53 @@
+{
+  "name": "霓虹暗域",
+  "palette": {
+    "dark": {
+      "bg": "#0b0f17",
+      "surface": "#121a27",
+      "text": "#e6f1ff",
+      "muted": "#9cb3ce",
+      "border": "#4a6585",
+      "accent": "#22d3ee",
+      "onAccent": "#041a21",
+      "aiBubble": "#0f1521",
+      "userBubble": "#172336",
+      "inputBg": "#121a27",
+      "inputText": "#e6f1ff",
+      "inputBorder": "#22d3ee"
+    },
+    "light": {
+      "bg": "#f2f7fb",
+      "surface": "#ffffff",
+      "text": "#0f1e30",
+      "muted": "#4b627d",
+      "border": "#607c9c",
+      "accent": "#0369a1",
+      "onAccent": "#ffffff",
+      "aiBubble": "#ffffff",
+      "userBubble": "#e0f2fe",
+      "inputBg": "#ffffff",
+      "inputText": "#0f1e30",
+      "inputBorder": "#0369a1"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "8px", "pad": "12px", "gap": "8px" },
+    "light": { "radius": "8px", "pad": "12px", "gap": "8px" }
+  },
+  "ui": {
+    "dark": { "info": "#38bdf8", "warn": "#fbbf24", "danger": "#fb7185" },
+    "light": { "info": "#0284c7", "warn": "#b45309", "danger": "#dc2626" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.55 },
+    "light": { "fontSize": 14, "lineHeight": 1.55 }
+  },
+  "decoration": {
+    "dark": { "glow": "9px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}

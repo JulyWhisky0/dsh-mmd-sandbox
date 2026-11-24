@@ -1,158 +1,120 @@
 ---
 name: mmd-sandbox-dev
-description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒模式（chatVersion=1）的角色卡项目。新卡用 mmd_init，按需加载 knowledge，交付前跑 mmd_build / mmd_check / mmd_preview / mmd_ui_test。触发：MMD 沙盒、魅魔岛、角色卡、新建角色卡、世界书、SBK、状态栏、选项栏、导入正则、资产表、组件、分区标签、mmd_init、mmd_build、mmd_check、mmd_preview、mmd_ui_test、UI 测试。
+description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒模式（chatVersion=1）的角色卡项目。新卡用 mmd_init，按需读取 references 下的专题参考，交付前跑 mmd_build / mmd_check / mmd_preview / mmd_ui_test。触发：MMD 沙盒、魅魔岛、角色卡、新建角色卡、世界书、SBK、状态栏、选项栏、宿主换肤、data-host、导入正则、资产表、组件、分区标签、mmd_init、mmd_build、mmd_check、mmd_preview、mmd_ui_test、mmd_host_style、UI 测试。
 ---
 
 # MMD 沙盒角色卡开发
 
-这是插件自带的自包含手册。平台事实以 `knowledge/platform.md` 为准，公开发布合规以 `knowledge/compliance.md` 为准；工具的实际返回优先于记忆和示例。**不要一次读完所有 knowledge**，按下表只读当前步骤需要的那一篇。
+本 Skill 是 `dsh-mmd-sandbox` 的自包含开发手册。所有专题文档均位于本 Skill 目录下的 `references/`（路径见顶部 `Base directory for this skill`）。**不要一次读完所有 references**，按下表用常规文件读取工具只读当前步骤需要的那一篇/行段，**也不要翻看插件其他源码文件**；工具的实际返回永远优先于记忆与示例。
 
-## 0. 30 秒判断
+## 0. 精准路由（按任务只读对应 `references/` 文档）
 
-| 你现在要做什么 | 先做什么 | 读什么 |
+| 你现在要做什么 | 先调用什么 | 只读哪一篇（大文档可按行段读） |
 | --- | --- | --- |
-| 从零做一张新卡 | `mmd_init` | 本文「从零建卡」+ `platform.md` §1–§2 |
-| 改一张已有的卡 | `mmd_project action="inspect"` | 本文「改已有卡」 |
-| 先设计内容，不急着写文件 | 定卡型、前提、关系与开场 | `knowledge/creation.md` |
-| 公开发布、选分区标签、NSFW/SFW 合规 | 核对公开字数、敏感分区与红线 | `knowledge/compliance.md` |
-| 加状态栏、选项、档案、CG、音乐、3D | 先定界面路线 | `knowledge/sbk.md` + `knowledge/components.md` |
-| 加内容库、角色列表、记录表单 | 判断是否真的需要重复数据 | `knowledge/content.md` |
-| 加图片、音频、视频 | 先登记资产，不要复制 URL | `knowledge/artwork.md` |
-| 写/改正则、触发链、脚本 | 先看现有规则 | `knowledge/regex.md` |
-| 写世界书 | 先定常驻/绿灯和预算 | `knowledge/worldbook.md` |
-| 构建、预览或 UI 测试失败 | 先读 `ok` / `problems` / `failures` | `knowledge/quality.md`、`knowledge/testing.md` |
+| 从零做一张新卡 | `mmd_init` | 本文 §2 + `references/platform.md` §1–§2（L15–L53） |
+| 改一张已有卡 | `mmd_project(action="inspect")` | 本文 §3 |
+| 策划题材、首页卖点、人设/世界书预算 | 明确卡定位与尺度 | `references/creation.md` |
+| 公开发布、选 53 官方分区、敏感分区与合规 | `mmd_publish(action="catalog")` | `references/compliance.md` |
+| 写人设与开场白、配置开场选项 | `mmd_project(action="read")` | `references/persona-opening.md` |
+| 写世界书、控常驻固定传输预算 | `mmd_worldbook(action="summary")` | `references/worldbook.md` |
+| 用 SBK 3.0 做状态栏、选项栏、捏人、花名册、Mod、画廊、账本、图鉴、地图、注入 | 先看 `sbk.config.json` | `references/sbk.md`（模块能力与总览 §1–§3 L1–L126；`schema`/`choices`/`components` 字段契约 §4–§5 L127–L284） |
+| 脱离 SBK 自研界面（全屏 AVG / 自研状态栏 / 舞台面板 / 音频 / 3D） | 切 `statusRenderer="custom"` | `references/custom-ui.md` |
+| 给 21 个 `[data-host]` 宿主弹窗换肤 | `mmd_host_style(action="catalog")` | `references/platform.md` §8.5（L316–L326）+ `references/sbk.md` §6 |
+| 查 SDK 34 能力 / 12 事件 / DOM / 净化 / CSP | — | `references/platform.md` 按节读（§3–§4 L54–L180 / §6–§8 L211–L326 / §12 L393–L408） |
+| 写/改正则、触发链、外置规则、试跑 | `mmd_project(action="rules")` | `references/regex.md` + `references/platform.md` §9（L327–L363） |
+| 登记图片/音频/视频、立绘池分组、`{{assetGroup}}` | `mmd_asset(action="list")` | `references/artwork.md` |
+| 建 Schema 内容库、记录表单与视图注入 | 判断是否真有重复/展示型数据 | `references/content.md` |
+| 排错、构建/检查/预览/UI 测试与交付验收 | `mmd_check(build=true)` | `references/quality.md` + `references/testing.md` |
 
-已有项目永远先 inspect：版本、字数、规则数、资产数、`built` 以项目文件与实际返回为准，不要凭上一次对话记忆。
+> 已有项目永远先 `inspect`：字数、规则数、资产数、运行时版本与 `built` 以实际返回为准。
 
-## 1. 固定事实
+---
 
-| 事实 | 值 |
-| --- | --- |
-| 平台 | MMD（魅魔岛）沙盒 `chatVersion: 1`，默认 **NSFW**；纯全年龄才标 `SFW`（标 SFW 后不上默认首页） |
-| 新建卡 | 首次保存前必须选「使用新版」聊天页；漏了这一步 SDK 与选择器全部失效，页面无报错 |
-| 标题 / 简介 | `src/publish.json`，各 **≤140 字符**（首页标题两行约 24 字折叠，简介三行约 46 字折叠） |
-| 角色名 / 世界书标题 | ≤20 字符 |
-| 人设 | `src/persona.txt`，≤10000 字符 |
-| 开场白 | `src/beginning.txt`，≤4000 字符；公开发布要求 **≥200 字符** |
-| 世界书单条正文 | ≤3000 字符；公开发布固定传输（人设 + 启用/常驻/100% 概率世界书）须 **2000–15000 字符** |
-| 状态栏 | `statusbar` ≤200 字符 |
-| 单条规则 | 编辑器 20000 字符；构建按 18000 留余量 |
-| 规则总数 | ≤130 |
-| 产物 | 只改 `src/`；`.mmd/` 是构建与测试产物，不手改、不提交 |
-
-一个事实一个真源：
+## 1. 单一事实源与项目布局
 
 ```text
 projects/<slug>/
-  project.json               名称、版本、强调色、可选内容库声明
-  src/persona.txt            人设
-  src/beginning.txt          第一句话 / 开场白
-  src/worldbook.json         世界书
-  src/publish.json           发布信息：标题、简介（各 ≤140）、官方分区、自定义标签、原创属性与封面
-  src/sbk.config.json        SBK 状态栏、场景规则、主题
-  src/sbk/                   SBK 运行时（构建补缺并按装配裁剪）
-  src/rules/                 可选：大规则的 @file: 源文件
-  src/artwork.json           资产表：名字、类型、外链、tags、groups
-  src/presets/               用户预设
-  src/tests/                 可选：浏览器 UI 测试计划（ui.json）
-  src/content.schema.json    可选：内容库结构
-  src/content.json           可选：内容库数据
-  src/views/                 可选：内容视图
-  .mmd/                      构建与测试产物，git 忽略
+  project.json               元信息、强调色与可选内容库声明
+  src/persona.txt            人设（≤10000 字）
+  src/beginning.txt          第一句话 / 开场白（≤4000 字；公开 ≥200 字）
+  src/worldbook.json         独立世界书（标题 ≤20 字；单条正文 ≤3000 字）
+  src/publish.json           发布信息：标题/简介（各 ≤140 字）、官方分区、标签、封面、开场选项
+  src/cover.<ext>            可选：本地上传封面（png/jpg/webp/gif/avif，≤12 MB）
+  src/sbk.config.json        SBK 配置：modes / schema / choices / components / theme / hostStyles / sceneRules / assets
+  src/sbk/                   SBK 3.0 运行时（27 模块，构建自动补缺并按装配裁剪）
+  src/styles/*.css           可选：`[data-host]` 宿主弹窗换肤平铺 CSS
+  src/rules/                 可选：大规则的 @file: 源文件（.js/.css/.html/.txt）
+  src/artwork.json           外链 / data URL 资产表（items + 可选有序 groups）
+  src/presets/               预置 6 套 WCAG 精选主题包（丝绒玫瑰/梦境星雾/墨韵纸笺/霓虹暗域/鎏金秘典/清岚极简）
+  src/tests/ui.json          可选：Chromium CDP UI 测试计划（不参与构建）
+  src/content.schema.json    可选：内容库结构（配合 src/content.json 与 src/views/）
+  .mmd/                      构建、导出与测试产物（不手改、不进 git）
 ```
 
-## 2. 从零建卡
+详细平台上限见 `references/platform.md` §10（L364–L383），公开发布门槛与默认 NSFW / SFW 规则见 `references/compliance.md` §1–§2。
 
-1. **脚手架**
-   `mmd_init(slug="...", name="...", title="...", summary="...", accent="...")`
-   - slug 只用小写字母、数字、连字符；已存在的 slug 不会被覆盖。
+---
 
-2. **先定界面路线**
-   - 模板默认 `modes.status=true`、`modes.chrome=true`、`statusbar="{{hud}}"`、`assets="auto"`，带 `mmd-snap` 场景规则与 `[状态]` 块。
-   - **不要界面**：把 `modes.status` 与 `modes.chrome` 设为 false，statusbar 设空串，删掉 `mmd-snap` 和开场白/人设里的 `[状态]` 块。构建 0 error，会留 1 条 `sbk-problem` warning（无状态数据出口），只想要纯文字或纯样式时可忽略，不要为消 warning 而打开 status。
-   - **要状态栏 / 交互组件**：读 `knowledge/sbk.md` 与 `knowledge/components.md`，先定界面路线再写人设。
+## 2. 从零建卡流程
 
-3. **内容设计与合规检查**
-   - 先读 `knowledge/creation.md` 定卡型、前提、关系阶梯与开场钩子。
-   - 计划公开发布时读 `knowledge/compliance.md`：确定分区（注意六大敏感分区强制标注，以及默认 NSFW / 仅全年龄标 SFW）、避开未成年年龄数字与图片/引流红线。
+1. **脚手架**：`mmd_init(slug="...", name="...", title="...", summary="...", accent="...")`（slug 仅小写字母/数字/连字符，已存在不覆盖）。
+2. **先定界面路线**（SBK 声明式读 `references/sbk.md`，脱离模板自研读 `references/custom-ui.md`）：
+   - **纯文字卡**：将 `modes.status` 与 `modes.chrome` 设为 `false`，`statusbar` 设 `""`，删掉 `mmd-snap` 规则及模板里的 `[状态]` 块（留 1 条无状态数据出口 WARN 可忽略）。
+   - **SBK 3.0 声明式界面**（推荐首选）：默认 `"assets": "auto"`，自带 6 套皮肤（`schema.skin`: `glass`/`velvet`/`editorial`/`cyber`/`rpg`/`minimal`）、6 套预置主题包（`src/presets/`）、22 种状态控件（含 `hero`/`gauge`/`quote`/内嵌 `[选项=...]`/多角色页签）与 11 大声明式 `components`（`wizard` 开屏+捏人、`roster` NPC 花名册召唤、`mods` Mod 控台、`gallery` CG 灯箱、`ledger` 背包/关系/任务、`codex`、`map`、`inject`、`feedback`、`stage`、`bubble`）；可选 `mmd_host_style` 给 21 个宿主弹窗换肤。
+   - **高度自定义界面**：设 `statusRenderer: "custom"` + `modes.status: false`，按 `references/custom-ui.md` 写自研规则。
+3. **内容策划与合规定位**：读 `references/creation.md` 与 `references/compliance.md`，先定发布形态、NSFW/SFW、官方分区与敏感分区、标题/简介前 24/46 字卖点，以及人设 + 世界书字数预算。
+4. **写人设、开场白与世界书**：按 `references/persona-opening.md` 与 `references/worldbook.md` 编写；可用 `mmd_project(action="write")` 写人设/开场白、`mmd_worldbook(action="put_many")` 批量写世界书并关注 `constantChars` 预算；需模型吐状态块或选项块时，在人设 `<输出格式>` 与开场白首条示例块里与规则对齐。
+5. **按需建内容库与登记资产**：有结构化重复展示数据时读 `references/content.md`；图片/音频/视频统一用 `mmd_asset`（支持 `put_many` 批量导入并建组）登记在 `src/artwork.json`（内容 `asset` 字段用 `@资产名`，其他位置用 `{{asset:名}}`、`{{assetGroup?:组key}}` 或 `{{assetTag:标签}}`）。
+6. **填写发布信息**：用 `mmd_publish(action="set", ...)` 写 `src/publish.json`（含最多 5 条 `openings` 开场选项）。
+7. **构建与验收**：
+   - `mmd_build(slug)` → 先看 `ok` 与 `problems`（`origin` + `code`）；
+   - `mmd_check(slug, build=true)`（公开卡加 `publish=true`）→ 要求 0 error；
+   - `mmd_preview(slug)` → 改过 UI / 样式 / 宿主换肤 / 脚本 / 资产 / 封面后必看（含工作台 21 个 `[data-host]` 弹窗切换预览）；
+   - `mmd_ui_test(slug)` → 有可见交互时写 `src/tests/ui.json` 跑真浏览器断言。
+8. **交付**：
+   - 拆分三产物在 `.mmd/`（`persona.txt` / `worldbook.json` / `regex.json`）；需整卡导入运行 `mmd_export(slug)` 得 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`。
+   - 交付说明须写清：① **新建卡且首次保存前选「使用新版」聊天页**；② 导入方式（v2 整卡或分离式，分离式需手工粘贴人设；**注意 MMD 导入 `card-v2.png` 不会自动应用为平台封面，封面需在平台手动上传**）；③ 公开卡附带 `mmd_publish(action="check")` 的 `sheet` 清单；④ **E1–E5 证据分级**（见 `references/quality.md` §6），未在真站/实机验证的明确写「未验证」。
 
-4. **写人设与开场白**
-   - 新人设用成对单行标签组织（推荐以 `<角色设定 名字：真名>…</角色设定>` 包裹）；角色写真名，玩家只用 `{{user}}`，禁 `{{char}}` / `$#char#$` / `$#user#$`。用户已有稿件与自定义文风优先保留，不强行套模板。
-   - 开场白三要素：场景锚定、角色登场、行动钩子；不替 `{{user}}` 发言、行动或决定心理。
-   - 详见 `knowledge/persona-opening.md`；需要模型吐标记时在 `<输出格式>` 写清。
+---
 
-5. **写世界书**
-   - 优先用 `mmd_worldbook` 读写。蓝灯常驻放世界观/核心规则，绿灯按关键词放详情/地点/NPC。
-   - 官方导出默认 `position: 4, depth: 4, role: 0, probability: "100.00"`；标题 ≤20 字、单条正文 ≤3000 字，每条 `content` 用单组同名首尾标签包裹。详见 `knowledge/worldbook.md`。
+## 3. 改已有卡流程
 
-6. **按需建内容库**
-   - 仅当存在重复数据、UI 展示或跨记录引用时才建 `src/content.schema.json` + `src/content.json` + `src/views/`。
-   - 结构用 `schema_set`（不兼容现有数据时拒绝落盘并返回 `dataProblems`）；数据用 `record_*` / `singleton_*`；视图 `.mjs` / `.js` 在构建进程直接 import，只运行本项目代码。详见 `knowledge/content.md`。
+1. `mmd_project(action="inspect", slug)` 核对当前字数、`ruleCounts`、`assetCount`、`runtimeModules` 与 `built`。
+2. 先读再改（`read` / `rules` / `rule` / `mmd_worldbook` / `mmd_content` / `mmd_host_style`），保留用户原有文风与无关配置。
+3. 新增/修改规则优先用 `mmd_project(action="put_rule")`（支持 `external=true` 自动外置 `src/rules/` 与写前 V8 语法检查）或 `patch_rule` / `delete_rule`；可先用 `test_rule` 试跑。
+4. 改完跑 `mmd_build` → `mmd_check(build=true)`；涉及 UI / 样式 / 交互再跑 `mmd_preview` 与 `mmd_ui_test`。
 
-7. **最后登记资产**
-   - 在 `src/artwork.json` 登记外链或 data URL；内容库 asset 字段写 `@资产名`，其他字符串与 `sbk.config.json` 写 `{{asset:名}}`。
-   - 构建不自动生成图片规则；正文要 `{{art:名}}` 时用 `mmd_asset action="rule"` 按需生成。详见 `knowledge/artwork.md`。
+---
 
-8. **配置发布信息（标题 / 简介 / 分区 / 标签）**
-   - 用 `mmd_publish(action="catalog")` 查 53 个官方分区与优先级，再用 `mmd_publish(action="set", ...)` 写 `src/publish.json`（标题与简介各 ≤140 字符；平台默认 NSFW，仅纯全年龄选 `SFW`；涉及六大敏感题材必须标齐敏感分区）。
-   - 也可在工作台「发布信息」页编辑并实时查看 MMD 首页卡片截断效果。
+## 4. 工具速查（12 个工具与紧凑返回约定）
 
-9. **构建与验收**
-   - `mmd_build(slug)`：先看 `ok`，false 就停，按 `problems`（`origin` / `code`）修复。
-   - `mmd_check(slug, build=true)`：要求 0 error（已内置 `[data-host]` 宿主 CSS 静态检查与禁用占位符检查）；公开发布加 `publish=true` 或跑 `mmd_publish(action="check")` 检查固定传输字数、开场白下限与合规项。
-   - `mmd_preview(slug)`：改过 UI / 样式 / 脚本 / 资产后必须看预览。
-   - 有页签、弹窗、按钮、立绘切换等可见交互时，写 `src/tests/ui.json` 跑 `mmd_ui_test`。
-   - 预览的 storage 是内存 shim；持久化与跨设备必须回真站验证。
+> **返回协议约定**：所有工具默认返回**单行紧凑 JSON**，省略长日志、全量检查明细、53 分区目录、`data:` URL 正文等大载荷；需要完整明细时显式传 `verbose: true`（`test_rule` 为 `includeReplaced: true`）。领域失败统一返回 `{ ok: false, tool, code, message, problems?, hint? }`（参数 schema 错误直接抛出）。
 
-10. **交付**
-   - 拆分三件套在 `.mmd/`：`persona.txt`、`worldbook.json`、`regex.json`；需要整卡导入时运行 `mmd_export(slug)` 生成 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`。
-   - 交付说明必须写清：① 新建卡且首次保存前选「使用新版」；② 导入入口（分离式：人设手工粘贴、世界书独立导入、正则走「导入正则」；或整卡 v2 PNG/JSON）；③ 发布清单（可从 `mmd_publish(action="check")` 的 `sheet` 直接复制）；④ **证据分级**（E1 已生成 / E2 静态通过 / E3 本地预览与 UI 测试 / E4 目标站实测 / E5 实体设备实测），未执行的写「未验证」，绝不把本地预览说成真站通过。
-
-## 3. 改已有卡
-
-1. `mmd_project action="inspect"` 确认当前字数、规则数、资产数与 `built`。
-2. 定位真源，先读再改（`read` / `rule` / `record_list` / `singleton_get` / `mmd_worldbook`），保留用户原有风格与无关内容。
-3. 改单条规则用 `patch_rule`（大规则外置 `src/rules/` 配 `@file:`）；可先用 `test_rule` 试跑。
-4. 改完跑 `mmd_build` → `mmd_check(build=true)`；有界面或交互改动再跑 `mmd_preview` 与 `mmd_ui_test`。
-
-## 4. 工具速查
-
-| 工具 | 用途 | 关键语义 |
+| 工具 | 核心动作 | 要点 |
 | --- | --- | --- |
-| `mmd_init` | 生成项目骨架 | 已存在不覆盖 |
-| `mmd_project` | 项目摘要、正文读写、规则读取/试跑/修改 | `inspect` 统计同源；`test_rule` 只读 |
-| `mmd_build` | 构建三产物 | 先看 `ok` / `problems` / `artifacts` / `ruleCounts` |
-| `mmd_check` | 静态门禁 | `build=true` 先重建；`publish=true` 验公开门槛 |
-| `mmd_preview` | 生成隔离预览 | 构建失败返回 409；不复用旧预览 |
+| `mmd_init` | 创建项目 | 已存在不覆盖 |
+| `mmd_project` | `list` / `inspect` / `read` / `write` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule` | `write` 写 `persona`/`beginning`；`put_rule` 支持 `external=true` 外置 `@file:rules/`、V8 校验及 `index`/`before`/`after` 排序；`read` 支持 `sbk_config` |
+| `mmd_build` | 构建三产物 | 先看 `ok` / `problems` / `ruleCounts` / `ruleDiff`；`verbose=true` 展开原始日志与 hashes |
+| `mmd_check` | 静态门禁 | `build=true` 先重建；`publish=true` 验公开门槛；`verbose=true` 返回全量 `checks` |
+| `mmd_preview` | 隔离预览 | 构建失败回 409 不复用旧预览；内置 21 个 `[data-host]` 交互弹窗夹具 |
 | `mmd_ui_test` | 本机 Chromium CDP 测试 | 默认 `src/tests/ui.json` 否则 smoke；`evaluate` 需 `plan.unsafe=true` |
-| `mmd_content` | schema、记录、单例 CRUD | `schema_set` 事务写；`singleton_patch` 支持 pointer/dryRun |
-| `mmd_worldbook` | 世界书读写与 lint | `summary` / `get` / `put` / `delete` / `keys` / `lint` |
-| `mmd_asset` | 资产过滤、分组与按需规则 | `list` / `group` / `groups_set` / `rule` |
-| `mmd_publish` | 标题、简介、官方分区、标签与合规检查 | `catalog` / `get` / `set` / `check`；真源 `src/publish.json` |
-| `mmd_export` | 导出 Character Card V2 整卡 | 输出 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`（往返自检） |
+| `mmd_content` | `schema_*` / `summary` / `record_*` / `singleton_*` / `validate` | `schema_set` 事务写；`singleton_patch` 支持 Merge Patch 与 RFC 6901 `pointer` + `dryRun` |
+| `mmd_worldbook` | `summary` / `get` / `put` / `put_many` / `delete` / `keys` / `lint` | `put_many` 批量原子写入；`summary` / `put_many` 均返回 `constantChars` 固定传输预算 |
+| `mmd_asset` | `list` / `group` / `put` / `put_many` / `delete` / `groups_set` / `rule` | `put_many` 一次导入整批立绘池并建组；规则内支持 `{{assetGroup?:组key}}` 与 `{{assetTag:标签}}` 动态展开 |
+| `mmd_publish` | `catalog` / `get` / `set` / `check` | `get`/`set` 默认省略 `catalog` 与 `sheet`；`check` 直接返回合规结果与可复制 `sheet` |
+| `mmd_export` | 导出 v2 整卡 | 输出 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`（含 PNG 往返解码自检） |
+| `mmd_host_style` | `catalog` / `get` / `scaffold` / `set` / `validate` | 管理 `src/styles/*.css` 21 个 `[data-host]` 开放根平铺 CSS 与 `sbk.config.json` 绑定 |
 
-## 5. 常见失败先查这里
+---
 
-| 现象 | 第一反应 |
-| --- | --- |
-| `mmd_build ok=false` | 读 `problems` 的 `origin` / `code`；不要只看退出码 |
-| `mmd_preview` 409 | 最近一次构建失败，先修 build |
-| `schema_set` `written:false` | 看 `dataProblems`，先改数据再提交 |
-| 规则数量或 WARN 异常 | 看 `ruleCounts {total, project, runtime}`；运行期触发规则可标 `dynamicTrigger` |
-| 预览空白 / 样式乱 | 确认 build ok；查 `.sbk-snap`、样式层叠、z-index 与 DOM 时序 |
-| 状态面板不出现 | 查外壳规则、`snapshot.auto`、`modes.status` 与状态块形态 |
-| 按钮没反应 | 事件是否在 `message:mount` 绑定、多条 `<script>` 共享状态是否挂到 `window`、是否被浮层遮挡 |
-| `mmd_ui_test` 失败 | 需 Node ≥22 与本机 Edge/Chrome；不要把 smoke 当交互验收 |
+## 5. 全局红线（不可违反）
 
-详细排查见 `knowledge/quality.md` 与 `knowledge/testing.md`。
-
-## 6. 全局红线
-
-- 平台固定 `chatVersion: 1`，新卡首次保存前必须选「使用新版」。
-- 只改 `src/`，不手改 `.mmd/`，不提交构建产物与测试截图。
-- 资产地址只登记在 `src/artwork.json`（外链或 data URL）；拒绝本地路径与盘符路径。
-- 匹配式统一 `/pattern/flags` 形态，不匹配空串、不重复；多条 `<script>` 规则各自独立作用域，共享可变状态统一挂 `window.<命名空间>`。
-- 协议标记按 `platform.md` §7.1 选：交给 SBK.parse 的块用 `[状态]…[/状态]` + `键: 值`；自研规则消费的块可用 `<状态>…</状态>` + `[键=值]`，同一块不混用。
-- 自写 `data-*`、`aria-*`、`role` 会被净化删除；用 class / id。
-- 视图 `.mjs` / `.js` 与 UI test plan 是可执行输入，只运行本项目文件。
-- 严守 E1–E5 证据分级：未在真站/实机执行过的验证，绝不写成已通过。
+1. **入口**：`chatVersion: 1`，告知用户新卡首次保存前必须选「使用新版」聊天页。
+2. **真源与边界**：按需读取本 Skill 的 `references/*.md`，**不要翻看插件源码**；只改项目 `src/`，绝不手改 `.mmd/`，不提交构建产物与 `.mmd/test/` 截图。
+3. **指代**：角色直接写真名，玩家只用 `{{user}}`；禁 `{{char}}` / `$#char#$` / `$#user#$`。本地预览原样显示字面 `{{user}}` 属正常，**绝不可因预览显示而把 `{{user}}` 改成 `你`**。
+4. **资产与封面**：卡内资产只登记在 `src/artwork.json`（`http(s)://` 或 `data:` URL），拒绝本地路径与盘符路径；**未经用户明确要求，绝不自行用脚本（PIL/Canvas/SVG）拼凑纯文字海报当作 `src/cover.png`**（缺封面时 `mmd_export` 会自动附带简洁占位 PNG）。
+5. **脚本与净化**：顶层不碰 DOM、`sdk.on` 不写进 `mount` 回调、跨规则共享状态挂 `window.<命名空间>`、脚本带幂等哨兵；禁用作者自写 `data-*` / `aria-*` / `role`，SVG 内禁 `on*`。
+6. **协议标记**：SBK 3.0 推荐统一使用 **XML `<状态>…</状态>` + `[键=值]`**（支持 `[键=数值|详述]`、空值 `[规则=]`、多条 `[选项=标题|说明]` 与多角色 `[姓名=…]`，模型极少漏闭标签；也完全兼容旧 `[状态]…[/状态]` + `键: 值`），同一块内不混用（`references/platform.md` §7.1 与 `references/sbk.md` §2）。
+7. **宿主换肤**：`[data-host="…"]` 仅限 21 个开放根、严格平铺 CSS，禁 `url()`、原生嵌套、`:has()` 与裸父页选择器。
+8. **规则与执行安全**：`findRegex` 统一 `/pattern/flags`、不匹配空串、不重复；单条 `replaceString` 按 18000 留余量、总数 ≤130；视图 `.mjs` 与 UI 测试计划只运行本项目文件。
+9. **诚实交付**：严守 E1–E5 证据分级（`references/quality.md` §6），本地预览的内存 storage shim 不能当作真站/跨设备持久化证据。

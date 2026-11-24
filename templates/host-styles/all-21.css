@@ -1,0 +1,168 @@
+/* MMD 宿主弹窗换肤脚手架 · 全部 21 开放根分组版（平铺 CSS）
+ * 挂载方式：在 src/sbk.config.json 添加 "hostStyles": ["styles/host.css"]
+ * 规则约束：每条选择器必须以开放 [data-host="…"] 开头；禁止原生嵌套、url()、:has()。
+ * 未开放区域（请勿写入）：recharge / sdk-prompt / sandbox-lost / boot-loading / login。
+ */
+
+/* ===== 1. 会话管理（conversations / conv-delete / conv-rename / conv-limit） ===== */
+[data-host="conversations"],
+[data-host="conv-delete"],
+[data-host="conv-rename"],
+[data-host="conv-limit"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="conversations"] button,
+[data-host="conv-delete"] button,
+[data-host="conv-rename"] button,
+[data-host="conv-limit"] button {
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="conv-rename"] input {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 2. 模型与对话设置（models / model-setting / style / instructions / background / assistant-intro） ===== */
+[data-host="models"],
+[data-host="model-setting"],
+[data-host="style"],
+[data-host="instructions"],
+[data-host="background"],
+[data-host="assistant-intro"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="models"] button,
+[data-host="model-setting"] button,
+[data-host="style"] button,
+[data-host="instructions"] button,
+[data-host="background"] button,
+[data-host="assistant-intro"] button {
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="instructions"] textarea {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 3. 用户人设与设定补充（persona / persona-confirm / extra） ===== */
+[data-host="persona"],
+[data-host="persona-confirm"],
+[data-host="extra"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="persona"] textarea,
+[data-host="extra"] textarea {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="persona-confirm"] {
+  border-color: {{accent}};
+}
+
+/* ===== 4. 消息与重置操作（message-edit / message-delete / message-backtrack / reset） ===== */
+[data-host="message-edit"],
+[data-host="message-delete"],
+[data-host="message-backtrack"],
+[data-host="reset"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="message-edit"] textarea {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="message-delete"] button,
+[data-host="message-backtrack"] button,
+[data-host="reset"] button {
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 5. 分享（share-role / share-records） ===== */
+[data-host="share-role"],
+[data-host="share-records"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="share-role"] button,
+[data-host="share-records"] button {
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 6. 总结记忆（summary 根挂在 .summary-sheet 上；summary-confirm 为树外确认层） ===== */
+[data-host="summary"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="summary"] .summary-card {
+  background: {{bg}};
+  border-color: {{border}};
+}
+
+[data-host="summary"] .summary-save-btn,
+[data-host="summary"] .summary-tgl.on {
+  background: {{accent}};
+  color: #ffffff;
+  border-color: {{accent}};
+}
+
+[data-host="summary"] .summary-tier.selected,
+[data-host="summary"] .summary-preset-item.selected {
+  border-color: {{accent}};
+  outline-color: {{accent}};
+}
+
+[data-host="summary"] .summary-overlay {
+  background: {{surface}};
+  color: {{text}};
+}
+
+[data-host="summary"] textarea {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="summary-confirm"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{accent}};
+}
+
+/* ===== 移动端紧凑圆角适配 ===== */
+@media (max-width: 480px) {
+  [data-host="conversations"],
+  [data-host="models"],
+  [data-host="model-setting"],
+  [data-host="style"],
+  [data-host="persona"],
+  [data-host="summary"] {
+    border-radius: 12px;
+  }
+}

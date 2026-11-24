@@ -1,27 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-tavern-mmd 预览脚本 build-preview.py
-把状态栏/美化正则的 replaceString 拼成完整 HTML 沙箱文件，按平台注入渲染限制。
-主AI 用自带 Preview 工具打开看渲染、测交互（子代理无法与渲染工具交互）。
+"""build-preview.py —— 将正则 JSON 编译为离线沙箱预览 HTML。
 
-用法:
-  python build-preview.py <文件> --platform <mmd|mmdsandbox|st> [--mode panels|panorama|both] [-o 输出.html]
+用法：
+  python build-preview.py <regex.json> --platform <mmd|mmdsandbox|st> [--mode panels|panorama|both] [-o preview.html] [--inner-out preview-inner.html]
 
-平台渲染差异:
-  st         : 原样渲染，<script>/ES6 全执行
-  mmd        : <script>/ES6 全执行（已确认支持）；script 加"✓script"角标标明正常执行
-               findRegex 强制 /pattern/flags，裸字面量按结构错误处理
-               inline onclick 按当前MMD净化 allowlist 过滤
-  mmdsandbox : MMD沙盒模式（新聊天页，chatVersion:1）。<script> 一等公民 + 官方 SDK
-               交付 findRegex 统一 /pattern/flags（约定）；裸字面量实机也生效（卡 64304 A/B
-               2026-08-30），预览按 worker m() 转义后照常渲染，只有语法错的 /…/ 整条静默丢弃
-               不施加当前MMD 的 onclick 净化；改为提示 svg 内 onclick 与自写 data-* 会被净化删除
-               <style>/<script> 装卡即抽出，不论规则有没有匹配到都装上
-               全景模式复刻真实 dark chat flex 外壳、稳定槽位与 29 个 --chat-* 设计令牌，
-               注入 --rpx，并以 root 内联 --chat-viewport-height 跟随 iframe resize
-
-退出码: 0=生成成功  1=致命审计失败（不写文件）  2=用法/读取错误
+构建约定：
+  · mmdsandbox 复刻沙盒聊天外壳、稳定槽位、[data-host] 宿主弹窗与 29 个 --chat-* 变量，并内联 mmdsandbox-sim.js 提供 window.sdk。
+  · 退出码：0 生成成功 / 1 静态审计失败（不写文件） / 2 参数或读取错误。
 """
 import sys
 import json
@@ -131,9 +117,9 @@ def classify_sandbox_pattern(raw):
     kind 取 empty / literal / regex / bad-regex。
     literal 时 value 是待字面量替换的串；regex 时 value 是规范化后的 /pattern/flags。
 
-    worker 源码有 literal 分支（`if(!n)return new RegExp(m(t),'g')`，见事实卡 §5.1），
-    `【实机实测 2026-08-30】`（卡 64304 A/B）确认裸字面量**生效**：裸 `体力` 与 `/灵力/`
-    在真实聊天页同一轮渲染都被替换（事实卡 §8.21），宿主包只把 pattern 原样转发。
+    worker 源码有 literal 分支（`if(!n)return new RegExp(m(t),'g')`，见），
+    实机确认确认裸字面量**生效**：裸 `体力` 与 `/灵力/`
+    在真实聊天页同一轮渲染都被替换，宿主包只把 pattern 原样转发。
     → 两种形态预览都要渲染；literal 走 m() 等价转义后当全文替换。"""
     if not isinstance(raw, str):
         return "bad-regex", "", "findRegex 必须是字符串"
@@ -159,7 +145,7 @@ def sandbox_pattern_delivery_error(raw):
     """沙盒**交付**门禁：只拦真正会静默失效的形态，返回错误原因，合规返回 None。
 
     与 classify_sandbox_pattern（worker 源码分类）分开：那个解释 worker 怎么想，这个决定
-    预览/交付放不放行。裸字面量实机生效（卡 64304 A/B 2026-08-30），不拦；只有「写成 /…/
+    预览/交付放不放行。裸字面量实机生效，不拦；只有「写成 /…/
     但正则语法错」才判错（整条静默丢弃）。"""
     if not isinstance(raw, str):
         return "findRegex 必须是字符串"
@@ -332,7 +318,7 @@ def _split_sandbox_assets(rs):
 
 def collect_sandbox_assets(obj):
     """沙盒模式下 <style>/<script> 装卡那一刻被抽出、按规则顺序收集，
-    不论这条规则有没有匹配到都会装上（mmd-sandbox.md §2.1）。
+    不论这条规则有没有匹配到都会装上（沙盒规范）。
     因此官方首选的「专开一条只放 script/style、匹配式谁都不引用」写法必须照样生效。"""
     parts = []
     for sc in _script_list(obj):
@@ -404,7 +390,7 @@ def _svg_ranges(html):
 def find_dangling_markers(obj, platform=None):
     """管线可完整模拟时，扫描每个自定义开始/结束标记 occurrence。
     沙盒模式白名单显式收录 svg 及 path/circle/rect/line/text 等绘图标签
-    （mmd-sandbox.md §5.2），但通用 HTML_TAGS 不含它们 → svg 内的标签会被误判成
+    （沙盒规范），但通用 HTML_TAGS 不含它们 → svg 内的标签会被误判成
     悬空标记（致命）。故沙盒模式下剔除落在 <svg>…</svg> 区间内的 occurrence。"""
     if isinstance(obj, list) or find_unsupported_preview_regexes(obj, platform):
         return []
@@ -498,7 +484,7 @@ _PREVIEW_DATA_ATTRS = ("data-pano-scaffold", "data-pano-runtime-scaffold",
                        "data-preview-bucket")
 
 
-# SAFE_FOR_XML 危险形态（事实卡 §5.5 逐字判据）：属性值命中即整条属性被删，
+# SAFE_FOR_XML 危险形态：属性值命中即整条属性被删，
 # 且发生在 on* 强留之前 → 连 onclick 都保不住。
 _SANDBOX_SAFE_FOR_XML = re.compile(
     r"((--!?|\])>)|</(style|script|title|xmp|textarea|noscript|iframe|noembed|noframes)",
@@ -511,7 +497,7 @@ def find_sandbox_sanitized_attrs(content):
     """已确证的沙盒净化子集。返回 [(种类, 详情)]；权威检查在 validate.py。
 
     覆盖：作者自写 data-*、aria-*/role、SVG 内 on*、禁用标签、SAFE_FOR_XML 危险属性值。
-    每项都有实机或源码依据（事实卡 §5.5）；未确证项不进这里。"""
+    每项都有实机或源码依据；未确证项不进这里。"""
     if not isinstance(content, str):
         return []
     found = []
@@ -567,7 +553,7 @@ SANDBOX_OUTPUT_BUDGET_INPUT_MULTIPLIER = 4
 
 
 def sandbox_output_budget(input_length):
-    """单条规则输出预算：max(262144, 输入长度×4)（事实卡 §5.2 逐字常量）。"""
+    """单条规则输出预算：max(262144, 输入长度×4)。"""
     return max(SANDBOX_OUTPUT_BUDGET_FLOOR,
                int(input_length) * SANDBOX_OUTPUT_BUDGET_INPUT_MULTIPLIER)
 
@@ -1665,7 +1651,7 @@ def _sandbox_sim_block(profile, greeting, meta=None):
 
 # 沙盒发送脚手架：经典 <script>，**绝不用 img onerror**。
 # 沙盒 <script> 是一等公民，用 onerror 点火既被官方明令禁止、也完全没必要
-# （事实卡 §8.2）。走 sdk.message.send，让发送这条路也过一遍真实 SDK 表面。
+# 。走 sdk.message.send，让发送这条路也过一遍真实 SDK 表面。
 SANDBOX_SEND_SCAFFOLD = (
     '<script data-preview-sim="send">'
     "(function(){"
@@ -1713,7 +1699,7 @@ def _sandbox_multiround_expr(obj):
         json.dumps(rendered, ensure_ascii=False))
 
 
-# 沙盒模式聊天页骨架的稳定钩子（mmd-sandbox.md §5）。挂到全景已有节点上，作者写的
+# 沙盒模式聊天页骨架的稳定钩子（沙盒规范）。挂到全景已有节点上，作者写的
 # [data-chat="root"] 选择器与 var(--chat-accent) 在预览里就能真的解析到。
 _SANDBOX_HOOKS = {
     # data-preview-bubble-outline 是预览专属辅助标记（真机无此属性、无那圈描边）。
@@ -2669,7 +2655,7 @@ def _panorama_hooks(platform):
 # ── 沙盒模式设计令牌：实测 29 个（2026-08-29 真机 CSSOM）─────────────────────
 # 依据：Playwright 进真实卡片 iframe（c<roleId>.sbx.aitchat.org）读 styleSheets，
 # 平台把两套值分别定义在 [data-theme="dark"] / [data-theme="light"]，各 29 条，
-# **没有 :root 定义**。完整契约见 references/platforms/real-page-contract.md
+# **没有 :root 定义**。完整契约见 契约文档
 #
 # 🚨 历史修正：这里曾只列 14 个，漏了 15 个 —— 其中整个 `--chat-modal-*` 族（9 个）
 # 与 `--chat-composer-*`/`--chat-shortcut-bg`/`--chat-input-placeholder`/`--chat-input-border`
@@ -3138,7 +3124,7 @@ body{display:flex;flex-direction:column;background:#17181a}
 # ── 沙盒浮层仿真节点（实测复刻，2026-08-29）─────────────────────────────────
 # 分两类，别混：
 #   A. iframe 内（本段前半）：卡片 CSS **能**打到，作者的全局美化会波及它们，必须完整
-#      仿真、可开关。实测靶点见 references/platforms/mmd-sandbox.md。
+#      仿真、可开关。实测靶点见 契约文档。
 #   B. 宿主页（SANDBOX_HOST_POPUPS）：模型设置/对话设置/总结剧情/用户人设/分享 五个渲染
 #      在 h5.aitchat.org 的 uni-app 里，**跨源 iframe 之外**。探针验证：在卡片 iframe 内
 #      注入 --chat-modal-bg:#00ff00 后打开模型设置，它仍是 #17181a，且该变量在其上解析
@@ -4173,10 +4159,13 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
     frame_doc = "<style>%s</style><style>%s</style><style>%s</style>%s" % (
         MARKER_CSS, shell_css, chrome_css, page)
     if inner_out:
+        inner_doc = frame_doc
+        if sandbox and profile == 'chat':
+            inner_doc += host_preview.inner_host_markup(SANDBOX_HOST_POPUPS, host_css, host_diagnostics)
         parent = os.path.dirname(os.path.abspath(inner_out))
         os.makedirs(parent, exist_ok=True)
         with open(inner_out, "w", encoding="utf-8", newline="") as f:
-            f.write(frame_doc)
+            f.write(inner_doc)
     srcdoc = html_mod.escape(frame_doc, quote=True)
 
     n = _script_count(obj)

@@ -90,7 +90,9 @@
 
 **图片资产**：build 不生成任何 `{{art:名}}` 规则。需要正文图片时，用 `mmd_asset(action="rule", name=...)` 拿候选规则写进 `sceneRules`；不想用标记就直接写 `<img src="地址">`。见 artwork.md。
 
-**外置脚本 / CSS**：单条 replaceString 太大时，把正文放到 `src/rules/<name>.js`（或 .css/.html），配置里写 `"replaceString": "@file:rules/<name>.js"`。构建时按 `src/` 相对路径读入；这样改脚本不用在几百 KB 的 JSON 里做字符串转义。
+**宿主弹窗换肤（`[data-host]`）**：不要把整套宿主 CSS 塞进内联 `sceneRules`，改用 `mmd_host_style` 管理 `src/styles/*.css` 并挂到 `sbk.config.json` 的 `hostStyles`，构建期会自动校验并生成独立 `sbk-host-css` 规则（见 `platform.md` §8.5 与 `sbk.md` §6）。
+
+**外置脚本 / CSS**：单条 replaceString 太大时，把正文放到 `src/rules/<name>.js`（或 .css/.html），配置里写 `"replaceString": "@file:rules/<name>.js"`。构建时按 `src/` 相对路径读入；这样改脚本不用在几百 KB 的 JSON 里做字符串转义。注意外置 `.css` 规则文件必须把全部样式包在 `<style>…</style>` 内，任何落在 `</style>` 之后的文本都会被视作可见正文并触发 `rule-dead` 告警。
 
 ## 7. 预算与拆条
 
@@ -101,27 +103,21 @@
 
 ## 8. 校验
 
-    python validate.py <regex.json> --type regex --platform mmdsandbox
+交付门禁直接跑 `mmd_check(slug, build=true)`（内置 `validate.py`、V8 脚本编译与 `[data-host]` 平铺 CSS 检查），要求 0 error。`validate.py` 会查：6 键白名单、id 负数、字段长度、匹配式形态、重复匹配式、空串匹配、HTML 白名单、自写 `data-*`、禁止写法；插件额外用 V8 编译每条 `<script>` 块（不执行），语法错或 `<script type="module">` 会进 `scriptErrors` 并阻断构建与 `patch_rule`。
 
-要求 0 error。validate 会查：6 键白名单、id 负数、字段长度、匹配式形态、重复匹配式、空串匹配、HTML 白名单、自写 data-*、禁止写法。**它不编译 JS**，所以脚本语法不在这道门里。
-
-插件在 build / check 额外做：把每条规则里的 `<script>` 块交给 V8 编译（只编译、不执行）。失败时写进 `scriptErrors`，构建返回 `ok=false`，`problems` 为 `origin=rules` / `code=rule-script-syntax`；`mmd_project action="patch_rule"` 写前也会拒绝。
-
-构建器做 6 键、长度、匹配式、标签等结构检查；脚本语法由插件的 V8 编译补。平台把脚本按经典脚本执行，`<script type="module">` 不支持 `import` / `export`，构建会给出明确错误。交付前仍要跑一次 validate，并看 build 的 `scriptErrors`。
-
-build / check 的统一 `problems` 里，规则问题归 `origin=rules`：`rule-dead`（会产出可见内容但匹配不到）、`rule-script-syntax`（带规则名与行号）、`rule-size`（单条或模块超限）、`rule-problem`（其他规则错误）。构建器的 ERROR 行会解析成 problems，同时留在 build.log。`mmd_check build=true` 失败时另有 `build-failed`。构建返回的 `artifacts` 可核对产物 sha256，`ruleDiff` 可确认这次改规则新增、删除、修改了哪些条目（对应 `added` / `removed` / `changed`）。
+build / check 的统一 `problems` 里，规则问题归 `origin=rules`：`rule-dead`（会产出可见内容但匹配不到）、`rule-script-syntax`（带规则名与行号）、`rule-size`（单条或模块超限）、`host-css-*`（宿主换肤违规）、`rule-problem`（其他规则错误）。构建返回 `artifacts` 核对产物 sha256，`ruleDiff` 核对本次新增/删除/修改条目（`mmd_build diff=true` 展开逐条 `entries`）。
 
 ## 9. 规则样例试跑
 
-改完一条规则，不必先构建整张卡，用 `mmd_project action=test_rule` 直接喂样例文本：
+改完一条规则，不必先构建整张卡，用 `mmd_project(action="test_rule")` 直接喂样例文本：
 
 ```text
 mmd_project action=test_rule slug=rainy-store name=rain-options text="[选项]\n一、推门\n[/选项]"
 ```
 
 - `findRegex` 按构建器同样的方式解析：`/body/flags` 或裸字面量；缺 `g` 自动补，裸字面量按字面转义。
-- 返回匹配区间、捕获组、命名组、全量 `matchCount`、替换后的 `replaced`、`changed`，以及规则声明了 `expectedMatches` 时的 `matchesExpected`。
-- 匹配最多列 20 条（`matchesTruncated`），替换结果最多 20000 字符（`replacedTruncated`），输入上限 100000 字符。
-- 只读：不改 `regex.json`、不改配置、不写任何文件。规则不存在或正则非法直接报错。
+- 返回匹配区间、捕获组、命名组、全量 `matchCount`、`changed`、`replacedLength` 与前 600 字 `replacedPreview`（需要完整替换文本时传 `includeReplaced=true`），以及声明了 `expectedMatches` 时的 `matchesExpected`。
+- 匹配最多列 20 条（`matchesTruncated`），完整替换结果最多 20000 字符（`replacedTruncated`），输入上限 100000 字符。
+- 只读：不改 `regex.json`、不改配置、不写任何文件。规则不存在或正则非法返回统一错误信封。
 
 先在小样上确认命中和 `$1` / 命名组替换，再构建完整卡；`dynamicTrigger` 规则的运行时触发串也可以这样试。

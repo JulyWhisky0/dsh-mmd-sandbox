@@ -73,6 +73,43 @@
   <div class="pv-bar">
     <div class="pv-title"><b>沙盒预览</b><span id="pv-slug" class="mono dim"></span></div>
     <span class="spacer"></span>
+    <select id="pv-host-select" class="pv-host-select" aria-label="宿主弹窗换肤预览" title="在预览中唤起 21 个开放 [data-host] 宿主弹窗">
+      <option value="">宿主弹窗预览（21 根）…</option>
+      <option value="__close__">✕ 关闭宿主弹窗</option>
+      <optgroup label="会话管理">
+        <option value="conversations">conversations · 会话列表</option>
+        <option value="conv-delete">conv-delete · 删除会话确认</option>
+        <option value="conv-rename">conv-rename · 重命名会话</option>
+        <option value="conv-limit">conv-limit · 会话上限</option>
+      </optgroup>
+      <optgroup label="模型与对话设置">
+        <option value="models">models · 模型列表与帮助</option>
+        <option value="model-setting">model-setting · 模型设置</option>
+        <option value="style">style · 对话设置</option>
+        <option value="instructions">instructions · 自定义指令管理</option>
+        <option value="background">background · 更换背景</option>
+        <option value="assistant-intro">assistant-intro · 帮聊介绍</option>
+      </optgroup>
+      <optgroup label="人设与补充设定">
+        <option value="persona">persona · 用户人设</option>
+        <option value="persona-confirm">persona-confirm · 人设未保存确认</option>
+        <option value="extra">extra · 设定补充</option>
+      </optgroup>
+      <optgroup label="消息与重置操作">
+        <option value="message-edit">message-edit · 消息编辑</option>
+        <option value="message-delete">message-delete · 删除消息确认</option>
+        <option value="message-backtrack">message-backtrack · 回溯确认</option>
+        <option value="reset">reset · 重置确认</option>
+      </optgroup>
+      <optgroup label="分享">
+        <option value="share-role">share-role · 分享角色</option>
+        <option value="share-records">share-records · 分享聊天记录</option>
+      </optgroup>
+      <optgroup label="总结记忆">
+        <option value="summary">summary · 总结记忆主面板</option>
+        <option value="summary-confirm">summary-confirm · 总结确认（树外）</option>
+      </optgroup>
+    </select>
     <div class="subtabs pv-vp" role="group" aria-label="预览视口">
       <button id="pv-vp-desktop" class="active" type="button" title="桌面全宽视口">桌面</button>
       <button id="pv-vp-mobile" type="button" title="手机竖屏视口（390×844）">手机 390</button>

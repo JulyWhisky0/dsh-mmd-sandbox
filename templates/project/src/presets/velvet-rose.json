@@ -1,0 +1,53 @@
+{
+  "name": "丝绒玫瑰",
+  "palette": {
+    "dark": {
+      "bg": "#140d12",
+      "surface": "#21151d",
+      "text": "#f9ecf2",
+      "muted": "#c9aebc",
+      "border": "#855b72",
+      "accent": "#f472a6",
+      "onAccent": "#1a0710",
+      "aiBubble": "#1d121a",
+      "userBubble": "#2c1b26",
+      "inputBg": "#21151d",
+      "inputText": "#f9ecf2",
+      "inputBorder": "#f472a6"
+    },
+    "light": {
+      "bg": "#fdf6f9",
+      "surface": "#ffffff",
+      "text": "#2c1320",
+      "muted": "#6e4b5d",
+      "border": "#8f5d76",
+      "accent": "#b8225f",
+      "onAccent": "#ffffff",
+      "aiBubble": "#ffffff",
+      "userBubble": "#fae8f0",
+      "inputBg": "#ffffff",
+      "inputText": "#2c1320",
+      "inputBorder": "#b8225f"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "16px", "pad": "13px", "gap": "9px" },
+    "light": { "radius": "16px", "pad": "13px", "gap": "9px" }
+  },
+  "ui": {
+    "dark": { "love": "#fb7185", "hp": "#f87171", "sp": "#4ade80" },
+    "light": { "love": "#e11d48", "hp": "#dc2626", "sp": "#16a34a" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.6 },
+    "light": { "fontSize": 14, "lineHeight": 1.6 }
+  },
+  "decoration": {
+    "dark": { "glow": "10px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}

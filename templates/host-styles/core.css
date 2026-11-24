@@ -1,0 +1,94 @@
+/* MMD 宿主弹窗换肤脚手架 · 核心常用版（平铺 CSS）
+ * 挂载方式：在 src/sbk.config.json 添加 "hostStyles": ["styles/host.css"]
+ * 规则约束：每条选择器必须以开放 [data-host="…"] 开头；禁止原生嵌套、url()、:has()。
+ */
+
+/* ===== 1. 会话与模型设置 ===== */
+[data-host="conversations"],
+[data-host="models"],
+[data-host="model-setting"],
+[data-host="style"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="conversations"] button,
+[data-host="models"] button,
+[data-host="model-setting"] button,
+[data-host="style"] button {
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 2. 人设与补充设定 ===== */
+[data-host="persona"],
+[data-host="extra"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="persona"] textarea,
+[data-host="extra"] textarea {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 3. 消息编辑 ===== */
+[data-host="message-edit"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="message-edit"] textarea {
+  background: {{bg}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+/* ===== 4. 总结记忆主面板（根直接挂在 .summary-sheet 上）与树外确认层 ===== */
+[data-host="summary"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{border}};
+}
+
+[data-host="summary"] .summary-card {
+  background: {{bg}};
+  border-color: {{border}};
+}
+
+[data-host="summary"] .summary-save-btn,
+[data-host="summary"] .summary-tgl.on {
+  background: {{accent}};
+  color: #ffffff;
+  border-color: {{accent}};
+}
+
+[data-host="summary"] .summary-tier.selected,
+[data-host="summary"] .summary-preset-item.selected {
+  border-color: {{accent}};
+  outline-color: {{accent}};
+}
+
+[data-host="summary"] .summary-overlay {
+  background: {{surface}};
+  color: {{text}};
+}
+
+[data-host="summary-confirm"] {
+  background: {{surface}};
+  color: {{text}};
+  border-color: {{accent}};
+}
+
+@media (max-width: 480px) {
+  [data-host="summary"],
+  [data-host="model-setting"],
+  [data-host="style"] {
+    border-radius: 12px;
+  }
+}

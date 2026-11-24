@@ -15,7 +15,8 @@ import {
   contentSchemaSet, contentSchemaGet, contentRecordPut, contentRecordDelete, contentRecordMove,
   contentSingletonPut, contentSingletonPatch, contentValidate,
   worldbookOverview, worldbookPut, worldbookSetKeys, worldbookRead, worldbookDelete, worldbookLint,
-  publishCatalog, publishGet, publishSet, publishCheck, publishUploadCover, publishCoverFile, exportCard, readCardPng
+  publishCatalog, publishGet, publishSet, publishCheck, publishUploadCover, publishCoverFile, exportCard, readCardPng,
+  hostStyleCatalog, hostStyleGet, hostStyleSet, hostStyleScaffold, validateHostStyleCss
 } from '../lib/engine/project.mjs'
 import { validateSchema, validateData, fieldsOf, renderViews, viewPath } from '../lib/engine/content-schema.mjs'
 import { scriptSyntaxErrors, hostCssProblems } from '../lib/engine/rules.mjs'
@@ -431,7 +432,7 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   assert.match(innerHtml, /__MMD_PREVIEW_READY__/)
   assert.match(innerHtml, /CustomEvent\('mmd:ready'/)
   const ready = previewInfo(root, 'demo-card')
-  assert.equal(ready.previewVersion, 4)
+  assert.equal(ready.previewVersion, 5)
   assert.equal(ready.readyEvent, 'mmd:ready')
   assert.deepEqual(ready.recommendedSelectors, {
     root: '.mmd-preview-root', page: '.mmd-preview-page', tabs: '.mmd-preview-tabs',
@@ -1389,8 +1390,10 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   const base = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
   const sbkDir = path.join(dir, 'src', 'sbk')
   const MODULES = ['core.js', 'core-store.js', 'core-boot.js', 'theme.js', 'theme-panel.js', 'protocol.js', 'hud.js',
-    'hud-render.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js', 'ui-bubble.js',
-    'ui-inject.js', 'ui-codex.js', 'ui-map.js', 'ui-stage.js']
+    'hud-render.js', 'hud-rich.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js', 'ui-bubble.js',
+    'ui-feedback.js', 'ui-choices.js',
+    'ui-inject.js', 'ui-codex.js', 'ui-map.js',
+    'ui-wizard.js', 'ui-roster.js', 'ui-mods.js', 'ui-gallery.js', 'ui-ledger.js', 'ui-stage.js']
   const NINE = ['core.js', 'core-store.js', 'core-boot.js', 'theme.js', 'theme-panel.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js']
   // 定长 stub 模块：产物只由装配逻辑决定，黄金哈希与 vendor 注释改动无关。
   for (const name of fs.readdirSync(sbkDir)) if (name.endsWith('.js')) fs.rmSync(path.join(sbkDir, name))
@@ -1403,7 +1406,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   const bytes = () => fs.readFileSync(artifactPath(root, slug, 'regex.json').file)
   const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 
-  // 省略 assets：全量打包全部 19 个内置模块且构建结果确定。
+  // 省略 assets：全量打包全部 27 个内置模块且构建结果确定。
   setCfg((cfg) => { delete cfg.assets })
   const full = await buildProject(root, slug, {})
   const fullBytes = bytes()
@@ -1411,7 +1414,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.ok(fullBytes.length > 0)
   assert.equal(full.runtime.schemaVersion, 1)
   assert.equal(typeof full.runtime.pluginVersion, 'string')
-  assert.equal(full.runtime.total, 19)
+  assert.equal(full.runtime.total, 27)
   assert.equal(full.runtime.explicit, false)
   assert.deepEqual(full.runtime.bundled, MODULES)
   assert.deepEqual(full.runtime.auto, [])
@@ -1422,7 +1425,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
     assert.equal(full.runtime.hashes[name], sha(fs.readFileSync(path.join(sbkDir, name))), name)
   }
 
-  // 显式列出全部 19 个（倒序）：顺序仍取 ASSET_ORDER，产物与默认一致。
+  // 显式列出全部 27 个（倒序）：顺序仍取 ASSET_ORDER，产物与默认一致。
   setCfg((cfg) => { cfg.assets = MODULES.slice().reverse() })
   const all = await buildProject(root, slug, {})
   assert.equal(all.errors, 0)
@@ -1435,12 +1438,12 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(nine.errors, 0)
   assert.deepEqual(nine.runtime.bundled, NINE)
   assert.deepEqual(nine.runtime.auto, [])
-  assert.equal(nine.runtime.skipped.length, 10)
-  assert.equal(nine.runtime.pruned.length, 10)
+  assert.equal(nine.runtime.skipped.length, 18)
+  assert.equal(nine.runtime.pruned.length, 18)
   assert.deepEqual(fs.readdirSync(sbkDir).filter((name) => name.endsWith('.js')).sort(), NINE.slice().sort())
   assert.ok(nineBytes.length < fullBytes.length)
   const nineText = nineBytes.toString('utf8')
-  for (const gone of ['protocol.js', 'hud.js', 'hud-render.js', 'ui-dock.js', 'ui-stage.js']) {
+  for (const gone of ['protocol.js', 'hud.js', 'hud-render.js', 'hud-rich.js', 'ui-dock.js', 'ui-stage.js']) {
     assert.ok(!nineText.includes("var MODULE = '" + gone + "'"), gone)
   }
   // modes.status 仍开、却没打包 hud / hud-render：双模门禁提示不会渲染状态面板。
@@ -1455,15 +1458,15 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(dock.errors, 0)
   assert.deepEqual(dock.runtime.bundled, ['core.js', 'core-boot.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js'])
   assert.deepEqual(dock.runtime.auto, ['core.js', 'core-boot.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js'])
-  assert.match(dock.log, /按需装配：bundled 8\/19, auto: core\.js, core-boot\.js, ui\.js/)
+  assert.match(dock.log, /按需装配：bundled 8\/27, auto: core\.js, core-boot\.js, ui\.js/)
   // 最小构建之后，被裁掉的插件文件按需从 vendor 补齐；显式白名单仍只打包 8 个。
   // A successful build filters restored down to files that survived the prune.
   assert.ok(!dock.runtime.restored.includes('ui-stage.js'))
   assert.ok(dock.runtime.restored.includes('ui-dock.js'))
-  assert.equal(dock.runtime.pruned.length, 11)
+  assert.equal(dock.runtime.pruned.length, 19)
   const dockAgain = await buildProject(root, slug, {})
   assert.deepEqual(dockAgain.runtime.restored, [])
-  assert.equal(dockAgain.runtime.pruned.length, 11)
+  assert.equal(dockAgain.runtime.pruned.length, 19)
   assert.ok(dockAgain.runtime.pruned.includes('ui-stage.js'))
   // 裁掉 protocol.js 时不下发 protocolTag：boot 拿不到 SBK.parse，否则每条消息
   // 都会在控制台打一条 "protocol layer not loaded" WARN。
@@ -1477,7 +1480,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(auto.runtime.explicit, true)
   assert.deepEqual(auto.runtime.bundled, [
     'core.js', 'core-store.js', 'core-boot.js', 'theme.js', 'theme-panel.js',
-    'protocol.js', 'hud.js', 'hud-render.js', 'ui.js', 'ui-panel.js',
+    'protocol.js', 'hud.js', 'hud-render.js', 'hud-rich.js', 'ui.js', 'ui-panel.js',
     'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js'
   ])
   assert.deepEqual(auto.runtime.auto, ['ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js'])
@@ -1508,7 +1511,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(repaired.errors, 0)
   assert.ok(repaired.runtime.restored.includes('ui-icon.js'), repaired.runtime.restored.join(','))
   assert.deepEqual(repaired.runtime.bundled, NINE)
-  assert.equal(repaired.runtime.pruned.length, 10)
+  assert.equal(repaired.runtime.pruned.length, 18)
 })
 
 test('SBK runtime restores missing modules, prunes unused ones and keeps a failed build intact', { skip: !PYTHON && 'python3 not available' }, async () => {
@@ -1525,23 +1528,22 @@ test('SBK runtime restores missing modules, prunes unused ones and keeps a faile
   // A local edit must survive the restore pass (missing files only).
   fs.appendFileSync(path.join(sbkDir, 'core.js'), '\n// local edit\n')
   const coreHash = sha(path.join(sbkDir, 'core.js'))
-  for (const name of ['ui-stage.js', 'base.css', '协议说明.md']) fs.rmSync(path.join(sbkDir, name))
+  for (const name of ['ui-stage.js', 'base.css']) fs.rmSync(path.join(sbkDir, name))
 
   cfg.assets = ['core.js']
   writeCfg()
   const first = await buildProject(root, slug, {})
   assert.equal(first.errors, 0)
-  assert.deepEqual(first.runtime.restored, ['base.css', '协议说明.md'])
+  assert.deepEqual(first.runtime.restored, ['base.css'])
   // core.js pulls the boot module through the dependency closure; every other
   // vendor module is pruned, including the ui-stage.js just restored.
   assert.deepEqual(jsFiles(), first.runtime.bundled.slice().sort())
   assert.deepEqual(first.runtime.bundled.slice().sort(), ['core-boot.js', 'core.js'])
-  assert.equal(first.runtime.pruned.length, 17)
+  assert.equal(first.runtime.pruned.length, 25)
   assert.ok(first.runtime.pruned.includes('ui-stage.js'))
   assert.ok(first.runtime.pruned.includes('ui.js'))
   assert.ok(!first.runtime.pruned.includes('core-boot.js'))
   assert.ok(fs.existsSync(path.join(sbkDir, 'base.css')))
-  assert.ok(fs.existsSync(path.join(sbkDir, '协议说明.md')))
   assert.equal(sha(path.join(sbkDir, 'core.js')), coreHash)
   assert.equal(first.runtime.hashes['core.js'], coreHash)
 
@@ -1554,7 +1556,7 @@ test('SBK runtime restores missing modules, prunes unused ones and keeps a faile
   assert.ok(dock.runtime.restored.includes('ui-icon.js'))
   assert.ok(!dock.runtime.restored.includes('ui-stage.js'))
   assert.deepEqual(jsFiles(), dock.runtime.bundled.slice().sort())
-  assert.equal(dock.runtime.pruned.length, 11)
+  assert.equal(dock.runtime.pruned.length, 19)
 
   // A failing build still restores the skeleton but never prunes it.
   cfg.sceneRules = [...(cfg.sceneRules || []), { scriptName: 'broken-script', findRegex: '/broken/', replaceString: '<script>function (</script>' }]
@@ -1562,9 +1564,9 @@ test('SBK runtime restores missing modules, prunes unused ones and keeps a faile
   const failed = await buildProject(root, slug, {})
   assert.equal(failed.ok, false)
   assert.ok(failed.errors > 0)
-  assert.equal(failed.runtime.restored.length, 11)
+  assert.equal(failed.runtime.restored.length, 19)
   assert.deepEqual(failed.runtime.pruned, [])
-  assert.equal(jsFiles().length, 19)
+  assert.equal(jsFiles().length, 27)
   assert.deepEqual(failed.runtime.bundled, dock.runtime.bundled)
 })
 
@@ -1673,12 +1675,16 @@ test('tool layer compiles to host JSON Schema and validates arguments locally', 
     effect() { return () => {} }
   }
   registerTools(ctx, {})
-  assert.equal(defs.length, 11)
+  assert.equal(defs.length, 12)
   for (const definition of defs) {
     assert.equal(definition.parameters.type, 'object', definition.name)
     assert.equal(definition.parameters.additionalProperties, false, definition.name)
     assert.equal(typeof definition.execute, 'function', definition.name)
   }
+  const hostStyleTool = defs.find((definition) => definition.name === 'mmd_host_style')
+  assert.deepEqual(hostStyleTool.parameters.required, ['action'])
+  const hostCat = await hostStyleTool.execute({ action: 'catalog' }, {})
+  assert.equal(hostCat.totalRoots, 21)
   const pubTool = defs.find((definition) => definition.name === 'mmd_publish')
   assert.deepEqual(pubTool.parameters.required, ['action'])
   const catRes = await pubTool.execute({ action: 'catalog' }, {})
@@ -1977,7 +1983,10 @@ test('preview refuses a failed build and extracts the inner document from --inne
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
-  assert.equal(decode(embedded[1]), inner.replace(/^<link[^\n]*\n/, ''))
+  const innerCore = inner.replace(/^<link[^\n]*\n/, '')
+  const decodedFrame = decode(embedded[1])
+  assert.equal(innerCore.slice(0, decodedFrame.length), decodedFrame)
+  assert.ok(innerCore.slice(decodedFrame.length).startsWith('<style data-preview-host-fixture="1">'), 'inner preview should append standalone [data-host] popup fixtures after frame_doc')
 
   cfg.sceneRules[1].replaceString = '<script>const = 1</script>'
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
@@ -2411,4 +2420,515 @@ test('local cover upload validates magic bytes, feeds v2 PNG export and renders 
   const sheet = publishGet(root, slug).sheet
   assert.match(sheet, /【开场选项】\(2\/5/)
   assert.match(sheet, /1\. 先看侧边栏玩法说明/)
+})
+
+
+test('hostStyles scaffold (21 open roots), check gate, build sbk-host-css & inner preview popups', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'host-skin-card'
+  initProject(root, { slug, name: '宿主换肤测试卡', accent: '#ff5588' })
+
+  const cat = hostStyleCatalog()
+  assert.equal(cat.ok, true)
+  assert.equal(cat.totalRoots, 21)
+  assert.equal(cat.roots.length, 21)
+  assert.equal(cat.groups.reduce((sum, g) => sum + g.roots.length, 0), 21)
+  assert.ok(cat.excluded.includes('recharge'))
+
+  // Whitelist allows src/styles/*.css
+  writeProjectFile(root, slug, 'src/styles/custom.css', '[data-host="summary"] { background: #101216; }\n')
+  assert.match(readProjectFile(root, slug, 'src/styles/custom.css').content, /\[data-host="summary"\]/)
+
+  // Scaffold full 21-root template and attach to sbk.config.json.hostStyles
+  const scaf = hostStyleScaffold(root, slug, { preset: 'all', palette: { accent: '#ff5588' } })
+  assert.equal(scaf.ok, true)
+  assert.equal(scaf.enabled, true)
+  assert.equal(scaf.validationOk, true, JSON.stringify(scaf.problems))
+  assert.equal(scaf.styledRoots.length, 21, 'all 21 open roots should be styled')
+  assert.match(scaf.css, /#ff5588/)
+
+  // Build succeeds and emits sbk-host-css rule
+  const built = await buildProject(root, slug, {})
+  assert.equal(built.ok, true, JSON.stringify(built.problems))
+  const regex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  assert.ok(regex.regex_scripts.some((r) => String(r.scriptName).startsWith('sbk-host-css')), 'regex.json should include sbk-host-css rule')
+
+  // Check passes with host-styles ok
+  const chkOk = await checkProject(root, slug, {}, {})
+  assert.equal(chkOk.ok, true, JSON.stringify(chkOk.problems))
+  assert.ok(chkOk.checks.some((c) => c.code === 'host-styles' && c.level === 'ok' && c.message.includes('21 / 21')))
+
+  // Preview inner HTML contains all 21 [data-host] popups, extracted host CSS, and __sbxHostPreview
+  const pv = await previewProject(root, slug, {})
+  assert.equal(pv.ok, true)
+  const inner = fs.readFileSync(path.join(root, 'projects', slug, '.mmd', 'preview-inner.html'), 'utf8')
+  assert.match(inner, /data-preview-host-style="1"/)
+  assert.match(inner, /__sbxHostPreview/)
+  for (const r of cat.roots) {
+    assert.ok(inner.includes('data-host="' + r.name + '"'), 'preview-inner.html missing data-host="' + r.name + '"')
+  }
+
+  // Strict validation rejects excluded roots, non-host CSS, url(), nesting
+  const bad = validateHostStyleCss([
+    '.bare { color: red; }',
+    '[data-host="recharge"] { color: red; }',
+    '[data-host="summary"] { background: url(https://a/b.png); }',
+    '[data-host="models"] { .inner { color: #fff; } }'
+  ].join('\n'), { strictHostOnly: true })
+  assert.equal(bad.ok, false)
+  assert.ok(bad.problems.some((p) => p.code === 'host-css-non-host'))
+  assert.ok(bad.problems.some((p) => p.code === 'host-css-root'))
+  assert.ok(bad.problems.some((p) => p.code === 'host-css-url'))
+  assert.ok(bad.problems.some((p) => p.code === 'host-css-nesting'))
+
+  // Saving invalid host CSS fails mmd_check
+  hostStyleSet(root, slug, { css: '[data-host="login"] { color: red; }\n', enabled: true })
+  const chkBad = await checkProject(root, slug, {}, {})
+  assert.equal(chkBad.ok, false)
+  assert.ok(chkBad.problems.some((p) => p.code === 'host-css-root' && p.origin === 'rules'))
+})
+
+
+test('Phase 2 tool outputs are compact by default, support verbose, add asset put/delete & worldbook budget fields, and normalize domain errors', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'tool-compact-card'
+  initProject(root, { slug, name: '工具精简测试卡' })
+  const defs = new Map()
+  registerTools({
+    tools: { register(def) { defs.set(def.name, def); return () => {} } },
+    effect() { return () => {} }
+  }, {})
+  const exec = { agent: { cwd: root } }
+  const call = (name, args) => defs.get(name).execute(args, exec)
+
+  // Compact render produces single-line JSON without 2-space indent bloat
+  const rendered = defs.get('mmd_project').output.render({}, { ok: true, a: 1 })
+  assert.equal(rendered[0].text, '{"ok":true,"a":1}')
+
+  // Unified domain error envelope (schema validation still throws, runtime domain error returns { ok: false, code, message })
+  const missingProj = await call('mmd_project', { action: 'inspect', slug: 'no-such-slug' })
+  assert.equal(missingProj.ok, false)
+  assert.equal(missingProj.tool, 'mmd_project')
+  assert.equal(missingProj.code, 'not-found')
+  assert.ok(missingProj.hint)
+
+  // mmd_asset put / list (data URL summarized) / groups_set (no full artwork echo) / delete
+  const dataImg = 'data:image/png;base64,' + 'A'.repeat(256)
+  const put1 = await call('mmd_asset', { slug, action: 'put', name: '立绘1', src: dataImg, tags: ['女主'] })
+  assert.equal(put1.ok, true)
+  assert.equal(put1.operation, 'created')
+  assert.equal(put1.asset.isDataUrl, true)
+  assert.ok(put1.asset.src.length < 80)
+
+  const listCompact = await call('mmd_asset', { slug, action: 'list' })
+  assert.equal(listCompact.ok, true)
+  assert.equal(listCompact.total, 1)
+  assert.equal(listCompact.assets[0].isDataUrl, true)
+  assert.ok(listCompact.assets[0].src.length < 80)
+
+  const listVerbose = await call('mmd_asset', { slug, action: 'list', verbose: true })
+  assert.equal(listVerbose.assets[0].src, dataImg)
+
+  const grpRes = await call('mmd_asset', { slug, action: 'groups_set', groups: [{ key: 'main', items: ['立绘1'] }] })
+  assert.equal(grpRes.ok, true)
+  assert.equal('artwork' in grpRes, false, 'compact groups_set must not echo full artwork.items')
+
+  const delRes = await call('mmd_asset', { slug, action: 'delete', name: '立绘1' })
+  assert.equal(delRes.ok, true)
+  assert.equal(delRes.deleted, '立绘1')
+  assert.equal(delRes.total, 0)
+
+  // mmd_worldbook put (no long content echo) & summary (includes disable, probability, constantChars)
+  const wbPut = await call('mmd_worldbook', {
+    slug, action: 'put', comment: '核心设定',
+    entry: { constant: true, disable: false, probability: '100.00', content: '<核心设定>' + '甲'.repeat(120) + '</核心设定>' }
+  })
+  assert.equal(wbPut.ok, true)
+  assert.equal('entry' in wbPut, false)
+  assert.equal(wbPut.chars, 133)
+
+  const wbSummary = await call('mmd_worldbook', { slug, action: 'summary' })
+  assert.equal(wbSummary.ok, true)
+  const coreEntry = wbSummary.entries.find((e) => e.comment === '核心设定')
+  assert.equal(coreEntry.disable, false)
+  assert.equal(coreEntry.probability, '100.00')
+  assert.equal(coreEntry.countsTowardFixedTransmission, true)
+  assert.ok(wbSummary.constantChars >= 131)
+
+  // mmd_publish get omits 53-partition catalog & sheet by default
+  const pubGet = await call('mmd_publish', { slug, action: 'get' })
+  assert.equal(pubGet.ok, true)
+  assert.equal('catalog' in pubGet, false)
+  assert.equal('sheet' in pubGet, false)
+
+  // mmd_build & mmd_check compact vs verbose
+  const bCompact = await call('mmd_build', { slug })
+  assert.equal(bCompact.ok, true)
+  assert.equal('log' in bCompact, false)
+  assert.equal('stderr' in bCompact, false)
+  assert.equal('errorMessages' in bCompact, false)
+  assert.equal('hashes' in (bCompact.runtime || {}), false)
+
+  const bVerbose = await call('mmd_build', { slug, verbose: true })
+  assert.equal(bVerbose.ok, true)
+  assert.equal(typeof bVerbose.log, 'string')
+  assert.ok(bVerbose.runtime && bVerbose.runtime.hashes)
+
+  const cCompact = await call('mmd_check', { slug })
+  assert.equal(cCompact.ok, true)
+  assert.equal('checks' in cCompact, false)
+  const cVerbose = await call('mmd_check', { slug, verbose: true })
+  assert.ok(Array.isArray(cVerbose.checks) && cVerbose.checks.length > 0)
+
+  // mmd_project inspect strips writeWhitelist / host paths / duplicate assetCount
+  const insp = await call('mmd_project', { slug, action: 'inspect' })
+  assert.equal('writeWhitelist' in insp, false)
+  assert.equal('root' in insp, false)
+  assert.equal('dir' in insp, false)
+  assert.equal('assetCount' in insp, false)
+  assert.ok(insp.artwork && typeof insp.artwork.count === 'number')
+
+  // mmd_project test_rule compact preview vs includeReplaced
+  const trCompact = await call('mmd_project', { slug, action: 'test_rule', name: 'mmd-snap', text: '[状态]\n时间: 夜\n[/状态]' })
+  assert.equal(trCompact.ok, true)
+  assert.equal('replaced' in trCompact, false)
+  assert.equal(typeof trCompact.replacedPreview, 'string')
+  const trFull = await call('mmd_project', { slug, action: 'test_rule', name: 'mmd-snap', text: '[状态]\n时间: 夜\n[/状态]', includeReplaced: true })
+  assert.equal(typeof trFull.replaced, 'string')
+
+  // mmd_content summary drops 3x duplication
+  await call('mmd_content', {
+    slug, action: 'schema_set',
+    schema: { version: 1, types: { npc: { label: 'NPC', fields: [{ key: 'name', label: '名', type: 'text' }] } }, collections: { npcs: { label: '角色', type: 'npc' } } }
+  })
+  const cSum = await call('mmd_content', { slug, action: 'summary' })
+  assert.equal(cSum.ok, true)
+  assert.equal('counts' in cSum, false)
+  assert.equal('roles' in cSum, false)
+  assert.equal(cSum.records, 0)
+  assert.equal(cSum.collections.length, 1)
+})
+
+
+test('Phase 3 SBK declarative modes.choices, components auto-assembly, and extended HUD schema pass build & check', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'sbk-phase3-card'
+  initProject(root, { slug, name: 'SBK 增强卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.assets = 'auto'
+  cfg.modes = { status: true, chrome: true, pinned: false, choices: true }
+  cfg.choices = { tag: '选项', title: '下一步行动', layout: 'grid', sendMode: 'draft', collapsible: true }
+  cfg.schema = {
+    title: '角色状态',
+    collapsible: true,
+    fields: [
+      { key: '好感', type: 'bar', tone: 'love' },
+      { key: '羁绊', type: 'rating', max: 5, icon: 'heart', tone: 'love' },
+      { key: '行动点', type: 'meter', max: 4, tone: 'sp' },
+      { key: '秘密备忘', type: 'detail' }
+    ]
+  }
+  cfg.components = {
+    codex: {
+      searchable: true,
+      filterable: true,
+      tab: { icon: 'book', label: '角色图鉴' },
+      entries: [
+        { id: 'c1', name: '林栖', desc: '便利店夜班店员', tags: ['主要'], detail: '雨夜总留着一盏暖灯。' },
+        { id: 'c2', name: '黑猫', locked: true, lockedHint: '雨停后解锁' }
+      ]
+    },
+    map: {
+      title: '街区总图',
+      tab: { icon: 'map', label: '地图' },
+      src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="%23222"/></svg>',
+      marks: [
+        { name: '便利店', x: 30, y: 40, icon: '店', desc: '暖光玻璃窗', map: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect width="200" height="120" fill="%23334"/></svg>', marks: [{ name: '收银台', x: 50, y: 50, icon: '台' }] }
+      ]
+    },
+    inject: {
+      tab: { icon: 'chat', label: '快捷注入' },
+      presets: [{ label: '第三人称', text: '（请保持第三人称细腻描写）' }]
+    }
+  }
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  writeProjectFile(root, slug, 'src/beginning.txt', [
+    '雨滴敲打着便利店的玻璃窗。',
+    '[状态]',
+    '好感: 68/100 (+5)',
+    '羁绊: 3/5',
+    '行动点: 2/4',
+    '秘密备忘: 她悄悄把热可可留到了最后。',
+    '[/状态]',
+    '[选项]',
+    'A|接过热可可|我接过热可可向她道谢|温柔',
+    'B|转身离开|我收起伞准备离开便利店|冷淡',
+    '[/选项]'
+  ].join('\n'))
+
+  const built = await buildProject(root, slug, {})
+  assert.equal(built.ok, true, JSON.stringify(built.problems))
+  assert.ok(built.runtime.bundled.includes('ui-choices.js'))
+  assert.ok(built.runtime.bundled.includes('ui-feedback.js'))
+  assert.ok(built.runtime.bundled.includes('ui-codex.js'))
+  assert.ok(built.runtime.bundled.includes('ui-map.js'))
+  assert.ok(built.runtime.bundled.includes('ui-inject.js'))
+
+  const regex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  assert.ok(regex.regex_scripts.some((r) => r.scriptName === 'sbk-choices'), 'build should auto-emit sbk-choices shell rule')
+  for (const r of regex.regex_scripts) {
+    assert.ok(String(r.replaceString || '').length <= 18000, r.scriptName + ' exceeded 18000')
+  }
+
+  const checked = await checkProject(root, slug, {}, {})
+  assert.equal(checked.ok, true, JSON.stringify(checked.problems))
+})
+
+test('bulk asset/worldbook tools, put_rule/delete_rule/write, and {{assetGroup}}/{{assetTag}} pool expansion work end-to-end', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'oneshot-pool-card'
+  initProject(root, { slug, name: '大世界实测' })
+  const defs = []
+  const ctx = { tools: { register(def) { defs.push(def); return () => {} } }, effect() {} }
+  registerTools(ctx, { root })
+  const call = (name, args) => defs.find((d) => d.name === name).execute(args, {})
+
+  // 1. mmd_project write persona/beginning + read sbk_config
+  const wp = await call('mmd_project', { slug, action: 'write', file: 'persona', text: '<角色设定 名字：林夕>\n核心设定内容。\n</角色设定>' })
+  assert.equal(wp.ok, true)
+  assert.equal(wp.withinLimit, true)
+  const wbReadCfg = await call('mmd_project', { slug, action: 'read', file: 'sbk_config' })
+  assert.equal(wbReadCfg.ok, true)
+  assert.ok(wbReadCfg.text.includes('"sceneRules"'))
+
+  // 2. mmd_asset put_many with explicit portrait group
+  const bulkAssets = await call('mmd_asset', {
+    slug,
+    action: 'put_many',
+    items: [
+      { name: 'NPC立绘01', src: 'https://example.com/npc1.png', tags: ['NPC立绘', '御姐'], note: '职场白领' },
+      { name: 'NPC立绘02', src: 'https://example.com/npc2.png', tags: ['NPC立绘', '甜美'], note: '咖啡师</script>' }
+    ],
+    group: { key: 'npc-portraits', label: 'NPC立绘池' }
+  })
+  assert.equal(bulkAssets.ok, true)
+  assert.equal(bulkAssets.created, 2)
+  assert.equal(bulkAssets.group.key, 'npc-portraits')
+  assert.deepEqual(bulkAssets.group.items, ['NPC立绘01', 'NPC立绘02'])
+
+  // 3. mmd_worldbook put_many with instant constantChars budget
+  const bulkWb = await call('mmd_worldbook', {
+    slug,
+    action: 'put_many',
+    entries: [
+      { comment: '世界观总纲', content: '<世界观总纲>' + '世'.repeat(100) + '</世界观总纲>', constant: true },
+      { comment: 'Mod规则库', content: '<Mod规则库>可切换底层规则。</Mod规则库>', constant: false, key: '["Mod","规则"]' }
+    ]
+  })
+  assert.equal(bulkWb.ok, true)
+  assert.equal(bulkWb.created, 2)
+  assert.ok(bulkWb.constantChars >= 113)
+
+  // 4. mmd_project put_rule (external @file:) using {{assetGroup}}, {{assetGroup?}}, {{assetTag}}
+  const broken = await call('mmd_project', {
+    slug, action: 'put_rule', name: 'bad-js', findRegex: '/bad-js/', replaceString: '<script>const = 1;</script>'
+  })
+  assert.equal(broken.ok, false)
+  assert.equal(broken.code, 'validation-failed')
+
+  const added = await call('mmd_project', {
+    slug,
+    action: 'put_rule',
+    name: 'npc-pool',
+    findRegex: '/npc-pool/',
+    external: true,
+    replaceString: '<script>(function(){window.__POOL__={{assetGroup:npc-portraits}};window.__OPT__={{assetGroup?:not-yet}};window.__TAG__={{assetTag:NPC立绘}};})();</script>'
+  })
+  assert.equal(added.ok, true)
+  assert.equal(added.operation, 'created')
+  assert.equal(added.source, 'file')
+  assert.equal(added.file, 'src/rules/npc-pool.js')
+
+  const tempRule = await call('mmd_project', {
+    slug, action: 'put_rule', name: 'temp-rule', findRegex: '/temp-rule/', replaceString: '<style>.x{color:red}</style>'
+  })
+  assert.equal(tempRule.ok, true)
+  const deleted = await call('mmd_project', { slug, action: 'delete_rule', name: 'temp-rule' })
+  assert.equal(deleted.ok, true)
+  assert.equal(deleted.deleted, 'temp-rule')
+
+  // 5. build & check expand pools safely (escaping </script> inside note!)
+  const built = await buildProject(root, slug, {})
+  assert.equal(built.ok, true, JSON.stringify(built.problems))
+  const regex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  const poolRule = regex.regex_scripts.find((r) => r.scriptName === 'npc-pool')
+  assert.ok(poolRule, 'npc-pool rule should exist in regex.json')
+  assert.ok(poolRule.replaceString.includes('https://example.com/npc1.png'))
+  assert.ok(poolRule.replaceString.includes('window.__OPT__=[]'))
+  assert.ok(poolRule.replaceString.includes('咖啡师<\\/script>'), 'inline pool JSON must escape </script>')
+
+  const checked = await checkProject(root, slug, {}, {})
+  assert.equal(checked.ok, true, JSON.stringify(checked.problems))
+})
+
+test('registerSkills exposes Base directory and standard references/ on demand', async () => {
+  const { registerSkills } = await import('../lib/skills.mjs')
+  let providerFactory = null
+  registerSkills({
+    effect(fn) { fn() },
+    skills: { registerProvider(factory) { providerFactory = factory } }
+  })
+  assert.equal(typeof providerFactory, 'function')
+  const provider = providerFactory()
+  const list = await provider.list()
+  assert.equal(list.length, 1)
+  assert.equal(list[0].name, 'mmd-sandbox-dev')
+  assert.equal(list[0].resourceBase.kind, 'directory')
+  assert.ok(fs.existsSync(path.join(list[0].resourceBase.path, 'references', 'platform.md')))
+
+  const got = await provider.get(list[0])
+  assert.ok(got && typeof got.content === 'string')
+  const expectedBase = list[0].resourceBase.path.replace(/\\/g, '/')
+  assert.ok(got.content.startsWith('Base directory for this skill: ' + expectedBase + '\n'))
+  assert.ok(got.content.includes('References: ' + expectedBase + '/references/\n'))
+  assert.ok(got.content.includes('references/creation.md'))
+  assert.ok(got.content.includes('references/compliance.md'))
+})
+
+test('worldbook put/put_many normalizes keys/secondary_keys aliases without leaking unknown fields', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'wb-alias-norm-card'
+  initProject(root, { slug, name: '世界书键名归一卡' })
+  const defs = []
+  const ctx = { tools: { register(def) { defs.push(def); return () => {} } }, effect() {} }
+  registerTools(ctx, { root })
+  const call = (name, args) => defs.find((d) => d.name === name).execute(args, {})
+
+  const batch = await call('mmd_worldbook', {
+    slug,
+    action: 'put_many',
+    entries: [
+      { comment: '绿灯数组', content: '<绿灯数组>内容。</绿灯数组>', constant: false, keys: ['地铁', '早高峰'], secondary_keys: ['通勤'] },
+      { comment: '绿灯逗号', content: '<绿灯逗号>内容。</绿灯逗号>', constant: false, keys: '咖啡馆,雨夜' }
+    ]
+  })
+  assert.equal(batch.ok, true)
+
+  const single = await call('mmd_worldbook', {
+    slug,
+    action: 'put',
+    comment: '单条归一',
+    entry: { content: '<单条归一>内容。</单条归一>', constant: false, keys: ['学校'], secondaryKeys: ['操场'] }
+  })
+  assert.equal(single.ok, true)
+
+  const wb = JSON.parse(fs.readFileSync(path.join(root, 'projects', slug, 'src', 'worldbook.json'), 'utf8'))
+  const byComment = Object.fromEntries(Object.values(wb.entries).map((e) => [e.comment, e]))
+  assert.equal(byComment['绿灯数组'].key, '["地铁","早高峰"]')
+  assert.equal(byComment['绿灯数组'].keysecondary, '["通勤"]')
+  assert.equal(Object.hasOwn(byComment['绿灯数组'], 'keys'), false)
+  assert.equal(Object.hasOwn(byComment['绿灯数组'], 'secondary_keys'), false)
+  assert.equal(byComment['绿灯逗号'].key, '["咖啡馆","雨夜"]')
+  assert.equal(byComment['单条归一'].key, '["学校"]')
+  assert.equal(byComment['单条归一'].keysecondary, '["操场"]')
+  assert.equal(Object.hasOwn(byComment['单条归一'], 'keys'), false)
+  assert.equal(Object.hasOwn(byComment['单条归一'], 'secondaryKeys'), false)
+
+  const checked = await checkProject(root, slug, {}, { build: true })
+  assert.equal(checked.ok, true, JSON.stringify(checked.problems))
+  const aliasWarn = (checked.problems || []).filter((p) => /未知扩展字段.*keys|secondary_keys/i.test(String(p.message || '')))
+  assert.equal(aliasWarn.length, 0, JSON.stringify(aliasWarn))
+})
+
+test('mmd_project put_rule supports index/before/after deterministic ordering and validates conflicts', async () => {
+  const slug = 'rule-order-card'
+  initProject(root, { slug, name: '规则排序卡' })
+  const defs = []
+  const ctx = { tools: { register(def) { defs.push(def); return () => {} } }, effect() {} }
+  registerTools(ctx, { root })
+  const call = (name, args) => defs.find((d) => d.name === name).execute(args, {})
+  const names = async () => (await call('mmd_project', { slug, action: 'rules' })).rules.map((r) => r.scriptName)
+
+  const r1 = await call('mmd_project', { slug, action: 'put_rule', name: 'r-panel', findRegex: '/r-panel/', replaceString: '<script>window.__P=1;</script>' })
+  assert.equal(r1.ok, true)
+  const r2 = await call('mmd_project', { slug, action: 'put_rule', name: 'r-core', findRegex: '/r-core/', replaceString: '<script>window.__C=1;</script>', before: 'r-panel' })
+  assert.equal(r2.ok, true)
+  const r3 = await call('mmd_project', { slug, action: 'put_rule', name: 'r-mid', findRegex: '/r-mid/', replaceString: '<script>window.__M=1;</script>', after: 'r-core' })
+  assert.equal(r3.ok, true)
+  const list1 = await names()
+  assert.ok(list1.indexOf('r-core') < list1.indexOf('r-mid'))
+  assert.ok(list1.indexOf('r-mid') < list1.indexOf('r-panel'))
+
+  // Reorder existing rule via index=0
+  const moved = await call('mmd_project', { slug, action: 'put_rule', name: 'r-panel', replaceString: '<script>window.__P=2;</script>', index: 0 })
+  assert.equal(moved.ok, true)
+  assert.equal(moved.index, 0)
+  assert.equal((await names())[0], 'r-panel')
+
+  // Reject conflicting positioning params and missing target
+  const conflict = await call('mmd_project', { slug, action: 'put_rule', name: 'r-bad', findRegex: '/r-bad/', replaceString: '<style>.a{}</style>', before: 'r-core', after: 'r-mid' })
+  assert.equal(conflict.ok, false)
+  const missing = await call('mmd_project', { slug, action: 'put_rule', name: 'r-bad2', findRegex: '/r-bad2/', replaceString: '<style>.a{}</style>', before: 'no-such-rule' })
+  assert.equal(missing.ok, false)
+})
+
+test('build_sbk validates components/choices/schema statically and flags typos & unknown keys', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'sbk-schema-validate-card'
+  initProject(root, { slug, name: '组件校验卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const baseCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+
+  // 1) Typos & missing required fields must fail build loudly with clear legal-key hints
+  const bad = JSON.parse(JSON.stringify(baseCfg))
+  bad.assets = 'auto'
+  bad.modes = { status: true, chrome: true, pinned: false, choices: true }
+  bad.choices = { mode: 'confirm', layout: 'grid' }
+  bad.schema = { skin: 'nonexistent-skin', collapsible: true }
+  bad.components = {
+    npcs: { initial: [] },
+    wizard: { splash: { ms: 2000 }, steps: [] },
+    roster: { npcs: [{ name: '小雪' }] },
+    codex: { items: [{ name: '条目' }] },
+    map: { kind: 'image', markers: [{ name: '起点', x: 50, y: 50 }] },
+    mods: { items: [] }
+  }
+  fs.writeFileSync(cfgPath, JSON.stringify(bad, null, 2) + '\n')
+  let caught = null
+  try {
+    await buildProject(root, slug, {})
+  } catch (err) {
+    caught = err
+  }
+  assert.ok(caught, 'buildProject should reject invalid components/choices/schema')
+  const msgs = (caught.problems || []).map((p) => String(p.message || '')).join('\n')
+  assert.match(msgs, /sendMode/)
+  assert.match(msgs, /schema\.skin/)
+  assert.match(msgs, /未知组件键.*npcs.*roster/)
+  assert.match(msgs, /ms.*duration/)
+  assert.match(msgs, /steps 必须是非空数组/)
+  assert.match(msgs, /npcs.*initial/)
+  assert.match(msgs, /items.*entries/)
+  assert.match(msgs, /markers.*marks/)
+
+  // 2) Benign unknown extra key produces WARN (with legal keys) without silently disappearing
+  const warnCfg = JSON.parse(JSON.stringify(baseCfg))
+  warnCfg.assets = 'auto'
+  warnCfg.components = {
+    mods: {
+      extraAuthorNote: 'x',
+      items: [{ id: 'a', label: 'A', desc: '说明' }]
+    }
+  }
+  fs.writeFileSync(cfgPath, JSON.stringify(warnCfg, null, 2) + '\n')
+  const warnBuild = await buildProject(root, slug, {})
+  assert.equal(warnBuild.ok, true, JSON.stringify(warnBuild.problems))
+  assert.ok((warnBuild.problems || []).some((p) => p.level === 'warning' && /extraAuthorNote/.test(String(p.message || ''))), JSON.stringify(warnBuild.problems))
+
+  // 3) Unified references/sbk.md (with field-level contracts) and references/custom-ui.md exist and are linked from SKILL.md
+  const sbkRefPath = fileURLToPath(new URL('../lib/skills/mmd-sandbox-dev/references/sbk.md', import.meta.url))
+  const customRefPath = fileURLToPath(new URL('../lib/skills/mmd-sandbox-dev/references/custom-ui.md', import.meta.url))
+  const skillPath = fileURLToPath(new URL('../lib/skills/mmd-sandbox-dev/SKILL.md', import.meta.url))
+  assert.ok(fs.existsSync(sbkRefPath))
+  assert.ok(fs.existsSync(customRefPath))
+  const sbkDoc = fs.readFileSync(sbkRefPath, 'utf8')
+  assert.match(sbkDoc, /components\.wizard/)
+  assert.match(sbkDoc, /components\.roster/)
+  assert.match(sbkDoc, /components\.inject/)
+  assert.match(fs.readFileSync(skillPath, 'utf8'), /references\/custom-ui\.md/)
 })

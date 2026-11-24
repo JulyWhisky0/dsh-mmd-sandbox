@@ -32,7 +32,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 | 世界书 | 可视化编辑 `src/worldbook.json`：支持全部 / 常驻蓝灯 / 关键词绿灯 / 停用筛选、三态触发模式切换、Tag-Chip 关键词与次关键词胶囊输入、高级注入参数折叠面板 |
 | 内容数据 | 只在 `project.json` 声明了 `content` 的项目出现；主切换「记录集合 / 单例文档」与次级工程切换「视图代码 / Schema 结构 / 原始 JSON」分区排布 |
 | 资产 | 分为「资产库」与「显式资产组」两个子页签：顶部单行速填条（可展开备注/标签）与批量粘贴导入、按类型/标签/关键词筛选与网格/列表视图切换、一键复制 `@名`/`{{asset:名}}`、图片一键设为发布封面 |
-| 规则 | 列出 sceneRules 并自动选中首条，支持按类型（全部 / HTML / CSS / JS）与关键字筛选，编辑器顶部展示 `findRegex` 与一键复制；写前做脚本语法检查 |
+| 规则 | 分三个子页签：①「场景规则」列出 `sceneRules` 并支持按类型/关键字筛选、复制 `findRegex` 与写前 V8 语法检查；②「宿主换肤 `[data-host]`」编辑 `src/styles/*.css`、按 6 大分组点选 21 个开放根、一键生成 9 根/21 根脚手架并实时校验；③「SBK 基座配置」可视化开关 `modes`（含 `choices`）、`statusRenderer`、折叠状态栏与 `assets` 装配模式 |
 | 文件 | 浏览项目树并自动打开首个可写文件，支持「仅可写文件 / 全部文件」切换，编辑白名单文本文件（与服务端 `whitelist.mjs` 同步） |
 
 页签支持键盘操作：`←` / `→` 切换相邻页签，`Home` / `End` 跳到首尾；激活的页签会自动滚进可视区，切换后内容区回到顶部。
@@ -99,7 +99,7 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 「预览」在工作台内打开全屏层，不再开宿主右侧浏览器。源文件（人设 / 开场白 / 世界书 / SBK / 内容 / 规则 / 资产）比 `regex.json` 新时，会先自动重建；仅修改发布标题或封面（`src/publish.json` / `src/cover.<ext>`）时只重新渲染预览壳而不触发全量构建；否则已有预览直接走缓存，二次打开明显更快。首次生成约 10–20 秒，工具栏可强制重生成。改过 statusbar、sceneRules、CSS / JS / theme、封面、资产或布局后，都要看一眼实际页面。
 
-当项目配置了发布信息与封面（本地上传的 `src/cover.<ext>`、`@资产名` 或外链 URL）时，预览会自动模拟真实 MMD 聊天页效果：在 `[data-chat="root"]` 应用居中横向平铺背景图（`background-size: auto 100%; background-repeat: repeat-x;`），顶栏显示圆形封面头像与真实标题（`publish.title || project.name`），顶部角色描述气泡显示真实 `publish.intro`，首屏「你可以选择开场」下方渲染真实「开场选项」（`publish.openings`），并向 `sdk.role.get()` 注入对应 `{ name, avatarUrl }`。本地封面（含 GIF 动图）会自动转为 data URL 内嵌，确保在 CSP `sandbox` 的 opaque origin 下离线可显示；全屏预览顶栏支持一键切换 **「桌面 / 手机 390」** 视口对照检查布局。
+当项目配置了发布信息与封面（本地上传的 `src/cover.<ext>`、`@资产名` 或外链 URL）时，预览会自动模拟真实 MMD 聊天页效果：在 `[data-chat="root"]` 应用居中横向平铺背景图（`background-size: auto 100%; background-repeat: repeat-x;`），顶栏显示圆形封面头像与真实标题（`publish.title || project.name`），顶部角色描述气泡显示真实 `publish.intro`，首屏「你可以选择开场」下方渲染真实「开场选项」（`publish.openings`），并向 `sdk.role.get()` 注入对应 `{ name, avatarUrl }`。本地封面（含 GIF 动图）会自动转为 data URL 内嵌，确保在 CSP `sandbox` 的 opaque origin 下离线可显示；全屏预览顶栏支持一键切换 **「桌面 / 手机 390」** 视口，并提供 **21 个 `[data-host]` 宿主弹窗切换器**（按 6 大分组列出，实时拉起内置弹窗夹具检验 `src/styles/*.css` 换肤效果）。
 
 预览层打开后焦点进入顶栏的关闭按钮，Tab 在层内循环；按 Esc 或「关闭」退出，焦点回到打开预览的按钮。没有预览 URL 时「新窗口打开」处于禁用态。
 

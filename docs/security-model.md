@@ -21,6 +21,7 @@
 ## 2. Host 与 Origin
 
 - Host：每个请求（含静态资源与预览）先校验 `Host` 头的主机名是否属于 `127.0.0.1`、`localhost`、`::1`，再加上配置的 `allowedHosts`；否则 403。用于挡 DNS rebinding。
+- DSH 路由鉴权（DSH `>=0.2.3`）：注册 `/mmd` 前缀路由时通过同步 `auth` 判定函数对本机回环请求（`127.0.0.1` / `localhost` / `::1`）返回 `'anonymous'`（继续由本插件自身的 Host / Origin / `mmd_token` 保护，避免无头浏览器 `mmd_ui_test` 与本机独立预览页被网关拦截），对任何非回环远程 Host 返回 `'required'` 以复用 DSH 远程登录鉴权。
 - Origin：`POST/PUT/PATCH/DELETE` 若带 `Origin`，必须与请求 Host 同协议、同主机名、同端口；`Origin: null`、异源、无法解析都返回 403。
 - 不带 Origin 的非浏览器请求（curl、脚本）允许，由 token 保护。
 - Host 校验依赖 HTTP 栈传入的 `Host`；若经反向代理，需要在宿主侧正确设置并显式配置 `allowedHosts`。
@@ -37,6 +38,7 @@
 - 再经 `writeProjectFile()` 白名单（与 `lib/engine/whitelist.mjs` 及前端工作台共享，相对项目目录）：
   - `src/persona.txt`、`src/beginning.txt`、`src/worldbook.json`、`src/publish.json`、`src/content.json`、`src/content.schema.json`、`src/sbk.config.json`、`src/artwork.json`
   - `src/presets/*.json`
+  - `src/styles/*.css`：`[data-host]` 宿主弹窗换肤平铺 CSS
   - `src/rules/*.{js,css,html,txt}`
   - `src/views/*` 或 `src/content.views/*`：`.mjs`、`.js`、`.txt`、`.html`、`.css`
   - `src/tests/*.json`：UI 测试计划

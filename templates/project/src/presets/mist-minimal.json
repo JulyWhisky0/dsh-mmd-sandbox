@@ -1,0 +1,53 @@
+{
+  "name": "清岚极简",
+  "palette": {
+    "dark": {
+      "bg": "#111317",
+      "surface": "#1a1d24",
+      "text": "#edf2f7",
+      "muted": "#a6b1c2",
+      "border": "#586375",
+      "accent": "#60a5fa",
+      "onAccent": "#071529",
+      "aiBubble": "#15181f",
+      "userBubble": "#1f2530",
+      "inputBg": "#1a1d24",
+      "inputText": "#edf2f7",
+      "inputBorder": "#60a5fa"
+    },
+    "light": {
+      "bg": "#f6f8fa",
+      "surface": "#ffffff",
+      "text": "#18202c",
+      "muted": "#536073",
+      "border": "#6e7c91",
+      "accent": "#2563eb",
+      "onAccent": "#ffffff",
+      "aiBubble": "#ffffff",
+      "userBubble": "#e8f0fe",
+      "inputBg": "#ffffff",
+      "inputText": "#18202c",
+      "inputBorder": "#2563eb"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "14px", "pad": "12px", "gap": "8px" },
+    "light": { "radius": "14px", "pad": "12px", "gap": "8px" }
+  },
+  "ui": {
+    "dark": { "sp": "#4ade80", "info": "#38bdf8", "love": "#f472b6" },
+    "light": { "sp": "#16a34a", "info": "#0284c7", "love": "#db2777" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.6 },
+    "light": { "fontSize": 14, "lineHeight": 1.6 }
+  },
+  "decoration": {
+    "dark": { "glow": "5px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}
