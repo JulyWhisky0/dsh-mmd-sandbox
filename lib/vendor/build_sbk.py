@@ -1630,7 +1630,7 @@ def boot_script(cfg, diag, protocol_loaded=True):
         # 空数组也无害，且让实机 payload 形状稳定，便于对着 sbk.json 自查。
         "pinnedFields": cfg.get("pinnedFields") or [],
     }
-    if protocol_loaded:
+    if protocol_loaded and cfg["protocolTag"] is not None:
         payload["protocolTag"] = cfg["protocolTag"]
     payload["theme"] = theme_envelope(cfg)
     # chrome 入口形态（dock 默认 / bar 旧形态）。只在作者显式配了才下发，
@@ -2708,6 +2708,22 @@ def normalize_config(raw, config_path, diag):
         diag.err("config", "sceneRules 必须是数组。")
         scenes = []
 
+    if "protocolTag" in cfg:
+        raw_protocol_tag = cfg.get("protocolTag")
+    else:
+        raw_protocol_tag = "状态"
+    if raw_protocol_tag is None:
+        if modes.get("status") or modes.get("pinned"):
+            diag.err("config", "protocolTag 设为 null（无文本状态协议）时不能同时开启 modes.status 或 modes.pinned。")
+            protocol_tag = "状态"
+        else:
+            protocol_tag = None
+    elif isinstance(raw_protocol_tag, str):
+        protocol_tag = raw_protocol_tag.strip() or "状态"
+    else:
+        diag.err("config", "protocolTag 必须是非空字符串，或显式设为 null（声明无文本状态协议），当前 %r。" % (raw_protocol_tag,))
+        protocol_tag = "状态"
+
     out = {
         "chatVersion": 1,
         "pageDepth": 2,
@@ -2728,7 +2744,7 @@ def normalize_config(raw, config_path, diag):
         "statusRenderer": renderer,
         "pinnedFields": pins,
         "schema": normalize_schema(cfg.get("schema") or {}, diag),
-        "protocolTag": cfg.get("protocolTag") or "状态",
+        "protocolTag": protocol_tag,
         "chrome": normalize_chrome(cfg.get("chrome"), diag),
         "choices": normalize_choices(cfg.get("choices"), diag),
         "components": normalize_components(cfg.get("components"), diag),
@@ -2906,6 +2922,9 @@ def _warn_no_data_outlet(cfg, diag):
     2.0 只看这两个：chrome 是入口按钮组，【不渲染业务数据】，开着也不构成出口。
     这不是「配置错」而是「基座白装」，故只告警不报错——允许有人只要主题/样式与入口。
     """
+    if cfg.get("protocolTag") is None:
+        diag.note("protocolTag=null：已显式声明无文本状态协议块，跳过数据出口检查。")
+        return
     diag.warn("双模一致性",
               "modes.status 与 modes.pinned 双关——协议块 [%s]…[/%s] 没有任何渲染出口，"
               "状态数据整体不显示（基座只剩样式、主题与功能栏入口）。"
@@ -2935,6 +2954,9 @@ def check_dual_mode(cfg, diag, asset_dir=None, bundled=None):
             return {"cls": None, "base": None, "shells": [], "baseOnly": []}
         # 只按声明跳过：不猜哪条规则是「自管外壳」，只看有没有规则真的去匹配协议块。
         tag = cfg["protocolTag"]
+        if tag is None:
+            diag.note("statusRenderer=custom 且 protocolTag=null：已显式声明无文本状态协议块，跳过协议匹配检查。")
+            return {"cls": None, "base": None, "shells": [], "baseOnly": []}
         hits = [sc for sc in cfg["sceneRules"]
                 if isinstance(sc, dict) and isinstance(sc.get("findRegex"), str)
                 and tag in sc["findRegex"]]

@@ -84,7 +84,8 @@ export default function render({ schema, data, helpers }) {
 ```
 
 - **构建顺序**：解析 `sceneRules` 与 `@file` → 展开配置 `{{asset:*}}` → 校验内容数据并解析数据内 `@名` / `{{asset:名}}` → 渲染视图（`data` 已含解析后的地址）→ 按 `inject` 写入 `sceneRules`。
-- **`.mjs` `helpers`**：`json` / `esc` / `js` / `quote` / `byId` / `collection` / `singleton` / `wrapScript` / `asset` / `assetUrl` / `assetGroup`。
+- **`.mjs` `helpers`**：`json` / `esc` / `js` / `quote` / `byId` / `collection` / `singleton` / `wrapScript` / `asset` / `assetUrl` / `assetGroup(key, { optional })` / `assetGroupOptional(key)` / `import(rel)`。
+- **多视图复用与防缓存**：优先推荐单数据视图模式（只写一个 `views/data.mjs` 导出 `window.__CARD_DATA__` 供多条前端规则消费）。确需多视图共享服务端辅助函数时，将公共模块放在 `src/views/`（**不要登记进 `schema.views`**，避免触发 `content-view-unused` 告警），在各视图里通过 `const shared = await helpers.import('./shared.mjs')` 加载——路径严格限制在 `src/` 内且按文件内容摘要自动失效 ESM 缓存；勿在运行中的会话里写静态 `import './shared.mjs'`，否则热编辑共享文件不刷新。
 - **文本视图（`.txt`/`.html`/`.css`）占位**：`{{json}}`、`{{schema}}`、`{{data}}`、`{{collection:名字}}`、`{{singleton:名字}}`、`{{field:集合:记录id:字段}}`。
-- **问题码**：内容数据问题归 `origin=content` / `code=content`，schema 问题归 `origin=schema` / `code=content-schema`，资产引用缺失归 `origin=assets` / `code=asset-ref`。
+- **问题码**：内容数据问题归 `origin=content` / `code=content`，schema 问题归 `origin=schema` / `code=content-schema`，资产引用缺失归 `origin=assets` / `code=asset-ref`，未注入视图与重复注入分别报 `content-view-unused` 与 `content-inject-duplicate`。
 - **内置示例**：`templates/content/minimal`、`characters`、`lexicon`、`views-example`。

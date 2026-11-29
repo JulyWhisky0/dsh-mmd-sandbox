@@ -89,7 +89,8 @@ mmd_asset(action="groups_set", slug=..., groups=[...])
 | 脚本/配置资产池（严格） | `{{assetGroup:组key}}` | 展开为安全 JSON 数组字面量；组不存在报错 |
 | 脚本/配置资产池（可选） | `{{assetGroup?:组key}}` | 同上；组不存在展开为 `[]` |
 | 脚本/配置按标签资产池 | `{{assetTag:标签}}` | 按标签展开为安全 JSON 数组字面量；无匹配为 `[]` |
-| `.mjs` 内容视图 | 读已解析 `data` 或 `helpers.asset(名)` / `assetUrl(名)` / `assetGroup(key)` | `asset` 返回完整摘要；`assetGroup` 返回 `{ key, label, items, default }`；未知报错 |
+| `.mjs` 内容视图（严格） | 读已解析 `data` 或 `helpers.asset(名)` / `assetUrl(名)` / `assetGroup(key)` | `asset` 返回完整摘要；`assetGroup` 返回 `{ key, label, items, default }`；未知报错 |
+| `.mjs` 内容视图（可选） | `helpers.assetGroup(key, { optional: true })` 或 `helpers.assetGroupOptional(key)` | 组不存在时不抛错，返回 `{ key, label: key, items: [], default: null }`（空 key 仍报错） |
 | 正文图片替换规则 | `{{art:名}}`（见 §4） | 需显式生成候选规则写入 `sceneRules` |
 
 占位符在 `@file:rules/` 展开之后统一替换，因此外置脚本里同样生效；资产池 JSON 会自动转义 `</` 防截断 `<script>`，后续在工作台增删资产后重构建即同步，无需手改 JS：

@@ -14,6 +14,8 @@ test('normalizePlan validates the data-only step language', () => {
     viewport: { width: 900, height: 700 },
     steps: [
       { waitFor: '.root' },
+      { waitForVisible: '.root' },
+      { waitForStable: '.root' },
       { waitForGone: '.splash' },
       { click: '#go', index: 0 },
       { expectText: '', selector: '#out', contains: 'done' },
@@ -22,9 +24,11 @@ test('normalizePlan validates the data-only step language', () => {
     ]
   })
   assert.deepEqual(plan.viewport, { width: 900, height: 700 })
-  assert.equal(plan.steps.length, 6)
-  assert.equal(plan.steps[1].action, 'waitForGone')
-  assert.equal(plan.steps[2].action, 'click')
+  assert.equal(plan.steps.length, 8)
+  assert.equal(plan.steps[1].action, 'waitForVisible')
+  assert.equal(plan.steps[2].action, 'waitForStable')
+  assert.equal(plan.steps[3].action, 'waitForGone')
+  assert.equal(plan.steps[4].action, 'click')
   assert.equal(plan.failOnConsoleError, true)
   assert.equal(plan.defaultTimeout, 10000)
 
@@ -35,6 +39,8 @@ test('normalizePlan validates the data-only step language', () => {
   assert.throws(() => normalizePlan({ steps: [{ expectCount: -1 }] }), /非负整数/)
   assert.throws(() => normalizePlan({ steps: [{ expectText: '', selector: '#out' }] }), /不能为空/)
   assert.throws(() => normalizePlan({ steps: [{ waitForGone: '.a', selector: '.b' }] }), /直接写在 waitForGone 值里/)
+  assert.throws(() => normalizePlan({ steps: [{ waitForVisible: '.a', selector: '.b' }] }), /直接写在 waitForVisible 值里/)
+  assert.throws(() => normalizePlan({ steps: [{ waitForStable: '.a', selector: '.b' }] }), /直接写在 waitForStable 值里/)
 
   const smoke = normalizePlan(DEFAULT_SMOKE_PLAN)
   assert.equal(smoke.steps.length, 4)
@@ -732,6 +738,75 @@ test('workbench preserves scroll position across content, worldbook, files and r
   } finally {
     await new Promise((resolve) => server.close(resolve))
     fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outputDir, { recursive: true, force: true })
+  }
+})
+
+test('ui runner supports waitForVisible, waitForStable (ignoring infinite animations), expectValue hint, fuzzy selector hints, and distinct failure screenshots', { skip: !browser }, async () => {
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-test-wait-stable-'))
+  const html = `<!doctype html><html><head><style>
+    @keyframes pulse { 0% { opacity: 0.4; } 50% { opacity: 1; } 100% { opacity: 0.4; } }
+    .ed-ph { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.35s ease; width: 220px; height: 80px; }
+    .ed-ph.ed-layer--phone { opacity: 1; visibility: visible; pointer-events: auto; }
+    .ed-ph__view { padding: 8px; }
+    .spinner { width: 12px; height: 12px; animation: pulse 1s linear infinite; }
+  </style></head><body>
+    <button id="open" type="button">打开</button>
+    <div class="ed-ph">
+      <div class="ed-ph__view">
+        <span class="ed-label">已打开</span>
+        <div class="spinner"></div>
+      </div>
+    </div>
+    <script>
+      document.getElementById('open').addEventListener('click', () => {
+        document.querySelector('.ed-ph').classList.add('ed-layer--phone');
+      });
+    </script>
+  </body></html>`
+  try {
+    const passRes = await runUiPlan({
+      url: dataUrl(html),
+      outputDir: path.join(outputDir, 'pass'),
+      plan: {
+        steps: [
+          { waitFor: '.ed-ph' },
+          { click: '#open' },
+          { waitForVisible: '.ed-ph__view', timeout: 5000 },
+          { waitForStable: '.ed-ph', timeout: 5000 },
+          { expectVisible: '.ed-ph__view' },
+          { expectText: '已打开', selector: 'span.ed-label', eq: '已打开' }
+        ]
+      }
+    })
+    assert.equal(passRes.ok, true, JSON.stringify(passRes.failures))
+    assert.equal(passRes.summary.passed, 6)
+
+    const failDir = path.join(outputDir, 'fail')
+    const failRes = await runUiPlan({
+      url: dataUrl(html),
+      outputDir: failDir,
+      plan: {
+        stopOnFailure: false,
+        steps: [
+          { expectVisible: '.ed-ph__view' },
+          { expectValue: 'span.ed-label', eq: '已打开' },
+          { waitFor: '.ed-ph-view', timeout: 400 }
+        ]
+      }
+    })
+    assert.equal(failRes.ok, false)
+    assert.equal(failRes.failures.length, 3, JSON.stringify(failRes.failures))
+    assert.match(failRes.failures[0].error, /ancestorHidden/)
+    assert.match(failRes.failures[1].error, /expectText/)
+    assert.match(failRes.failures[2].error, /\.ed-ph__view/)
+    assert.equal(failRes.failures[0].screenshot, 'failure-step-1.png')
+    assert.equal(failRes.failures[1].screenshot, 'failure-step-2.png')
+    assert.equal(failRes.failures[2].screenshot, 'failure-step-3.png')
+    assert.ok(fs.existsSync(path.join(failDir, 'failure-step-1.png')))
+    assert.ok(fs.existsSync(path.join(failDir, 'failure-step-2.png')))
+    assert.ok(fs.existsSync(path.join(failDir, 'failure-step-3.png')))
+  } finally {
     fs.rmSync(outputDir, { recursive: true, force: true })
   }
 })

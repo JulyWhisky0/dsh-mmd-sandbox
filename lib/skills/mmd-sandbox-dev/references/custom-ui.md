@@ -16,12 +16,13 @@
 
 ## 1. 自研起手架构
 
-- **可选最小 SBK 底座**：从 SBK 过渡到自研时，推荐保留 `assets: ["core.js", "core-store.js", "protocol.js", "theme.js"]`（复用事件桥、版本化存档、XML `<状态>` 解析器与深浅色主题联动），将 `statusRenderer` 切为 `"custom"`、`modes.status` / `modes.chrome` 设为 `false`，再将视觉壳替换为自研规则。
+- **可选最小 SBK 底座**：从 SBK 过渡到自研时，推荐保留 `assets: ["core.js", "core-store.js", "protocol.js", "theme.js"]`（复用事件桥、版本化存档、XML `<状态>` 解析器与深浅色主题联动），将 `statusRenderer` 切为 `"custom"`、`modes.status` / `modes.chrome` 设为 `false`，再将视觉壳替换为自研规则；若该卡完全不使用 `<状态>` 文本协议块（例如纯图形/全屏交互状态），显式设置 `"protocolTag": null`（需同时保证 `modes.status=false` 且 `modes.pinned=false`）即可直接跳过协议块未消费告警。
 - **规则拆分**：`statusbar` 当接线板（仅放 `{{hud}}`）；`卡名-style` 只放 CSS，`卡名-kit` 只放 JS，每块可见 UI 独立成条；大规则外置到 `src/rules/` 并用 `"@file:rules/<name>.js"` 引用；跨规则共享状态统一挂 `window.__CARD__` 总线。
 - **自研 DOM 纪律**（通用脚本约束见 [platform.md](platform.md) §2，净化与白名单见 [platform-ui.md](platform-ui.md) §2）：
   - 节点会被平台重渲染，不要长期缓存 DOM 元素引用，用时再查；
   - 读正文优先用事件载荷 `payload.content`，兜底读 DOM 必须过 `isReplyText`（[platform.md](platform.md) §3.3）；
   - 全屏层默认 `display:none`，靠打开类显示，绝不默认可见再靠 JS 藏；
+  - 静态 SVG 图标或装饰节点优先用 `document.createElementNS('http://www.w3.org/2000/svg', ...)` 或 `SBK.dom.h('svg', ...)` 构造，避免 `.innerHTML =` 触发 `validate.py` 的告警；
   - 交互事件统一走事件委托。
 
 ---
@@ -89,3 +90,17 @@ var el = sdk.stage.el()
 - **严禁浮标遮挡表单或抽屉**：常驻浮标/竖排书签（如「重开捏人」）在抽屉、面板或全屏层打开时必须隐藏或避让，绝不盖在输入框、下拉框或提交按钮上；轻提示统一走 `SBK.ui.toast`（底部悬浮、非阻塞、最多同屏 2 条），不遮挡顶部标题栏与关闭按钮。
 - **关闭态浮层绝不拦截点击**：收起的抽屉、遮罩与动画层必须同时写 `pointer-events: none; visibility: hidden`，禁只把 `opacity` 归零导致过渡期吃掉点击。
 - **信息分层与克制**：每屏突出当前最关键操作，长说明文案折叠或收进副标题，避免一整屏密密麻麻表格或空洞大模型卡片。
+
+---
+
+## 8. 新增一屏自定义 UI 端到端清单（Recipe）
+
+在全屏层或功能栏新增一屏独立界面（如手机页 / 图鉴屏 / 设定面板）时，按以下 7 步一次接通，避免漏改任意一环：
+
+1. **挂载占位（可选 `statusbar` token）**：若该屏入口/宿主容器由 `statusbar` 引出，在 `src/sbk.config.json` 的 `statusbar` 写入唯一标记（如 `{{hud}}{{mycard-phone}}`，注意整串 ≤200 字符）；若直接挂入已有全屏壳或 `sdk.stage`，可跳过此步。
+2. **注册规则（`sceneRules`）**：用 `mmd_project(action="put_rule", external=true)` 写入匹配规则（对应上步 token 或占位标记）与界面 HTML/CSS/JS，留意返回中的 `remaining` 远离 18,000 上限。
+3. **视图与注入（可选 `content.schema.json`）**：若该屏数据来自内容库，在 `src/content.schema.json` 的 `views` 声明视图文件（`src/views/<screen>.mjs`），并在 `inject` 绑定 `{ "rule": "<规则名>", "view": "<视图名>" }`；尚未建组的立绘池用 `helpers.assetGroup(key, { optional: true })`（或 `helpers.assetGroupOptional(key)`）。
+4. **全屏层与关闭态约束**：新屏默认写 `display: none` 或 `opacity: 0; pointer-events: none; visibility: hidden`，仅在挂上打开类（如 `.ed-layer--phone`）时显式设为 `pointer-events: auto; visibility: visible; opacity: 1`，打开时重置内层滚动容器 `scrollTop = 0`。
+5. **导轨入口与多屏互斥**：在导轨或顶栏按钮触发统一切屏函数，打开新屏前关闭其余打开层/抽屉（保持同一时刻至多一屏激活，不被常驻浮标遮挡）。
+6. **构建与一致性门禁**：运行 `mmd_build(slug)` 与 `mmd_check(slug, build=true)`，确认 `ok: true`、无 `statusbar-token-unmatched` / `content-view-unused` / `content-inject-duplicate` 告警，并检查 `ruleSizes.nearLimit` 无单条逼近 18,000（若全卡不使用文本状态协议，在 `sbk.config.json` 设 `"protocolTag": null`）。
+7. **真浏览器交互验证**：在 `src/tests/ui.json` 补一条打开/交互/关闭链路（点击入口 → `waitForVisible` 打开态根类 → `waitForStable` 等动画收尾 → 断言内容与关闭态 `waitForGone`），运行 `mmd_ui_test(slug)` 确认 0 error 且查看 `.mmd/test/latest/` 截图。

@@ -13,7 +13,9 @@
 
 ## 2. 运行方式
 
-    mmd_ui_test(slug="my-card", baseUrl="http://127.0.0.1:PORT")
+    mmd_ui_test(slug="my-card")
+
+> **省略 `baseUrl`**：同进程已访问过工作台或设置了 `DSH_WEB_URL` 时直接省略 `baseUrl`，让插件自动解析当前工作台端口；切勿沿用上一轮进程残留的旧端口号（否则会报 `ERR_CONNECTION_REFUSED`）。仅在跨进程/多工作台调试时显式传 `baseUrl="http://127.0.0.1:PORT"`。
 
 计划来源优先级：
 
@@ -59,7 +61,7 @@
 | `failOnSbkWarning` | false | true 时运行时 `SBK.warn(...)`（含未知组件键、缺底图、缺模块等）计为失败 |
 | `failOnPageError` | true | 未捕获页面异常计为失败 |
 | `failOnRequestError` | false | true 时网络失败与 HTTP ≥400 也计为失败 |
-| `screenshotOnFailure` | true | 失败时截 `failure.png` |
+| `screenshotOnFailure` | true | 失败时截 `failure-step-<N>.png`（多步失败不互相覆盖） |
 | `stopOnFailure` | true | 某步失败后停止后续步骤 |
 | `fullPageScreenshots` | false | 默认截视口；设为 true 时所有截图整页，单步 `fullPage` 可覆盖 |
 
@@ -70,53 +72,61 @@
 | action | action 值 | 附加字段 | 行为 |
 | --- | --- | --- | --- |
 | `open` | URL | — | 只接受 `http(s)`、`data:`、`about:`；页面内相对路径不作为 open 目标 |
-| `waitFor` | CSS selector | `index`、`timeout` | 等到第 index 个匹配元素出现 |
-| `waitForGone` | CSS selector | `index`、`timeout` | 等到匹配元素全部从 DOM 移除或不可见（省略 `index` 时检查全部匹配项），适用于开屏/弹窗/toast 淡出 |
+| `waitFor` | CSS selector | `index`、`timeout` | **仅检查 DOM 存在**，不校验可见性；常驻 DOM 关闭时也会立即通过，弹层/动画请改用 `waitForVisible` / `waitForStable` |
+| `waitForVisible` | CSS selector | `index`、`timeout` | 等元素存在于 DOM 且**自身及所有祖先**均满足非 `display:none`、非 `visibility:hidden`、`opacity > 0` 且宽高 `> 0` |
+| `waitForStable` | CSS selector | `index`、`timeout` | 等元素所有**有限时**动画/过渡结束（自动忽略无限循环动画）且位置/尺寸/`opacity` 连续稳定 |
+| `waitForGone` | CSS selector | `index`、`timeout` | 等到匹配元素全部从 DOM 移除或（自身/祖先）不可见，适用于开屏/弹窗/toast 淡出 |
 | `waitForText` | 文本 | `selector`、`timeout` | 等元素（省略则 body）包含该文本 |
-| `click` | CSS selector | `index`、`timeout` | 用 CDP 鼠标事件点击元素中心 |
-| `type` | 要输入的文本 | `selector`、`index`、`clear` | 先点元素，再插入文本；`clear` 先清空 |
+| `click` | CSS selector | `index`、`timeout` | 先等元素可见（`waitForVisible`），再滚动居中用 CDP 鼠标事件点击中心 |
+| `type` | 要输入的文本 | `selector`、`index`、`clear` | 先等可见并点击，再插入文本；`clear` 先清空 |
 | `press` | 按键名 | `selector`、`index` | 支持 Enter / Tab / Escape / Backspace / Delete / Arrow* / Space |
 | `expectCount` | 数量 | `selector`、`eq` / `gte` / `lte` | 默认与 action 值比较；给了比较器则按比较器 |
-| `expectText` | 期望文本（传了 `eq`/`contains`/`regex` 时可留空 `""`） | `selector`、`eq` / `contains` / `regex` | 默认包含匹配；省略 selector 读 body |
+| `expectText` | 期望文本（传了 `eq`/`contains`/`regex` 时可留空 `""`） | `selector`、`eq` / `contains` / `regex` | 默认包含匹配；省略 selector 读 body（用于 `<span>`/`<div>`/`<p>` 等展示节点） |
 | `expectAttr` | CSS selector | `name`、`eq` / `contains` / `regex` | 读属性；`name` 必填 |
-| `expectVisible` | CSS selector | `index` | display / visibility / opacity / 尺寸都正常 |
-| `expectValue` | CSS selector | `eq` / `contains` / `regex` | 读表单值或 value 属性 |
+| `expectVisible` | CSS selector | `index` | 检查自身及所有祖先的 display / visibility / opacity / 尺寸均可见 |
+| `expectValue` | CSS selector | `eq` / `contains` / `regex` | 仅用于 `<input>`/`<textarea>`/`<select>` 等表单控件的 `value` |
 | `reload` | 空字符串 | — | 忽略缓存重载，等待文档可用 |
 | `screenshot` | 文件名 | `fullPage` | 相对路径写入本次输出目录，可用子目录 |
 | `evaluate` | JS 表达式 | — | 仅在 `plan.unsafe=true` 时可用；返回值截断 4000 字符 |
 
-**三类断言字段对照（注意 action 值放什么）**：
+**`expectText` vs `expectValue` 与常见断言对照（注意 action 值放什么）**：
 
 ```json
-{ "expectText": "已保存", "selector": ".status-msg" }
-{ "expectText": "", "selector": ".status-msg", "regex": "已保存|完成" }
-{ "expectAttr": ".drawer", "name": "class", "contains": "sbk-drw--on" }
+// <span> / <div> / <p> 等展示节点读文本 → 用 expectText（用 expectValue 会拿到空值）
+{ "expectText": "已保存", "selector": "span.status-msg" }
+{ "expectText": "", "selector": "span.status-msg", "regex": "已保存|完成" }
+
+// <textarea> / <input> / <select> 等表单控件读当前值 → 用 expectValue
 { "expectValue": "textarea.composer", "contains": "开始吧" }
+{ "expectValue": "input.role-name", "eq": "阿岚" }
+
+// 属性断言
+{ "expectAttr": ".drawer", "name": "class", "contains": "sbk-drw--on" }
 ```
 
 选择器是 CSS，不是 Playwright locator；没有按可访问名称查找。要按文字定位时，用 `expectText` 做断言，或给项目组件加稳定 class 后用 `click`。`index` 从 0 开始。
 
 ## 5. 结果与产物
 
-成功时返回：
+默认返回紧凑 JSON（传 `verbose=true` 展开完整 `console` 明细、`viewport`、`browser` 等原始结构）：
 
 - `ok`：所有步骤执行且没有失败项。
 - `steps`：实际执行到的步骤数组，每项含 `index`、`action`、`ok`、`durationMs`；断言步骤带 `count` / `value`，截图步骤带 `file` / `bytes`。
-- `failures`：步骤失败、控制台 error、页面异常、网络失败等统一列表。
+- `failures`：步骤失败、控制台 error、页面异常、网络失败等统一列表；单步失败若截图成功会附带 `screenshot: "failure-step-<N>.png"`。
 - `summary`：`total`（实际执行步数）、`passed`、`failed`、`failures`、`consoleErrors`、`consoleWarnings`、`sbkWarnings`、`warnings`（摘要告警总数）、`pageErrors`、`networkFailures`、`httpErrors`。
 - `warnings`：合并后的运行时摘要告警列表（`{ source: "sbk"|"console", message }`），自动捕获经由 `sdk.debug.log` 输出的 `[SBK] WARN ...` 与浏览器 `console.warn`，防止配置静默失效被掩盖。
-- `console.counts` / `console.errors` / `console.warnings` / `console.sbkWarnings`、`pageErrors`、`logErrors`、`network.failures` / `httpErrors`。
-- `screenshots`：每张图的 `name`、绝对 `file`、字节数。
-- `outputDir`：项目下 `.mmd/test/<时间戳>/`。
+- `consoleErrors` / `pageErrors` / `logErrors` / `network`：紧凑模式下仅在非空时返回，避免 0 错误时产生冗余重复字段。
+- `screenshots`：每张图的 `name`、绝对 `file`、字节数；失败图按步骤编号命名为 `failure-step-<N>.png`。
+- `outputDir` / `latestDir`：本次产物目录 `.mmd/test/<时间戳>/`，以及每次运行自动同步镜像的稳定别名目录 `.mmd/test/latest/`。
 - `preview`：预览 URL、是否缓存/重建、构建状态与字节数。
 
 `summary.total` 是实际执行步数；计划被 `stopOnFailure` 截断时，用结果里的 `plan.steps`（数字）看原计划总数。
 
 `.mmd/test/` 是测试产物，和构建产物一样不进 git。截图可能包含卡内正文、立绘或露骨内容，外发前先检查。
 
-## 6. 选择器与等待
+## 6. 选择器、可见性等待与断言稳定性
 
-稳定入口：
+### 6.1 稳定入口
 
 - `html.mmd-preview-ready`：预览 boot 完成，`window.__MMD_PREVIEW_READY__` 同时为 true。
 - `.mmd-preview-root`、`.mmd-preview-page`、`.mmd-preview-tabs`、`.mmd-preview-content`、`.mmd-preview-messages`、`.mmd-preview-composer`、`.mmd-preview-panel`。
@@ -128,20 +138,33 @@
 
 - 先 `waitFor` 根节点和内容区，再点交互。
 - **刚开页时读到 `img.naturalWidth === 0` 只说明远程图还在异步下载，绝不等于图床不可达或被沙盒屏蔽**；要断言图片解码成功，请先等待图片 `complete` 再检查 `naturalWidth > 0`。
-- 不要用固定 `sleep`；用 `waitFor` / `waitForGone` / `waitForText` / `expectVisible`。
+
+### 6.2 可见性等待与动画稳定（避开 `waitFor` 误判与固定 sleep）
+
+- **区分 `waitFor` 与 `waitForVisible`**：`waitFor` **只检查元素是否在 DOM 中**，不管 `display:none`、`opacity:0` 或父层关闭态。常驻挂载在页面里、靠 class 切换开合的浮层（如 `.ed-ph` 关闭时仍在 DOM 内），直接用 `waitFor(".ed-ph")` 在关闭态也会立刻通过，随后点击超时。打开弹层/切屏后请使用 `waitForVisible`（会递归校验自身与全部祖先可见），或直接等待打开态根类（如 `.ed-layer--phone`）。
+- **动画/过渡收尾用 `waitForStable`**：面对淡入、微注、抽屉滑入（如 0.34s–0.4s 过渡），不要写固定延时或塞临时 class；点击触发后直接接 `{ "waitForStable": ".target-panel" }`，runner 会等待所有**有限时** CSS 动画/过渡完成且几何/`opacity` 稳定后再继续断言，同时自动忽略无限呼吸/脉冲动画。
+- **淡出/关闭用 `waitForGone`**：等节点移除或自身/祖先变为不可见。
+
+### 6.3 内容独立性原则（防脆弱测试）
+
+- UI 测试应断言**结构与行为契约**，不要把易变的内容文案或精确数量写死在计划里：
+  - 测字段/控件 `id` 或稳定语义 class、控件点击/输入后状态或属性值切换；
+  - 对文本只断言非空（`expectText: ""` 不带 `eq`，或匹配简短状态词/正则）而非整段说明原文；
+  - 对内容驱动的列表/选项数量优先使用 `expectCount: 1, gte: 1`（或只断言核心锚点存在），避免文案增删一条选项就导致回归失败。
 
 ## 7. 失败排查
 
 | 现象 | 检查 |
 | --- | --- |
-| `phase: "url"` | 先打开一次 `/mmd/`，或传 `baseUrl`，或设 `DSH_WEB_URL` |
+| `phase: "url"` | 先打开一次 `/mmd/`，或传 `baseUrl`，或设 `DSH_WEB_URL`；勿复用旧进程端口 |
 | `phase: "browser"` | 没装 Edge/Chrome/Chromium，或路径不对；用 `browserPath` / `MMD_BROWSER_PATH` |
 | `setup` 失败提到 Node 22 | 升级 Node；插件其余功能不需要 22 |
 | `phase: "preview"` | 先按 `problems` 修构建，再跑测试 |
-| 等元素超时 | 选择器是否在当前层级；是否先点了页签/抽屉；是否要等 `html.mmd-preview-ready` |
-| 点击没反应 | 元素是否被遮挡、尺寸是否为 0；换父级按钮或滚动容器；用 `expectVisible` 先确认 |
-| 截图空白 | 页面没加载完、CDP 截到了切换中的页面；先等根节点；失败图保留为 `failure.png` |
-| 控制台 error 导致失败 | 先看 `console.errors`；若是第三方图床报错，评估是否与本卡行为无关，再用 `failOnConsoleError:false` 临时隔离 |
+| 等元素超时 | 报错若附带「页面存在相近选择器」，先核对下划线/连字符拼写；否则检查是否需先切页签/抽屉或改用 `waitForVisible` |
+| 点击没反应 | 元素是否处于淡入过渡中（先 `waitForStable`）或祖先不可见；`click` 已内置等待可见，若超时请检查对应状态类 |
+| `expectValue` 报非表单控件提示 | 目标是 `<span>`/`<div>` 等展示节点，改用 `expectText` |
+| 截图空白 | 页面没加载完、CDP 截到了切换中的页面；先等 `waitForVisible` / `waitForStable`；每步失败图保留在 `.mmd/test/latest/failure-step-<N>.png` |
+| 控制台 error 导致失败 | 先看 `consoleErrors`；若是第三方图床报错，评估是否与本卡行为无关，再用 `failOnConsoleError:false` 临时隔离 |
 | 预览 401 | 先访问 `/mmd/` 取 Cookie；不要直接开预览地址 |
 
 ## 8. 边界

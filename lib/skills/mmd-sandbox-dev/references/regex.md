@@ -97,7 +97,7 @@ replaceString: <script>(function(){ if(window.__MYCARD__) return; window.__MYCAR
 
 ## 4. 拆条与编辑工具
 
-- **单条 18000 余量**：`replaceString` 超过 18000 UTF-16 即按完整 IIFE 或完整 CSS 规则边界拆条，不从函数中间截断。
+- **单条 18000 余量与工具面**：`replaceString` 超过 18000 UTF-16 即按完整 IIFE 或完整 CSS 规则边界拆条，不从函数中间截断。`mmd_project(action="rules"|"rule"|"patch_rule"|"put_rule")` 直接返回 `limit: 18000` 与 `remaining`（UTF-16 余量）；`mmd_build` / `mmd_check` 默认返回 `ruleSizes`（含 `max`、`nearLimit` 列表及 Top 10 条大小与余量，传 `verbose=true` 返回全量明细；即使因超 18000 构建失败也会返回项目规则大小）。
 - **规则编辑工具**：优先用 `mmd_project`（避免手改 JSON 转义）：
   - `put_rule`：新增或更新规则；`external=true` 自动外置到 `src/rules/`；支持 `index` / `before` / `after` 确定性排序；写前执行 V8 语法编译校验（拒绝语法错误与 `<script type="module">`）。
   - `patch_rule` / `delete_rule`：局部修补或删除规则。
@@ -127,7 +127,8 @@ mmd_project(action="test_rule", slug="rainy-store", name="rain-options", text="<
 | --- | --- |
 | `rule-dead` | 会产出可见内容但触发串无处命中 |
 | `rule-script-syntax` | V8 编译 `<script>` 失败（带规则名与行号）或使用了 `<script type="module">` |
-| `rule-size` | 单条 `replaceString` 或模块超限 |
+| `rule-size` | 单条 `replaceString` 或模块超限（`mmd_build`/`mmd_check` 同步返回 `ruleSizes`） |
+| `statusbar-token-unmatched` | `statusbar` 中的 `{{...}}` 标记没有任何规则匹配（会原样露在功能栏） |
 | `host-css-*` | `[data-host]` 宿主换肤平铺 CSS 违规 |
 | `rule-problem` | 其他规则结构、正则或白名单错误 |
 

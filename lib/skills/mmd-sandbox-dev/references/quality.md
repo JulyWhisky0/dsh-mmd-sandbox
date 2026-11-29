@@ -1,4 +1,4 @@
-# 构建、验收与证据分级
+# 构建与验收
 
 构建、静态门禁、隔离预览全部通过，有可见交互时再跑浏览器 UI 测试，才算完成交付。
 
@@ -12,8 +12,8 @@ mmd_check(slug, build=true)                 # 私有卡
 mmd_check(slug, build=true, publish=true)   # 公开发布卡
 ```
 
-- **构建（`mmd_build`）**：产物输出在 `.mmd/`（`persona.txt`、`worldbook.json`、`regex.json`）。先读 `ok`（不要用 exit code 或文件 mtime 代替 `ok`），再看 `problems`（按 `origin` + `code` 分支）、`scriptErrors`、`ruleCounts` 与 `ruleDiff`。`ok=false` 时 fail-closed 不写入新产物、旧产物原样保留，完整日志见 `.mmd/build.log`。
-- **静态门禁（`mmd_check`）**：要求 **0 error**，统一检验平台长度与 6 键白名单、世界书与内容库、资产地址、`validate.py`、V8 脚本编译、`[data-host]` 平铺 CSS，以及（`publish=true` 时）公开发布门槛与合规红线。
+- **构建（`mmd_build`）**：产物输出在 `.mmd/`（`persona.txt`、`worldbook.json`、`regex.json`）。先读 `ok`（不要用 exit code 或文件 mtime 代替 `ok`），再看 `problems`（按 `origin` + `code` 分支）、`scriptErrors`、`ruleCounts`、`ruleSizes`（18,000 上限余量与 `nearLimit`）与 `ruleDiff`。`ok=false` 时 fail-closed 不写入新产物、旧产物原样保留，完整日志见 `.mmd/build.log`。
+- **静态门禁（`mmd_check`）**：要求 **0 error**，统一检验平台长度与 6 键白名单、世界书与内容库、资产地址、`validate.py`、V8 脚本编译、`[data-host]` 平铺 CSS、`statusbar` token 与 `views`/`inject` 一致性，以及（`publish=true` 时）公开发布门槛与合规红线。
 - **WARN 核查**：`build` 与 `check` 的 WARN 数量应一致，逐条核对死规则（`rule-dead`）、裸字面量匹配式与世界书标题超 20 字。仅当触发串确由模型运行时产出时才在 `sceneRules` 标注 `dynamicTrigger`，切勿误标掩盖真死规则。
 - **规则数报告口径**：统一写成「`规则数 N / 130（项目 P / SBK 运行时 R）`」（取 `ruleCounts { total, project, runtime }`；`mmd_project(action="rules")` 只列项目 P 条）。
 
@@ -60,7 +60,7 @@ host.appendChild(window.__CARD__.renderPane())   // 替换为当前项目组件�
 - `.mmd/` 交付产物均为本次构建最新结果。
 - 人设 `<输出格式>`、开场白首条示例块、规则匹配式与 SBK `schema` 完全对齐。
 - 有可见交互的卡已跑 `mmd_ui_test` 且 `ok=true`、关键点击链路有断言、`.mmd/test/` 不进 git。
-- 交付说明写清：① 新建卡且首次保存前选「使用新版」；② 所选导入路线与封面手传提醒；③ 公开卡附带 `mmd_publish(action="check")` 的 `sheet` 清单；④ 标明下方 E1–E5 实际最高证据等级及未验证项。
+- 交付说明写清：① 新建卡且首次保存前选「使用新版」；② 所选导入路线与封面手传提醒；③ 公开卡附带 `mmd_publish(action="check")` 的 `sheet` 清单。
 
 ---
 
@@ -68,29 +68,13 @@ host.appendChild(window.__CARD__.renderPane())   // 替换为当前项目组件�
 
 UI 测试专属故障（缺浏览器、Node 版本、选择器超时等）见 [testing.md](testing.md) §7。
 
-| 现象 | 原因 | 处理 |
-| --- | --- | --- |
-| 构建失败（`ok=false`） | 配置字段缺失/拼写错、单条超 18000、资源引用缺失 | 读 `problems`，按 `origin` + `code` 逐条修 |
-| 构建失败且 `scriptErrors` 非空 | 某条规则 `<script>` 语法错或用了 `type="module"` | 用 `mmd_project(action="rule")` 读出，修完 `patch_rule` 再构建 |
-| `validate.py` 报 ERROR | 6 键白名单、id 非负、字段超限、重复/空串匹配式 | 按报错修规则或配置 |
-| 预览空白或返回 409 | 尚未构建或本次构建失败 | 先跑 `mmd_build` 确保 `ok=true` 再预览 |
-| 页面样式错乱 | 缺 `.sbk-snap` 重置类或多条 `<style>` 互相覆盖 | 补基类，给自定义类加卡专属前缀 |
-| 状态面板不出现 | 缺外壳规则（`mmd-snap`）或 `modes.status` 未开 | 补齐外壳规则并确认 `modes.status=true` |
-| 按钮点击无反应 | 事件绑在顶层未进 `message:mount` 或被关闭态遮罩挡住 | 搬进事件回调并给关闭态浮层加 `pointer-events:none` |
-| 状态块/中文标记匹配不到 | 模型吐的格式与规则不一致、误包反引号，或自研脚本绕过规则直读被剥壳的 `textContent` | 对齐 `<输出格式>` 与 `mmd-snap` 匹配式、去反引号；绕过规则直读 `textContent` 且无 `[键=值]` 兜底时改用方括号信封（[platform-ui.md](platform-ui.md) §2.1） |
-
----
-
-## 5. 证据分级与诚实交付口径
-
-交付说明必须按实际执行的最高等级如实标注，**严禁把 E2 / E3 说成 E4 / E5**：
-
-| 等级 | 含义 | 允许表述 |
-| --- | --- | --- |
-| **E1** | 三产物已落盘 `.mmd/` | 已生成 |
-| **E2** | `mmd_check(build=true)` 0 error（公开卡含 `publish=true`） | 静态检查通过 |
-| **E3** | `mmd_preview` 检查页面 + 有交互时 `mmd_ui_test` `ok=true` | 本地预览 / UI 测试通过 |
-| **E4** | 在真实 MMD 新版聊天页导入并通过 `?sdkDebug=1` 验证事件、渲染与交互 | 真站验证通过 |
-| **E5** | 在实体移动设备多轮对话并验证跨设备 `sdk.save` 持久化 | 实机验证通过 |
-
-- 未执行的层级必须明确写「未验证」及原因（例如：本地预览的 `localStorage` 为内存 shim，未上真站验证跨设备 `sdk.save` 持久化）。
+| 现象                      | 原因                                               | 处理                                                                                                                  |
+| ----------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| 构建失败（`ok=false`）        | 配置字段缺失/拼写错、单条超 18000、资源引用缺失                      | 读 `problems`，按 `origin` + `code` 逐条修                                                                                |
+| 构建失败且 `scriptErrors` 非空 | 某条规则 `<script>` 语法错或用了 `type="module"`           | 用 `mmd_project(action="rule")` 读出，修完 `patch_rule` 再构建                                                               |
+| `validate.py` 报 ERROR   | 6 键白名单、id 非负、字段超限、重复/空串匹配式                       | 按报错修规则或配置                                                                                                           |
+| 预览空白或返回 409             | 尚未构建或本次构建失败                                      | 先跑 `mmd_build` 确保 `ok=true` 再预览                                                                                     |
+| 页面样式错乱                  | 缺 `.sbk-snap` 重置类或多条 `<style>` 互相覆盖              | 补基类，给自定义类加卡专属前缀                                                                                                     |
+| 状态面板不出现                 | 缺外壳规则（`mmd-snap`）或 `modes.status` 未开             | 补齐外壳规则并确认 `modes.status=true`                                                                                       |
+| 按钮点击无反应                 | 事件绑在顶层未进 `message:mount` 或被关闭态遮罩挡住               | 搬进事件回调并给关闭态浮层加 `pointer-events:none`                                                                                |
+| 状态块/中文标记匹配不到            | 模型吐的格式与规则不一致、误包反引号，或自研脚本绕过规则直读被剥壳的 `textContent` | 对齐 `<输出格式>` 与 `mmd-snap` 匹配式、去反引号；绕过规则直读 `textContent` 且无 `[键=值]` 兜底时改用方括号信封（[platform-ui.md](platform-ui.md) §2.1） |

@@ -9,22 +9,22 @@ description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒
 
 ## 0. 任务路由（单任务单篇，按需读取）
 
-| 当前任务 | 先调用什么 | 只读哪一篇 |
-| --- | --- | --- |
-| 从零做一张新卡 | `mmd_init` | 本文 §2 |
-| 改一张已有卡 | `mmd_project(action="inspect")` | 本文 §3 |
-| 策划题材、首页卖点、写人设、开场白与开场选项 | `mmd_project(action="read")` | `references/creation.md`（策划与预算 §1–§4；人设与开场白 §5–§6） |
-| 公开发布、选 53 官方分区、敏感分区与合规 | `mmd_publish(action="catalog")` | `references/compliance.md` |
-| 写世界书、控常驻固定传输预算 | `mmd_worldbook(action="summary")` | `references/worldbook.md` |
-| 用 SBK 3.0 配状态栏、选项栏、主题与 11 组件 | 先读 `sbk.config.json` | `references/sbk.md`（模块与协议 §1–§2；字段契约 §4–§5） |
-| 脱离 SBK 自研界面（全屏 AVG / 舞台 / 音频 / 3D） | 切 `statusRenderer="custom"` | `references/custom-ui.md` |
-| 查入口、脚本执行约束、事件时序、34 SDK、存档与状态变量 | — | `references/platform.md` |
-| 查 DOM、62 净化白名单、协议剥壳、CSS、21 `[data-host]` 换肤与 CSP | 换肤先跑 `mmd_host_style(action="catalog")` | `references/platform-ui.md` |
-| 写/改场景规则、查 6 键上限与正则引擎、外置 `@file:`、试跑 | `mmd_project(action="rules")` | `references/regex.md` |
-| 登记图片/音频/视频、资产组、`{{asset*}}` | `mmd_asset(action="list")` | `references/artwork.md` |
-| 建 Schema 内容库、记录表单与视图注入 | 先判断是否真需结构化复用 | `references/content.md` |
-| 构建、静态门禁、预览调试、双路线交付与 E1–E5 验收 | `mmd_check(build=true)` | `references/quality.md` |
-| 编写/运行本机 Chromium CDP 浏览器 UI 测试 | `mmd_ui_test` | `references/testing.md` |
+| 当前任务                                             | 先调用什么                                   | 只读哪一篇                                              |
+| ------------------------------------------------ | --------------------------------------- | -------------------------------------------------- |
+| 从零做一张新卡                                          | `mmd_init`                              | 本文 §2                                              |
+| 改一张已有卡                                           | `mmd_project(action="inspect")`         | 本文 §3                                              |
+| 策划题材、首页卖点、写人设、开场白与开场选项                           | `mmd_project(action="read")`            | `references/creation.md`（策划与预算 §1–§4；人设与开场白 §5–§6） |
+| 公开发布、选 53 官方分区、敏感分区与合规                           | `mmd_publish(action="catalog")`         | `references/compliance.md`                         |
+| 写世界书、控常驻固定传输预算                                   | `mmd_worldbook(action="summary")`       | `references/worldbook.md`                          |
+| 用 SBK 3.0 配状态栏、选项栏、主题与 11 组件                     | 先读 `sbk.config.json`                    | `references/sbk.md`（模块与协议 §1–§2；字段契约 §4–§5）        |
+| 脱离 SBK 自研界面（全屏 AVG / 舞台 / 音频 / 3D）               | 切 `statusRenderer="custom"`             | `references/custom-ui.md`                          |
+| 查入口、脚本执行约束、事件时序、34 SDK、存档与状态变量                   | —                                       | `references/platform.md`                           |
+| 查 DOM、62 净化白名单、协议剥壳、CSS、21 `[data-host]` 换肤与 CSP | 换肤先跑 `mmd_host_style(action="catalog")` | `references/platform-ui.md`                        |
+| 写/改场景规则、查 6 键上限与正则引擎、外置 `@file:`、试跑              | `mmd_project(action="rules")`           | `references/regex.md`                              |
+| 登记图片/音频/视频、资产组、`{{asset*}}`                      | `mmd_asset(action="list")`              | `references/artwork.md`                            |
+| 建 Schema 内容库、记录表单与视图注入                           | 先判断是否真需结构化复用                            | `references/content.md`                            |
+| 构建、静态门禁、预览调试、双路线交付与交付验收                         | `mmd_check(build=true)`                 | `references/quality.md`                            |
+| 编写/运行本机 Chromium CDP 浏览器 UI 测试                   | `mmd_ui_test`                           | `references/testing.md`                            |
 
 > 已有项目永远先 `inspect`：字数、规则数、资产数、运行时模块与 `built` 状态以实际返回为准。
 
@@ -57,7 +57,7 @@ projects/<slug>/
 
 1. **脚手架**：`mmd_init(slug="...", name="...", title="...", summary="...", accent="...")`（slug 仅小写字母/数字/连字符，已存在不覆盖）。
 2. **选界面路线**：
-   - **纯文字卡**：`modes.status=false`、`modes.chrome=false`、`statusbar=""`，删 `mmd-snap` 规则及状态示例块（留 1 条无状态出口 WARN 可忽略）。
+   - **纯文字卡**：`modes.status=false`、`modes.chrome=false`、`statusbar=""`，设 `"protocolTag": null` 并删 `mmd-snap` 规则及状态示例块（0 警告构建）。
    - **SBK 3.0 声明式**（推荐首选）：保持 `"assets": "auto"`，直接按 `references/sbk.md` 配置 `schema`/`choices`/`components`/`presets` 及可选 `mmd_host_style`。
    - **脱离模板自研**：`statusRenderer="custom"` + `modes.status=false`，按 `references/custom-ui.md` 编写独立规则。
 3. **策划与合规**：先定发布形态、NSFW/SFW、官方分区与敏感分区、首页卖点与字数预算（`references/creation.md` §1–§4、`references/compliance.md`）。
@@ -71,7 +71,7 @@ projects/<slug>/
    - `mmd_ui_test(slug)` → 有可见交互时写 `src/tests/ui.json` 跑真浏览器断言。
 8. **交付说明**：
    - 拆分三产物在 `.mmd/`（`persona.txt` / `worldbook.json` / `regex.json`）；整卡导入运行 `mmd_export(slug)` 得 `.mmd/card-v2.json` 与 `.mmd/card-v2.png`。
-   - 交付必须写清：① 新建卡首次保存前选「使用新版」聊天页；② 导入路线（v2 整卡或分离式手贴人设；`card-v2.png` 不会自动应用为平台封面，需在平台手动上传）；③ 公开卡附 `mmd_publish(action="check")` 的 `sheet`；④ 按 `references/quality.md` §5 标注 **E1–E5 证据等级**，未上真站/实机须明写「未验证」。
+   - 交付必须写清：① 新建卡首次保存前选「使用新版」聊天页；② 导入路线（v2 整卡或分离式手贴人设；`card-v2.png` 不会自动应用为平台封面，需在平台手动上传）；③ 公开卡附 `mmd_publish(action="check")` 的 `sheet`；④ 未上真站/实机验证的部分须明写「未验证」（本地预览的内存 storage shim 不能证明真站或跨设备持久化）。
 
 ---
 
@@ -88,30 +88,17 @@ projects/<slug>/
 
 > **统一返回协议**：所有工具默认返回**单行紧凑 JSON**，省略长日志、全量 checks 明细、53 分区目录、`data:` 正文等大载荷；需要完整明细时显式传 `verbose: true`（`test_rule` 为 `includeReplaced: true`）。领域失败统一返回 `{ ok: false, tool, code, message, problems?, hint? }`（参数 schema 错误直接抛出）。
 
-| 工具 | 动作（`action`） | 核心职责 |
-| --- | --- | --- |
-| `mmd_init` | — | 创建标准项目骨架（已存在不覆盖） |
-| `mmd_project` | `list` / `inspect` / `read` / `write` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule` | 项目摘要、分页读（`persona`/`beginning`/`worldbook`/`publish`/`sbk_config`/`content`）、写正文、规则读写试跑与排序（`index`/`before`/`after`） |
-| `mmd_build` | — | 构建三产物，返回 `ok`/`problems`/`ruleCounts`/`ruleDiff`（`diff=true` 展明细） |
-| `mmd_check` | — | 静态门禁（`build=true` 先重建；`publish=true` 验公开合规） |
-| `mmd_preview` | — | 生成隔离预览页（构建失败回 409 不复用旧预览；内置 21 `[data-host]` 夹具） |
-| `mmd_ui_test` | — | 本机 Chromium CDP 浏览器测试（默认 `src/tests/ui.json` 否则 smoke） |
-| `mmd_content` | `summary` / `schema_get` / `schema_set` / `record_list` / `record_get` / `record_put` / `record_delete` / `record_move` / `singleton_get` / `singleton_put` / `singleton_patch` / `validate` | Schema 内容库事务配置、分页过滤排序、Merge Patch / JSON Pointer 与 `dryRun` |
-| `mmd_worldbook` | `summary` / `get` / `put` / `put_many` / `delete` / `keys` / `lint` | 世界书读写、原子批量导入、`constantChars` 预算统计与关键词启发式检查 |
-| `mmd_asset` | `list` / `group` / `put` / `put_many` / `delete` / `groups_set` / `rule` | 资产过滤分组、批量建组与按需生成 `{{art:名}}` 候选规则 |
-| `mmd_publish` | `catalog` / `get` / `set` / `check` | 发布信息、53 官方分区目录、公开合规检查与 `sheet` 清单 |
-| `mmd_export` | — | 打包标准 Character Card V2（`.mmd/card-v2.json` 与 `.mmd/card-v2.png`） |
-| `mmd_host_style` | `catalog` / `get` / `scaffold` / `set` / `validate` | 管理 `src/styles/*.css` 21 个开放 `[data-host]` 平铺换肤与校验 |
-
----
-
-## 5. 全局红线（不可违反）
-
-1. **新版入口**：`chatVersion: 1`，且新建卡首次保存前必须选「使用新版」聊天页。
-2. **真源边界**：只改项目 `src/`，绝不手改 `.mmd/`，不提交构建产物与 `.mmd/test/` 截图，不翻看插件源码。
-3. **角色与指代**：角色写真名、玩家只用 `{{user}}`；禁 `{{char}}` / `$#char#$` / `$#user#$`；绝不因本地预览字面显示 `{{user}}` 而改成「你」。
-4. **资产与封面**：资产只存 `src/artwork.json`（`http(s)://` 或 `data:` URL），拒本地/盘符路径；未经用户要求，绝不用脚本自绘纯文字海报当作 `src/cover.png`。
-5. **脚本与净化**：顶层不碰 DOM、`sdk.on` 不进 `mount` 回调、跨规则共享状态挂 `window.<命名空间>`、脚本带幂等哨兵；禁自写 `data-*` / `aria-*` / `role`，SVG 内禁 `on*`，禁反引号包真渲染 HTML 或协议块。
-6. **协议标记**：SBK 3.0 推荐 XML `<状态>…</状态>` + `[键=值]`（兼容 `[状态]…[/状态]` + `键: 值`），同块不混用。
-7. **规则与宿主 CSS**：`findRegex` 用 `/pattern/flags`、不匹配空串、不重复；单条 `replaceString` 按 18000 留余量、总数 ≤130；`[data-host]` 仅限 21 开放根平铺 CSS，禁 `url()`、原生嵌套、`:has()` 与裸父页选择器；视图 `.mjs` 与 UI 测试计划只运行本项目文件。
-8. **诚实交付**：严守 E1–E5 证据分级（`references/quality.md` §5），本地预览的内存 storage shim 不能当作真站/跨设备持久化证据。
+| 工具               | 动作（`action`）                                                                                                                                                                                 | 核心职责                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `mmd_init`       | —                                                                                                                                                                                            | 创建标准项目骨架（已存在不覆盖）                                                                                                     |
+| `mmd_project`    | `list` / `inspect` / `read` / `write` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule`                                                                           | 项目摘要、分页读（`persona`/`beginning`/`worldbook`/`publish`/`sbk_config`/`content`）、写正文、规则读写试跑与排序（`index`/`before`/`after`） |
+| `mmd_build`      | —                                                                                                                                                                                            | 构建三产物，返回 `ok`/`problems`/`ruleCounts`/`ruleSizes`（18k 余量）/`ruleDiff`（`diff=true` 展明细）                                                    |
+| `mmd_check`      | —                                                                                                                                                                                            | 静态门禁（`build=true` 先重建；`publish=true` 验公开合规；含 `ruleSizes` 与一致性告警）                                                                          |
+| `mmd_preview`    | —                                                                                                                                                                                            | 生成隔离预览页（构建失败回 409 不复用旧预览；内置 21 `[data-host]` 夹具）                                                                     |
+| `mmd_ui_test`    | —                                                                                                                                                                                            | 本机 Chromium CDP 浏览器测试（默认 `src/tests/ui.json` 否则 smoke，输出到 `.mmd/test/latest/`）                                                               |
+| `mmd_content`    | `summary` / `schema_get` / `schema_set` / `record_list` / `record_get` / `record_put` / `record_delete` / `record_move` / `singleton_get` / `singleton_put` / `singleton_patch` / `validate` | Schema 内容库事务配置、分页过滤排序、Merge Patch / JSON Pointer 与 `dryRun`                                                          |
+| `mmd_worldbook`  | `summary` / `get` / `put` / `put_many` / `delete` / `keys` / `lint`                                                                                                                          | 世界书读写、原子批量导入、`constantChars` 预算统计与关键词启发式检查                                                                           |
+| `mmd_asset`      | `list` / `group` / `put` / `put_many` / `delete` / `groups_set` / `rule`                                                                                                                     | 资产过滤分组、批量建组与按需生成 `{{art:名}}` 候选规则                                                                                    |
+| `mmd_publish`    | `catalog` / `get` / `set` / `check`                                                                                                                                                          | 发布信息、53 官方分区目录、公开合规检查与 `sheet` 清单                                                                                    |
+| `mmd_export`     | —                                                                                                                                                                                            | 打包标准 Character Card V2（`.mmd/card-v2.json` 与 `.mmd/card-v2.png`）                                                     |
+| `mmd_host_style` | `catalog` / `get` / `scaffold` / `set` / `validate`                                                                                                                                          | 管理 `src/styles/*.css` 21 个开放 `[data-host]` 平铺换肤与校验                                                                   |

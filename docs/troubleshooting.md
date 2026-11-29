@@ -36,10 +36,12 @@
 | --- | --- |
 | `rules` / `rule-script-syntax` | 某条规则的 `<script>` 语法错误，或使用了 `<script type="module">`（平台仅按经典脚本执行，不支持 `import`/`export`）。用 `mmd_project(action="rule")` 定位修改。 |
 | `rules` / `rule-dead` | 可见规则的触发串未出现在开场白、状态栏或前序规则输出中。若确为模型运行期吐出的标记，在 `sceneRules` 对应项加 `"dynamicTrigger": "<标记>"` 仅抑制该条 WARN。 |
+| `rules` / `statusbar-token-unmatched` | `statusbar` 中的 `{{...}}` 标记没有任何规则匹配，功能栏会原样露出占位符；补充对应规则或从 `statusbar` 移除。 |
+| `sbk` / `双模一致性`（`protocolTag` 未命中） | 若自研卡或纯文字卡不使用 `<状态>` 协议块，在 `modes.status=false`、`modes.pinned=false` 下设 `"protocolTag": null` 即可消除告警。 |
 | `rules` / `host-css-*` | `[data-host]` 宿主换肤 CSS 触发过滤门禁（非开放根、含 `url()`、原生嵌套、`:has()` 或裸父页选择器）。用 `mmd_host_style(action="validate")` 定位行号修复。 |
 | `assets` / `asset-json-invalid` | `src/artwork.json` JSON 损坏。构建已终止且保留旧产物，修复 JSON 后重跑。 |
 | `assets` / `asset-ref` / `asset-problem` | `@资产名` 或 `{{asset:名}}` 指向不存在的资产，或资产组配置非法。 |
-| `schema` / `content-schema`、`content` / `content` | 内容库 schema 或数据校验失败。 |
+| `schema` / `content-schema`、`content` / `content` | 内容库 schema 或数据校验失败（`content-view-unused` 表示 `views` 未被 `inject` 引用，`content-inject-duplicate` 表示同一规则被多条 `inject` 覆盖）。 |
 | `project` / `worldbook-content-size` | 世界书单条正文超过 3000 字符，拆条处理。 |
 | `project` / `publish-transmission` / `publish-beginning` | 开启 `publish=true` 时，固定传输字符不在 2000–15000 范围或开场白不足 200 字。 |
 | `runtime` / `runtime-version` | `.mmd/sbk-runtime.json` 记录的插件版本与当前不一致，重新运行 `mmd_build` 即可对齐。 |
@@ -57,6 +59,9 @@
 
 ### `schema_set` 返回 `ok: false` / `written: false`
 - 保存 schema 前会用现有 `content.json` 试校验；不兼容时不落盘任何文件并返回 `dataProblems`。先调整数据或 schema，再重新提交。
+
+### 修改视图共享模块后构建结果没变
+- 静态 `import './shared.mjs'` 会被 Node ESM 模块缓存锁住；请改用 `await helpers.import('./shared.mjs')` 按内容摘要失效缓存（公共文件放 `src/views/` 且不写进 `schema.views`，否则会报 `content-view-unused`）。
 
 ### 内容库 / 资产保存失败
 - 内容数据包含未知字段、缺失 `ref` 目标、集合非空时 `primary` 不恰好为 1 条、或 `@资产名` 不存在于 `artwork.json` 时会拒绝保存。
@@ -83,7 +88,8 @@
 - `phase: "browser"`：本机未探测到 Edge / Chrome / Chromium，请安装或通过 `browserPath` / `MMD_BROWSER_PATH` 指定路径。
 - `phase: "url"`：缺少工作台地址；先打开一次 `/mmd/`，或显式传 `baseUrl` / 配置 `DSH_WEB_URL`。
 - 提示需要 Node 22：升级运行 DSH 的 Node 版本至 22+（依赖全局 `WebSocket`）。
-- 等元素超时：先等 `html.mmd-preview-ready` 和 `.mmd-preview-root`，不要依赖固定延时；确认选择器与当前项目源码一致。
+- 等元素超时：先等 `html.mmd-preview-ready` 和 `.mmd-preview-root`，不要依赖固定延时；已挂载但隐藏的弹层改用 `waitForVisible` / `waitForStable`；报错若附带相近选择器提示请先核对拼写。
+- 失败截图：每步失败按 `failure-step-<N>.png` 保存在 `.mmd/test/latest/` 下，不会互相覆盖。
 
 ---
 

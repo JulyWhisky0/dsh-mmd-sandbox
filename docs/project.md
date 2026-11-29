@@ -70,9 +70,10 @@ projects/<slug>/
 
 ## UI 测试
 
-`mmd_ui_test` 读取项目里的 `src/tests/*.json`（默认 `src/tests/ui.json`），在预览页上执行数据驱动步骤，输出到 `.mmd/test/<时间戳>/`（截图、失败图）。计划示例、步骤表与选择器约定见 [skill 的 testing.md](../lib/skills/mmd-sandbox-dev/references/testing.md)。
+`mmd_ui_test` 读取项目里的 `src/tests/*.json`（默认 `src/tests/ui.json`），在预览页上执行数据驱动步骤，输出到 `.mmd/test/<时间戳>/`，并在每次运行后同步镜像到稳定别名目录 `.mmd/test/latest/`（返回 `latestDir`）。计划示例、步骤表与选择器约定见 [skill 的 testing.md](../lib/skills/mmd-sandbox-dev/references/testing.md)。
 
 - 测试计划是项目数据，走工作台文件白名单与原子写；不参与构建，不进入 persona / worldbook / regex 三产物。
+- 支持 `waitForVisible`（校验自身及祖先可见）、`waitForStable`（等待有限时动画/过渡收尾）、`waitForGone`、`expectText` / `expectValue`（非表单控件报 `expectText` 提示），超时自动给出相近选择器拼写建议；多步失败截图按 `failure-step-<N>.png` 保存不互相覆盖。
 - 没有 `src/tests/ui.json` 时跑内置 smoke：等预览根节点、确认唯一、截一张图。
 - 运行需要 Node.js ≥22（全局 `WebSocket`）和本机 Edge / Chrome / Chromium；工具用临时 profile，正常结束会删除。
 - `plan.unsafe=true` 才允许 `evaluate`；`open` 与 `evaluate` 能操作被测页面，只运行本项目自己的计划。
@@ -99,7 +100,7 @@ projects/<slug>/
 
 - `level` 只有 `error` / `warning`。
 - `origin` 固定枚举：`project`（人设 / 开场白 / 世界书 / 公开字数门槛）、`publish`（标题 / 简介 / 分区 / SFW 冲突 / 合规扫描）、`schema`（内容库结构）、`content`（内容数据与视图）、`assets`（资产表与资产组）、`rules`（场景规则、脚本语法与 `[data-host]` 宿主 CSS 校验）、`sbk`（SBK 配置与运行时装配）、`build`（构建器与产物）、`runtime`（卡内运行时版本）、`preview`（预览）。
-- `code` 至少覆盖 `rule-dead`、`rule-script-syntax`、`rule-size`、`host-css-root`、`host-css-url`、`host-css-nesting`、`host-css-has`、`host-css-bare-selector`、`publish-*`、`asset-problem`、`content-problem`、`sbk-problem`、`build-problem`、`build-failed`、`asset-json-invalid`、`runtime-version`；自动化按 `origin + code` 分支，不匹配中文文案。
+- `code` 至少覆盖 `rule-dead`、`rule-script-syntax`、`rule-size`、`statusbar-token-unmatched`、`host-css-root`、`host-css-url`、`host-css-nesting`、`host-css-has`、`host-css-bare-selector`、`publish-*`、`asset-problem`、`content-problem`、`content-view-unused`、`content-inject-duplicate`、`sbk-problem`、`build-problem`、`build-failed`、`asset-json-invalid`、`runtime-version`；自动化按 `origin + code` 分支，不匹配中文文案。
 - `rule` / `line` 仅在能定位时出现；`message` 保留可读文案，用于展示。
 
 构建器日志里的 `WARNING` 与 `ERROR` 都会被解析；规则名、资产名等会被归到对应 `origin`。构建器只给了数量而没给逐条文案时，会出现一条 `build-problem`，message 为「构建器报告 N 条错误（见 build.log）」，不会静默。
@@ -140,7 +141,7 @@ projects/<slug>/
 - 单条规则 replaceString ≤ 20000 字符（构建默认按 18000 留余量）
 - 规则总数 ≤ 130
 
-规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则。
+规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则（含 `limit: 18000` 与 `remaining` 余量）；`mmd_build` 与 `mmd_check` 返回 `ruleSizes`（含 `limit`、`max`、`nearLimit` 及 Top 10 / 全量 `rules`）。
 
 sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。错误码说明见 [troubleshooting.md](troubleshooting.md#如何阅读-problems)。
 
@@ -149,7 +150,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 `src/sbk/` 在建卡时从插件复制，之后由卡自己保存；构建只补缺失文件，不覆盖已有文件。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
 
 - `assets`：模块文件名数组，或字符串 `"auto"`。数组的装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`；`"auto"` 按 `modes`（`status` / `chrome` / `pinned` / `choices`）、`statusRenderer` 与声明式 `components`（`codex` / `map` / `inject` / `feedback` / `stage` / `bubble`）自动推导入口模块再补闭包（status → protocol/hud/hud-render，pinned → protocol，chrome → theme-panel/ui-dock，choices → ui-choices/ui-feedback，components.* → 对应模块）。仍按固定顺序输出；省略时全量 21 个模块。新项目模板默认 `"assets": "auto"`，写错模块名或运行时缺文件会在构建期报 ERROR。
-- `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。
+- `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。若自研卡或纯文字卡完全不使用文本状态协议块，可在 `modes.status=false` 且 `modes.pinned=false` 时显式设 `"protocolTag": null` 跳过该检查并省略 `SBK.boot` 的 `protocolTag` 字段。
 - `hostStyles`：相对 `src/` 的 `[data-host]` 平铺 CSS 路径数组（如 `["styles/host.css"]`），由 `mmd_host_style` 管理并在构建期独立编译为 `sbk-host-css`。
 
 构建返回 `runtime`，同时写到 `.mmd/sbk-runtime.json`：
@@ -204,7 +205,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 - `default` 必须在组内；省略或失效时读取结果取组内第一项。
 - `mmd_asset action=group groupBy=group` 先套用 type/tag/keyword 过滤，再按组返回，过滤后空组省略；`default` 返回资产摘要或 null。
 - `mmd_asset action=groups_set` 只覆盖 `groups`，资产 `items` 原样写回；`saveArtwork` 显式传 `groups` 时严格校验，省略时保留现有组并过滤已删资产与空组，传 `[]` 清空。
-- 视图用 `helpers.assetGroup(key)` 取 `{ key, label, items, default }`；组不存在直接报错。
+- 视图用 `helpers.assetGroup(key)` 取 `{ key, label, items, default }`（组不存在直接报错），或用 `helpers.assetGroup(key, { optional: true })` / `helpers.assetGroupOptional(key)` 在组未就绪时安全回退空组 `{ key, label: key, items: [], default: null }`。
 
 资产地址只接受 `http(s)://` 外链或 data URL；项目不保存 `assets/` 本地文件。
 
@@ -223,7 +224,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 
 - `src/content.schema.json`：类型、字段、集合、单例、引用、约束、视图。
 - `src/content.json`：`collections` + `singletons`。
-- `src/views/*.mjs`：项目自己的视图；schema 的 `inject` 把视图写进 sceneRule。
+- `src/views/*.mjs`：项目自己的视图；schema 的 `inject` 把视图写进 sceneRule。多视图共享辅助模块时在 `src/views/` 放置公共 `.mjs`（不写入 `schema.views`）并通过 `await helpers.import('./shared.mjs')` 加载，按文件摘要失效缓存且限制在 `src/` 内。
 - `mmd_build` 先按 schema 校验数据，再渲染视图；不再硬编码 `CM_DATA`。
 
 `content` 必须同时声明 `schema` 与 `file`；缺少 `content.schema` 的旧内容库会被构建与检查拒绝。完整规范、字段类型与示例见 [内容库](content.md)。

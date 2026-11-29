@@ -2932,3 +2932,282 @@ test('build_sbk validates components/choices/schema statically and flags typos &
   assert.match(sbkDoc, /components\.inject/)
   assert.match(fs.readFileSync(skillPath, 'utf8'), /references\/custom-ui\.md/)
 })
+
+test('assetGroup optional mode returns empty group fallback and still rejects empty keys', async () => {
+  const src = path.join(root, 'group-opt-src')
+  fs.mkdirSync(src, { recursive: true })
+  fs.writeFileSync(path.join(src, 'opt.mjs'), [
+    'export default function render({ helpers }) {',
+    '  return JSON.stringify({',
+    '    missingOpts: helpers.assetGroup("not-ready", { optional: true }),',
+    '    missingAlias: helpers.assetGroupOptional("not-ready"),',
+    '    presentAlias: helpers.assetGroupOptional("cast")',
+    '  })',
+    '}'
+  ].join('\n'))
+  fs.writeFileSync(path.join(src, 'empty-opt.mjs'), 'export default ({ helpers }) => JSON.stringify(helpers.assetGroup(" ", { optional: true }))\n')
+  const assets = new Map([
+    ['雨巷', { name: '雨巷', src: 'https://example.com/rain.jpg', type: 'image', tags: ['人物'] }]
+  ])
+  const options = {
+    assets,
+    assetGroups: [{ key: 'cast', label: '主演', items: ['雨巷'], default: '雨巷' }]
+  }
+  const out = await renderViews(src, { version: 1, views: { opt: 'opt.mjs' } }, { collections: {}, singletons: {} }, options)
+  const parsed = JSON.parse(out.opt)
+  assert.deepEqual(parsed.missingOpts, { key: 'not-ready', label: 'not-ready', items: [], default: null })
+  assert.deepEqual(parsed.missingAlias, { key: 'not-ready', label: 'not-ready', items: [], default: null })
+  assert.equal(parsed.presentAlias.key, 'cast')
+  assert.equal(parsed.presentAlias.items.length, 1)
+  assert.equal(parsed.presentAlias.default.name, '雨巷')
+  await assert.rejects(renderViews(src, { version: 1, views: { bad: 'empty-opt.mjs' } }, { collections: {}, singletons: {} }, options), /需要资产组 key/)
+})
+
+test('ruleSizes 18k headroom, compact pruned count, and token/view/inject wiring checks work across tools', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'feedback-metrics-card'
+  initProject(root, { slug, name: '指标与一致性卡' })
+  const dir = path.join(root, 'projects', slug)
+  const cfgPath = path.join(dir, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.assets = 'auto'
+  cfg.statusbar = '{{hud}}{{user}}{{char}}{{random:晴::雨}}{{orphan-panel}}'
+  const bigCss = '<style>.near-limit{content:"' + 'a'.repeat(15600) + '";}</style>'
+  cfg.sceneRules.push({ scriptName: 'big-style', findRegex: '/big-style-marker/', replaceString: bigCss })
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  writeProjectFile(root, slug, 'src/views/used.mjs', 'export default () => \'<div class="sbk-snap sbk-card sbk-pre sbk-snap--raw">$1</div>\'\n')
+  writeProjectFile(root, slug, 'src/views/orphan.mjs', 'export default () => "<div>orphan</div>"\n')
+  contentSchemaSet(root, slug, {
+    version: 1,
+    singletons: { guide: { label: '说明', fields: [{ key: 'intro', label: '引子', type: 'text' }] } },
+    views: { used: 'views/used.mjs', orphan: 'views/orphan.mjs' },
+    inject: [
+      { rule: 'mmd-snap', view: 'used' },
+      { rule: 'mmd-snap', view: 'used' }
+    ]
+  })
+
+  const defs = new Map()
+  const ctx = { tools: { register(def) { defs.set(def.name, def); return () => {} } }, effect() {} }
+  registerTools(ctx, { root })
+  const call = (name, args) => defs.get(name).execute(args, {})
+
+  const listed = await call('mmd_project', { slug, action: 'rules' })
+  assert.equal(listed.ok, true)
+  const bigListed = listed.rules.find((r) => r.scriptName === 'big-style')
+  assert.equal(bigListed.limit, 18000)
+  assert.equal(bigListed.remaining, 18000 - bigListed.bytes)
+
+  const bCompact = await call('mmd_build', { slug })
+  assert.equal(bCompact.ok, true, JSON.stringify(bCompact.problems))
+  assert.equal(bCompact.ruleSizes.limit, 18000)
+  assert.ok(bCompact.ruleSizes.max && bCompact.ruleSizes.max.chars > 0)
+  assert.ok(bCompact.ruleSizes.nearLimit.some((r) => r.scriptName === 'big-style'))
+  assert.ok(Array.isArray(bCompact.ruleSizes.top) && bCompact.ruleSizes.top.length <= 10)
+  assert.equal('rules' in bCompact.ruleSizes, false)
+  assert.equal(typeof bCompact.runtime.pruned, 'number')
+  assert.ok(bCompact.problems.some((p) => p.code === 'statusbar-token-unmatched' && p.message.includes('{{orphan-panel}}')), JSON.stringify(bCompact.problems))
+  assert.equal(bCompact.problems.some((p) => p.code === 'statusbar-token-unmatched' && /\{\{(user|char|hud|random:)/.test(p.message)), false)
+  assert.ok(bCompact.problems.some((p) => p.code === 'content-view-unused' && p.message.includes('orphan')), JSON.stringify(bCompact.problems))
+  assert.ok(bCompact.problems.some((p) => p.code === 'content-inject-duplicate' && p.rule === 'mmd-snap'), JSON.stringify(bCompact.problems))
+
+  const bVerbose = await call('mmd_build', { slug, verbose: true })
+  assert.equal(bVerbose.ok, true)
+  assert.ok(Array.isArray(bVerbose.ruleSizes.rules) && bVerbose.ruleSizes.rules.length === bCompact.ruleSizes.total)
+  assert.ok(Array.isArray(bVerbose.runtime.pruned))
+
+  const cCompact = await call('mmd_check', { slug })
+  assert.equal(cCompact.ok, true)
+  assert.ok(cCompact.ruleSizes && Array.isArray(cCompact.ruleSizes.top))
+  assert.equal(cCompact.problems.filter((p) => p.code === 'statusbar-token-unmatched').length, 1)
+  assert.equal(cCompact.problems.filter((p) => p.code === 'content-view-unused').length, 1)
+  assert.equal(cCompact.problems.filter((p) => p.code === 'content-inject-duplicate').length, 1)
+
+  const cVerbose = await call('mmd_check', { slug, verbose: true })
+  const sizeRow = cVerbose.checks.find((c) => c.code === 'rule-size')
+  assert.ok(sizeRow && sizeRow.message.includes('18000') && sizeRow.message.includes('余量'))
+
+  const insp = await call('mmd_project', { slug, action: 'inspect' })
+  assert.equal(typeof insp.runtime.pruned, 'number')
+
+  // Over-18k build failure still surfaces ruleSizes identifying the offending rule
+  const overCss = '<style>.too-big{content:"' + 'b'.repeat(18100) + '";}</style>'
+  const putOver = await call('mmd_project', { slug, action: 'put_rule', name: 'over-18k', findRegex: '/over-18k/', replaceString: overCss })
+  assert.equal(putOver.ok, true)
+  assert.ok(putOver.remaining < 0)
+  const failBuild = await call('mmd_build', { slug })
+  assert.equal(failBuild.ok, false)
+  assert.ok(failBuild.ruleSizes && failBuild.ruleSizes.max.scriptName === 'over-18k')
+  assert.ok(failBuild.ruleSizes.max.remaining < 0)
+})
+
+test('mmd_ui_test tool wrapper uses compact output by default and syncs .mmd/test/latest/', async (t) => {
+  const { findBrowser } = await import('../lib/test/browser.mjs')
+  if (!PYTHON || !findBrowser() || typeof WebSocket !== 'function') {
+    t.skip('Python, Chromium/Edge, or Node >=22 WebSocket not available')
+    return
+  }
+  const http = await import('node:http')
+  const { registerWeb } = await import('../lib/web/server.mjs')
+  const slug = 'ui-tool-latest-card'
+  initProject(root, { slug, name: 'UI 工具封装卡' })
+
+  let handler = null
+  const defs = new Map()
+  const ctx = {
+    webServer: { register(route) { handler = route.handler; return () => {} } },
+    tools: { register(def) { defs.set(def.name, def); return () => {} } },
+    effect(fn) { return fn() },
+    get() { return null }
+  }
+  const web = registerWeb(ctx, { root })
+  const server = http.createServer((req, res) => handler(req, res))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  registerTools(ctx, { root }, { web })
+  const call = (name, args) => defs.get(name).execute(args, {})
+
+  try {
+    const built = await call('mmd_build', { slug })
+    assert.equal(built.ok, true, JSON.stringify(built.problems))
+    const compact = await call('mmd_ui_test', { slug, baseUrl: 'http://127.0.0.1:' + port })
+    assert.equal(compact.ok, true, JSON.stringify(compact.failures))
+    assert.equal('console' in compact, false, 'compact mmd_ui_test omits redundant console object')
+    assert.equal('browser' in compact, false, 'compact mmd_ui_test omits browser path')
+    assert.ok(compact.latestDir && compact.latestDir.endsWith(path.join('.mmd', 'test', 'latest')))
+    assert.ok(fs.existsSync(path.join(compact.latestDir, 'smoke.png')))
+
+    const full = await call('mmd_ui_test', { slug, verbose: true })
+    assert.equal(full.ok, true, JSON.stringify(full.failures))
+    assert.ok(full.console && full.console.counts)
+    assert.ok(full.browser && full.browser.name)
+    assert.ok(fs.existsSync(path.join(full.latestDir, 'smoke.png')))
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
+test('helpers.import loads shared view helpers with live cache busting and enforces src containment', async () => {
+  const src = path.join(root, 'view-import-src')
+  const viewsDir = path.join(src, 'views')
+  fs.mkdirSync(viewsDir, { recursive: true })
+  const sharedFile = path.join(viewsDir, 'shared.mjs')
+  fs.writeFileSync(sharedFile, 'export function format(x) { return "v1:" + x }\n')
+  fs.writeFileSync(path.join(viewsDir, 'a.mjs'), [
+    'export default async function render({ helpers }) {',
+    '  const mod = await helpers.import("./shared.mjs")',
+    '  return mod.format("alpha")',
+    '}'
+  ].join('\n'))
+  fs.writeFileSync(path.join(viewsDir, 'b.mjs'), [
+    'export default async function render({ helpers }) {',
+    '  const mod = await helpers.import("views/shared.mjs")',
+    '  return mod.format("beta")',
+    '}'
+  ].join('\n'))
+
+  const schema = { version: 1, views: { a: 'views/a.mjs', b: 'views/b.mjs' } }
+  const data = { collections: {}, singletons: {} }
+  const first = await renderViews(src, schema, data)
+  assert.deepEqual(first, { a: 'v1:alpha', b: 'v1:beta' })
+
+  // Immediately overwrite shared helper without waiting for filesystem clock tick
+  fs.writeFileSync(sharedFile, 'export function format(x) { return "v2:" + x }\n')
+  const second = await renderViews(src, schema, data)
+  assert.deepEqual(second, { a: 'v2:alpha', b: 'v2:beta' })
+
+  // Containment & validation checks
+  const makeProbe = (rel) => {
+    fs.writeFileSync(path.join(viewsDir, 'probe.mjs'), 'export default async ({ helpers }) => String(await helpers.import(' + JSON.stringify(rel) + '))\n')
+    return renderViews(src, { version: 1, views: { probe: 'views/probe.mjs' } }, data)
+  }
+  await assert.rejects(makeProbe('../../escape.mjs'), /越界/)
+  await assert.rejects(makeProbe(path.join(viewsDir, 'shared.mjs')), /src 内/)
+  await assert.rejects(makeProbe('views/shared.txt'), /只支持 \.mjs\/\.js/)
+  await assert.rejects(makeProbe('views/missing.mjs'), /不存在/)
+  await assert.rejects(makeProbe('   '), /需要相对路径/)
+
+  // End-to-end build with shared helper NOT listed in schema.views emits 0 content-view-unused warnings
+  if (PYTHON) {
+    const slug = 'shared-helper-build-card'
+    initProject(root, { slug, name: '共享辅助视图卡' })
+    writeProjectFile(root, slug, 'src/views/shared.mjs', 'export function cls() { return "sbk-snap sbk-card sbk-pre sbk-snap--raw" }\n')
+    writeProjectFile(root, slug, 'src/views/a.mjs', [
+      'export default async function render({ helpers }) {',
+      '  const { cls } = await helpers.import("./shared.mjs")',
+      '  return "<div class=\\"" + cls() + "\\">$1</div>"',
+      '}'
+    ].join('\n'))
+    contentSchemaSet(root, slug, {
+      version: 1,
+      singletons: { guide: { label: '说明', fields: [{ key: 'intro', label: '引子', type: 'text' }] } },
+      views: { a: 'views/a.mjs' },
+      inject: [{ rule: 'mmd-snap', view: 'a' }]
+    })
+    const built = await buildProject(root, slug, {})
+    assert.equal(built.ok, true, JSON.stringify(built.problems))
+    assert.equal(built.problems.some((p) => p.code === 'content-view-unused'), false, JSON.stringify(built.problems))
+    const builtRegex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+    const snap = builtRegex.regex_scripts.find((r) => r.scriptName === 'mmd-snap')
+    assert.match(snap.replaceString, /sbk-snap--raw/)
+  }
+})
+
+test('protocolTag null cleanly opts out of status protocol warnings for custom and text-only cards while guarding invalid configs', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'protocol-null-card'
+  initProject(root, { slug, name: '无文本协议卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const baseCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  const writeCfg = (cfg) => fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  // 1) statusRenderer="custom" + protocolTag: null -> 0 warnings, boot omits protocolTag
+  const customCfg = JSON.parse(JSON.stringify(baseCfg))
+  customCfg.statusRenderer = 'custom'
+  customCfg.modes = { status: false, chrome: true, pinned: false }
+  customCfg.protocolTag = null
+  customCfg.sceneRules = []
+  writeCfg(customCfg)
+
+  const customBuilt = await buildProject(root, slug, {})
+  assert.equal(customBuilt.ok, true, JSON.stringify(customBuilt.problems))
+  assert.equal(customBuilt.warnings, 0, JSON.stringify(customBuilt.problems))
+  const customRegex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  const bootRule = customRegex.regex_scripts.find((r) => r.scriptName === 'sbk-boot')
+  assert.ok(bootRule && !bootRule.replaceString.includes('"protocolTag"'), 'boot payload must omit protocolTag when null')
+
+  const customChecked = await checkProject(root, slug, {}, {})
+  assert.equal(customChecked.ok, true)
+  assert.equal(customChecked.warnings, 0, JSON.stringify(customChecked.problems))
+
+  // 2) Pure-text card (status/chrome/pinned off, statusbar empty, protocolTag: null) -> 0 warnings
+  const textCfg = JSON.parse(JSON.stringify(baseCfg))
+  delete textCfg.statusRenderer
+  textCfg.modes = { status: false, chrome: false, pinned: false }
+  textCfg.statusbar = ''
+  textCfg.protocolTag = null
+  textCfg.sceneRules = []
+  writeCfg(textCfg)
+
+  const textBuilt = await buildProject(root, slug, {})
+  assert.equal(textBuilt.ok, true, JSON.stringify(textBuilt.problems))
+  assert.equal(textBuilt.warnings, 0, JSON.stringify(textBuilt.problems))
+
+  // 3) Guardrails: protocolTag: null rejected when modes.status or modes.pinned is true, or non-string
+  const badStatus = JSON.parse(JSON.stringify(baseCfg))
+  badStatus.modes = { status: true, chrome: true, pinned: false }
+  badStatus.protocolTag = null
+  writeCfg(badStatus)
+  await assert.rejects(buildProject(root, slug, {}), /protocolTag 设为 null/)
+
+  const badPinned = JSON.parse(JSON.stringify(baseCfg))
+  badPinned.modes = { status: false, chrome: true, pinned: true }
+  badPinned.pinnedFields = ['时间']
+  badPinned.protocolTag = null
+  writeCfg(badPinned)
+  await assert.rejects(buildProject(root, slug, {}), /protocolTag 设为 null/)
+
+  const badType = JSON.parse(JSON.stringify(baseCfg))
+  badType.protocolTag = 123
+  writeCfg(badType)
+  await assert.rejects(buildProject(root, slug, {}), /protocolTag 必须是/)
+})
