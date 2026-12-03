@@ -1,47 +1,32 @@
 # {{name}}
 
-MMD 沙盒角色卡项目，由 `dsh-mmd-sandbox` 的 `mmd_init` 生成。
+MMD 沙盒模式（`chatVersion: 1`）角色卡项目，由 `dsh-mmd-sandbox` 的 `mmd_init` 生成。
 
-## 源文件
+## 目录结构
 
-| 文件 | 内容 |
+| 路径 | 职责（唯一真源） |
 | --- | --- |
-| `src/persona.txt` | 人设，构建时注入 `personality`，上限 10000 字符 |
-| `src/beginning.txt` | 开场白，构建时注入 `beginning`，上限 4000 字符 |
-| `src/worldbook.json` | 世界书，构建时原样输出 |
-| `src/sbk.config.json` | SBK 状态栏、场景规则、主题 |
-| `src/sbk/` | SBK 运行时，从插件复制，不要手改 |
-| `src/rules/` | 可选：大规则用 `@file:` 引用的脚本 / CSS / HTML |
-| `src/artwork.json` | 资产表：名字、类型、外链、可选 tags；按图片 / 音频 / 视频 / 其他分组 |
-| `src/presets/` | 用户预设 |
+| `project.json` | 项目元信息、强调色与可选内容库声明 |
+| `src/persona.txt` | 人设（上限 10000 字符） |
+| `src/beginning.txt` | 第一句话 / 开场白（上限 4000 字符；公开发布 ≥200 字符） |
+| `src/worldbook.json` | 独立世界书（单条正文上限 3000 字符，标题 ≤20 字符） |
+| `src/sbk.config.json` | SBK 状态栏、主题、场景规则与模块装配（默认 `assets: "auto"`） |
+| `src/sbk/` | SBK 运行时模块（构建时补缺并按装配裁剪） |
+| `src/rules/` | 可选：大规则的 `@file:` 源文件 |
+| `src/artwork.json` | 外链资产表（`items` + 可选有序 `groups`） |
+| `src/tests/ui.json` | 可选：浏览器 UI 测试计划（不参与构建） |
+| `.mmd/` | 构建与测试产物（不进 git，不要手改） |
 
-## 产物
+## 资产与引用
 
-`mmd_build` 生成 `.mmd/` 下的三个文件：
+- 资产地址统一登记在 `src/artwork.json`，只接受 `http(s)://` 或 `data:` URL。
+- 内容库 `asset` 字段写 `@资产名`，其他字符串与 `sbk.config.json` 写 `{{asset:资产名}}`，构建时展开。
+- 构建不自动生成图片规则；需要正文 `{{art:名}}` 规则时用 `mmd_asset(action="rule")` 按需生成。
 
-- `persona.txt`
-- `worldbook.json`
-- `regex.json`
+## 开发与验收流程
 
-`.mmd/` 是构建产物，不进 git；需要时重建。构建返回 `artifacts`（每个文件的字节数与 sha256）和 `ruleDiff`（相对上次构建的规则增删改）；`problems` 用稳定的 `origin` / `code` 分类错误（如 `rule-dead`、`rule-script-syntax`、`asset-json-invalid`），构建失败时不会只留下一句中文。
-
-## 资产
-
-- 资产只登记在 `src/artwork.json`，地址必须是 http(s) 外链或 data URL；项目不保存 `assets/`。
-- 构建不生成资产规则；正文要 `{{art:名}}` 时用 `mmd_asset action=rule` 生成候选规则，或直接在规则里写地址。
-- 非正文位置（状态栏、选项栏、图鉴、脚本、内容数据）直接引用地址，构建不注入。
-- 资产按文件类型分，不按用途分；需要按用途检索时写自由 `tags`（字符串数组），用 `mmd_asset action=list/group` 查询。
-
-## 规则
-
-- 小规则直接写在 `src/sbk.config.json` 的 `sceneRules[].replaceString`。
-- 大脚本放 `src/rules/<name>.js`，配置里写 `"replaceString": "@file:rules/<name>.js"`。
-- 用 `mmd_project(action="rule", name=...)` 单条读取，`action="patch_rule"` 单条写入；写前会做脚本语法检查。
-
-## 下一步
-
-1. 写 `src/persona.txt`、`src/beginning.txt`、`src/worldbook.json`。
-2. `mmd_build` 构建。
-3. `mmd_check` 检查，要求 0 error；build 与 check 的 warn 数量应一致。先看 `problems` 的 `origin` / `code`；卡内运行时版本与当前插件不同会有一条 `runtime-version` 警告，重新构建即可对齐。
-4. 改过 UI 或规则后 `mmd_preview` 看实际页面。
-5. 工作台保存内容数据前会校验 asset 字段的 `@资产名`；有缺失先补 `src/artwork.json` 或改名字。
+1. 编辑 `src/persona.txt`、`src/beginning.txt`、`src/worldbook.json` 与 `src/sbk.config.json`。
+2. 运行 `mmd_build` 生成 `.mmd/persona.txt`、`.mmd/worldbook.json`、`.mmd/regex.json`。
+3. 运行 `mmd_check(build=true)`（公开发布前加 `publish=true` 校验固定传输字数 2000–15000 与开场白 ≥200）。
+4. 涉及界面或样式改动时，运行 `mmd_preview` 检查效果；有交互链路时编写 `src/tests/ui.json` 并运行 `mmd_ui_test`。
+5. 导入平台时：新建卡并**首次保存前**选择「使用新版」聊天页；分离式导入时人设手工粘贴、世界书独立导入、正则走「导入正则」。

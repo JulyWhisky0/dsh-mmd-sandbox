@@ -28,10 +28,10 @@ MMD 导入时按 12 个必需字段写：
 | content | string | 注入正文，≤3000 字 |
 | constant | boolean | true = 蓝灯常驻；false = 绿灯关键词触发 |
 | order | number | 注入顺序权重 |
-| position | number | 0 before_char / 1 after_char / 2 ↑AT / 3 ↓AT / 4 at_depth / 5 ↑EM / 6 ↓EM |
+| position | number | 0 before_char / 1 after_char / 2 ↑AT / 3 ↓AT / 4 at_depth（官方新建默认 4）/ 5 ↑EM / 6 ↓EM |
 | disable | boolean | true = 停用 |
 | probability | string | 两位小数字符串，如 "100.00" |
-| depth | number | position=4 时配合使用；默认 0，需要压到最近对话附近时显式给 4 等值 |
+| depth | number | position=4 时配合使用；官方新建默认 4 |
 | role | number | 0 system / 1 user / 2 assistant |
 
 可选字段（本地酒馆或高级用法）：selective、selectiveLogic、vectorized、excludeRecursion、preventRecursion、matchPersonaDescription、sticky、cooldown、delay、group、groupWeight、scanDepth、caseSensitive、matchWholeWords、useProbability、automationId、displayIndex、extensions、characterFilter。
@@ -54,8 +54,9 @@ MMD 导入时按 12 个必需字段写：
 
 - 一条一个事实。标题写「角色：莉娅」「地点：旧港」，不写「设定1」。
 - 单条 ≤800 字为宜；总纲 ≤500 字；content 硬上限 3000 字，超了拆条。
-- 常驻条目全部计入 token：多角色卡蓝灯条目按 token 预算控制，没有固定条数上限；每加一条都要确认它值得常驻，否则改成绿灯。
-- 正文用成对章节标签（如 <世界观>…</世界观>），至少一组；不得含 $#char#$ / $#user#$ / {{char}}。
+- 常驻条目全部计入公开发布固定传输字数（`人设` + `已启用、常驻、100% 概率的世界书正文` 须落在 **2000–15000 字**）；每加一条都要确认值得常驻，否则改成绿灯。
+- 新稿每条 `content` 用**单组同名首尾标签**包裹（如 `<世界观>…</世界观>`），内部用普通分节，不再嵌套尖括号；不得含 `$#char#$` / `$#user#$` / `{{char}}`。
+- 修改已有世界书时保留条目启用状态、主次关键词与未知扩展字段，不要静默删字段或把停用条目改成启用。
 - 标题 ≤20 字，中文一字算 1，标点空格计入；不加【】·— 等装饰符。沙盒判 WARN，不阻断。
 - 删了这句 AI 会错吗？是信息还是装饰？列表能替代吗？不看原文能理解吗？—— 四问不过就删。
 
@@ -88,7 +89,7 @@ MMD 导入时按 12 个必需字段写：
      mmd_worldbook(action="keys", slug=..., comment="角色：莉娅", keys='["莉娅","Lia"]')
      mmd_worldbook(action="lint", slug=...)
 
-- put 省略的字段按默认值补齐：disable=false、constant=false、position=0、depth=0、role=0、probability="100.00"、key="[]"、keysecondary="[]"、content=""。
+- put 省略的字段按官方导出默认值补齐：`disable=false`、`constant=false`、`position=4`、`depth=4`、`role=0`、`probability="100.00"`、`key="[]"`、`keysecondary="[]"`、`content=""`。
 - 新条目的 uid 自动取当前最大值 +1；写回统一为对象 map。
 - keys 接受 JSON 数组文本或英文逗号分隔；写回时统一成 JSON 字符串。
 - lint 是启发式检查：绿灯 key 没有出现在人设/开场白/世界书/内容/规则文本里时给 WARN；它不知道未来对话，别把 WARN 当硬错误。

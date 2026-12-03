@@ -55,8 +55,8 @@ core.js → core-store.js → core-boot.js → theme.js → theme-panel.js → p
 
 - 例：`"assets": ["core.js","core-store.js","core-boot.js","theme.js","theme-panel.js","ui.js","ui-panel.js","ui-nav.js","ui-icon.js"]` 只打包这 9 个模块及其依赖闭包；实际规则数与产物体积按打包结果计算。
 - sbk-css（base.css）与 sbk-boot 恒在，不随 assets 变化；没有任何 ui-* 模块时 sbk-ui 规则整条省略。
-- 报告里记一条说明：`按需装配：bundled 9/19, auto: …（自动补齐的）, skipped: …`；`mmd_project` inspect、`mmd_build` 与 `mmd_check` 顶层都有 `runtimeModules`（即 bundled 清单）和 `pluginVersion`；这和按规则条数算的 `ruleCounts.runtime` 不是一回事。
-- 构建开始时，`src/sbk/` 缺失的运行时文件会从插件补齐（已有文件不覆盖）；成功构建后只保留本次 bundled 的 `.js`，`base.css`、`协议说明.md` 与自定义文件不动，失败构建不裁剪。成功后 `restored` 只列 prune 后仍留在 `src/sbk/` 的文件；`pruned` 是完整删除清单。失败构建保留完整 `restored`、`pruned` 为 `[]`。
+- 报告里记一条说明：`按需装配：bundled 9/19, auto: …（自动补齐的）, skipped: …`。`mmd_project` inspect、`mmd_build` 与 `mmd_check` 顶层都有 `runtimeModules`（即 bundled 清单）和 `pluginVersion`；这和按规则条数算的 `ruleCounts.runtime` 不是一回事。
+- 构建开始时，`src/sbk/` 缺失的运行时文件会从插件补齐（已有文件不覆盖）。成功构建后只保留本次 bundled 的 `.js`，`base.css`、`协议说明.md` 与自定义文件不动，失败构建不裁剪。成功后 `restored` 只列 prune 后仍留在 `src/sbk/` 的文件；`pruned` 是完整删除清单。失败构建保留完整 `restored`、`pruned` 为 `[]`。
 - `runtime` 字段：`schemaVersion`、`pluginVersion`、`total`、`explicit`、`bundled`、`auto`、`skipped`、`hashes`（每个 bundled 模块的 sha256）、`restored`、`pruned`（本次补入 / 裁掉的文件名）。这些字段同时写进 `.mmd/sbk-runtime.json` 与 `.mmd/build.json`。`mmd_check` 发现清单里的 `pluginVersion` 与当前插件不同时给 `runtime-version` 警告（只看不改），重新构建后消失。
 - 显式白名单不静默跳过：assets 既不是数组也不是 "auto"、空数组、含未知模块名、或 src/sbk 里缺了列出的文件，都直接 ERROR（未知模块会给近似名建议）。auto 推导出的模块缺失同样报错，不会静默跳过。
 - modes.status 开着却没打包 hud.js / hud-render.js → WARN：SBK.ui.snapshot 不存在，气泡内状态面板不会渲染。要么把这两个加进 assets，要么关掉 modes.status。

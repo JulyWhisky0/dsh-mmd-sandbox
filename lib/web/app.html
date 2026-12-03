@@ -9,18 +9,22 @@
 </head>
 <body>
 <div id="app">
-  <aside class="rail">
-    <div class="brand"><span class="brand-mark">M</span><div><b>MMD</b><small>SANDBOX LAB</small></div></div>
-    <div class="rail-label">项目</div>
-    <div id="projects" class="projects"></div>
+  <aside class="rail" aria-label="项目与工作区">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">M</span><div><b>MMD</b><small>SANDBOX LAB</small></div></div>
+    <div class="rail-section">
+      <div class="rail-label"><span>项目</span><span id="project-count" class="rail-count" aria-hidden="true"></span></div>
+      <div id="projects" class="projects" aria-label="项目列表" aria-busy="false"></div>
+    </div>
     <div class="rail-foot">
-      <div class="rail-label" style="padding-left:0">工作区</div>
-      <select id="root-select" class="root-select" title="当前工作区"></select>
+      <label class="rail-label" for="root-select">工作区</label>
+      <div id="root-current" class="root-current"></div>
+      <select id="root-select" class="root-select" title="当前工作区" aria-label="工作区"></select>
       <div class="root-manual">
-        <input id="root-path" placeholder="手动路径…">
-        <button id="root-go" class="small ghost">切换</button>
+        <label class="sr-only" for="root-path">工作区绝对路径</label>
+        <input id="root-path" placeholder="工作区绝对路径…" autocomplete="off" spellcheck="false">
+        <button id="root-go" class="small ghost" type="button" title="切换到填写的工作区路径">切换</button>
       </div>
-      <button id="refresh" class="ghost small">刷新列表</button>
+      <button id="refresh" class="ghost small" type="button" title="重新读取工作区里的项目列表">刷新列表</button>
     </div>
   </aside>
   <main class="main">
@@ -30,42 +34,46 @@
         <h1 id="title">MMD 沙盒工作台</h1>
         <p id="subtitle">选择左侧项目开始。</p>
       </div>
-      <div class="actions">
-        <span id="status" class="pill muted">未选择</span>
-        <button id="btn-check" class="ghost">静态检查</button>
-        <button id="btn-build" class="primary">构建</button>
-        <button id="btn-preview" class="ghost">预览</button>
+      <div class="actions" role="group" aria-label="项目操作">
+        <span id="status" class="pill muted" role="status" aria-live="polite" aria-atomic="true">未选择</span>
+        <button id="btn-check" class="ghost" type="button" data-action="check" title="运行静态检查，不构建、不写产物">静态检查</button>
+        <button id="btn-preview" class="accent" type="button" data-action="preview" title="构建后打开沙盒预览">预览</button>
+        <button id="btn-build" class="primary" type="button" data-action="build" title="构建项目并生成 regex.json">构建</button>
       </div>
     </header>
-    <nav class="tabs" id="tabs">
-      <button data-tab="overview" class="active">概览</button>
-      <button data-tab="persona">人设</button>
-      <button data-tab="beginning">开场白</button>
-      <button data-tab="worldbook">世界书</button>
-      <button data-tab="content" id="tab-content">内容数据</button>
-      <button data-tab="rules">规则</button>
-      <button data-tab="files">文件</button>
-      <button data-tab="assets">资产</button>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="项目页签">
+      <button type="button" role="tab" id="tab-overview" data-tab="overview" aria-selected="true" aria-controls="view" tabindex="0" class="active">概览</button>
+      <button type="button" role="tab" id="tab-persona" data-tab="persona" aria-selected="false" aria-controls="view" tabindex="-1">人设</button>
+      <button type="button" role="tab" id="tab-beginning" data-tab="beginning" aria-selected="false" aria-controls="view" tabindex="-1">开场白</button>
+      <button type="button" role="tab" id="tab-worldbook" data-tab="worldbook" aria-selected="false" aria-controls="view" tabindex="-1">世界书</button>
+      <button type="button" role="tab" id="tab-content" data-tab="content" aria-selected="false" aria-controls="view" tabindex="-1">内容数据</button>
+      <button type="button" role="tab" id="tab-rules" data-tab="rules" aria-selected="false" aria-controls="view" tabindex="-1">规则</button>
+      <button type="button" role="tab" id="tab-files" data-tab="files" aria-selected="false" aria-controls="view" tabindex="-1">文件</button>
+      <button type="button" role="tab" id="tab-assets" data-tab="assets" aria-selected="false" aria-controls="view" tabindex="-1">资产</button>
     </nav>
-    <section id="view" class="view"><div class="empty">正在读取项目…</div></section>
+    <section id="view" class="view" role="tabpanel" aria-labelledby="tab-overview" tabindex="0" aria-busy="false"><div class="view-state loading" role="status"><span class="loading" aria-hidden="true"></span>正在读取项目…</div></section>
   </main>
 </div>
-<div id="toast" class="toast"></div>
-<div id="modal" class="modal hidden"><div class="modal-box"><div id="modal-body"></div></div></div>
-<div id="preview-overlay" class="preview-overlay hidden">
+<div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true" aria-label="对话框" aria-hidden="true">
+  <div class="modal-box" role="document" tabindex="-1">
+    <button id="modal-close" class="modal-close" type="button" aria-label="关闭对话框">×</button>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<div id="preview-overlay" class="preview-overlay hidden" role="dialog" aria-modal="true" aria-label="沙盒预览" aria-hidden="true">
   <div class="pv-bar">
-    <b>沙盒预览</b>
-    <span id="pv-slug" class="mono dim"></span>
+    <div class="pv-title"><b>沙盒预览</b><span id="pv-slug" class="mono dim"></span></div>
     <span class="spacer"></span>
-    <button id="pv-reload" class="small ghost">重新生成</button>
-    <button id="pv-open" class="small ghost">新窗口打开</button>
-    <button id="pv-close" class="small">关闭</button>
+    <button id="pv-reload" class="small ghost" type="button" data-action="preview" aria-label="重新生成预览">重新生成</button>
+    <button id="pv-open" class="small ghost" type="button" aria-label="在新窗口打开预览" disabled>新窗口打开</button>
+    <button id="pv-close" class="small" type="button" aria-label="关闭预览">关闭</button>
   </div>
   <div class="pv-body">
     <!-- 项目预览是不可信内容：sandbox 里绝不能出现 allow-same-origin，否则卡内脚本
          就和插件同源，可以读写工作台 API。clipboard 权限同样不再授予。 -->
     <iframe id="pv-frame" class="pv-frame" title="MMD 沙盒预览" sandbox="allow-scripts allow-forms allow-modals allow-downloads" allow="autoplay; fullscreen"></iframe>
-    <div id="pv-loading" class="pv-loading hidden"><div><span class="loading"></span><span id="pv-loading-text">正在读取预览…</span><div id="pv-error-detail" class="pv-error hidden"></div></div></div>
+    <div id="pv-loading" class="pv-loading hidden" role="status" aria-live="polite"><div><span class="loading" aria-hidden="true"></span><span id="pv-loading-text">正在读取预览…</span><div id="pv-error-detail" class="pv-error hidden" role="alert"></div></div></div>
   </div>
 </div>
 <script src="/mmd/app.js"></script>

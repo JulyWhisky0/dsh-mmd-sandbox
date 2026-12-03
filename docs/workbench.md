@@ -1,8 +1,8 @@
 # 工作台
 
-会话页顶部的「MMD 沙盒」标签，或左侧栏同名入口，打开同一个工作台。内部路由是 `/mmd/`，不写死端口；直接访问时用当前 DSH 地址加 `/mmd/`。
+会话页顶部的「MMD 沙盒」标签，或左侧栏同名入口，打开同一个工作台。内部路由是 `/mmd/`，不固定端口；直接访问时用当前 DSH 地址加 `/mmd/`。
 
-MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「对话」；审批与计划确认仍会露出，不会被挡。
+MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「对话」；审批与计划确认仍会显示，不会被挡。
 
 ## 工作区
 
@@ -11,7 +11,15 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 - 下拉框只列当前 DSH 里活着的会话工作区；从对话打开时默认选中当前会话的工作区。
 - 选择会记在浏览器 localStorage 里。
 - 只能选择下拉框里活着的会话工作区（或它下面的目录）；服务端用 realpath 校验，手填列表外的任意路径会返回 403，不会读取系统目录。
-- 换完工作区点「刷新列表」重新读项目。
+- 切换后会自动读取项目列表，不用再点「刷新列表」；空工作区显示「还没有项目」和刷新按钮。
+- 手动切换失败（路径不在允许列表、工作区被移除或网络失败）会恢复原工作区，显示「切换工作区失败」以及「重试 / 重新读取工作区」。
+
+## 加载、空态与错误
+
+- 首屏先读取工作区，再读取项目；项目和操作按钮就绪前，顶部状态显示「读取中…」，构建 / 检查 / 预览不可点。
+- 项目读取失败时显示错误详情和「重试 / 刷新项目列表」；项目列表读取失败时左侧栏与主区都有重试入口，不会停在「正在读取项目…」。
+- 世界书、内容数据、规则、文件、资产等页签在加载中显示状态；切换页签后，旧请求的结果不会覆盖新页签，失败则显示重试与返回概览。
+- 工作区为空、项目为空或请求失败时，内容区都会结束加载态并给出下一步操作。
 
 ## 页签
 
@@ -26,12 +34,14 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 | 文件 | 浏览项目树，编辑白名单文本文件 |
 | 资产 | 资产表：填外链、按图片 / 音频 / 视频 / 其他分组、编辑 tags、直接预览 |
 
+页签支持键盘操作：`←` / `→` 切换相邻页签，`Home` / `End` 跳到首尾；激活的页签会自动滚进可视区，切换后内容区回到顶部。
+
 ## 内容数据
 
 只有 `project.json` 声明了 `content` 的项目才出现。
 
 - schema 模式：按 schema 生成「记录集合 / 单例文档 / 视图 / Schema / 原始数据」五个区。
-  - 记录集合：左侧集合与记录列表，右侧按字段类型生成表单；支持文本、长文本、数字、布尔、单选、多选、标签（tags：已选 / 建议 / 自由输入三块，建议项不是白名单）、列表、引用、多选引用、资产（asset：`@资产名` 输入框 + 缩略图选择器 + 当前项目建议列表 + 解析预览，保存原值）、颜色、JSON。记录可复制、上移/下移、拖拽排序、删除（列表显示真实序号，搜索过滤后拖拽仍按完整数组定位）；工具栏可按集合导入/导出 JSON。
+  - 记录集合：左侧集合与记录列表，右侧按字段类型生成表单；支持文本、长文本、数字、布尔、单选、多选、标签、列表、引用、多选引用、资产、颜色、JSON。tags 编辑分「已选 / 建议 / 自由输入」三块，建议项不是白名单；asset 字段是 `@资产名` 输入框，带缩略图选择器、当前项目建议列表和解析预览，保存原值。记录可复制、上移/下移、拖拽排序、删除；列表显示真实序号，搜索过滤后拖拽仍按完整数组定位。工具栏可按集合导入/导出 JSON。
   - asset 字段输入 `@名` 时即时查当前资产表：名字不存在则输入框标红、预览区显示「资产表里没有」，选择器对应项不高亮；点缩略图选择器写入 `@资产名`，手动输入 URL 仍保留。保存内容数据前会扫描所有 asset 字段的 `@引用`（包括单例），有缺失就提示并阻止保存，不会 POST 半坏数据。
   - 单例文档：说明、规则、配置等只存在一份的文档。
   - 视图：列出 schema.views，直接编辑 `src/views` 下的文件，显示 inject 规则；保存后重新构建生效。
@@ -48,13 +58,17 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 3. 资产地址是单一真源：内容 asset 字段写 `@资产名`，其他内容 / SBK 字符串写 `{{asset:资产名}}`，构建 / 检查展开成地址；未知名字会报错。
 4. 构建不生成资产规则；要 `{{art:名}}` 图片规则时，用 `mmd_asset action=rule` 生成候选再写进场景规则。
 5. 点「预览」直接看图片、听音频、播视频；没有本地文件，也没有 `assets/`。
-6. 资产组 `artwork.json` 的顶层 `groups`：工作台保存资产时保留它们，本期不提供组编辑 UI；要改组用 `mmd_asset action=groups_set`，查组用 `action=group groupBy=group`。
+6. 资产组 `artwork.json` 的顶层 `groups`：工作台保存资产时保留它们，暂不提供组编辑 UI；要改组用 `mmd_asset action=groups_set`，查组用 `action=group groupBy=group`。
 
 导入平台前，外链需要是公网地址；小图也可以用 data URL。
 
 ## 产物
 
-概览页的构建与静态检查卡片会显示规则数拆分，例如「规则 49（项目 33 / SBK 运行时 16）」；旧构建记录没有 `ruleCounts` 时不显示这一项。概览摘要、构建、静态检查三处使用同一份 `ruleCounts` 与 `assetCount`；未构建时概览的规则数为空。构建与检查结果都带 `problems`（level / origin / code / message），卡片按 `origin` 展示分组；构建失败会明确显示失败与 `problems`（`mmd_check build=true` 另带 `build-failed`），资产表 JSON 损坏显示 `asset-json-invalid`，不会再出现「构建成功但 0 error」的旧假象。卡内运行时版本与当前插件不一致时，静态检查会多一条 `runtime-version` 警告，重新构建即可对齐。构建成功后，「产物」卡片给三个下载链接：
+概览页的构建与静态检查卡片会显示规则数拆分，例如「规则 42（项目 33 / SBK 运行时 9）」；旧构建记录没有 `ruleCounts` 时不显示这一项。概览摘要、构建、静态检查三处使用同一份 `ruleCounts` 与 `assetCount`；未构建时概览的规则数为空。
+
+构建与检查结果都带 `problems`（level / origin / code / message），卡片按 `origin` 展示分组。构建失败会明确显示失败与 `problems`（`mmd_check build=true` 另带 `build-failed`），资产表 JSON 损坏显示 `asset-json-invalid`。卡内运行时版本与当前插件不一致时，静态检查会多一条 `runtime-version` 警告，重新构建即可对齐。
+
+构建成功后，「产物」卡片给三个下载链接：
 
 - `/mmd/download/<slug>/persona.txt`
 - `/mmd/download/<slug>/worldbook.json`
@@ -62,12 +76,30 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 构建返回的 `artifacts`（字节数与 sha256）和工作台下载的是同一批文件，可用来核对下载完整性；`ruleDiff` 只在工具调用里展示，工作台不单独渲染逐条 `entries`。
 
+## 构建、检查与预览的状态
+
+顶部主操作顺序是「静态检查 / 预览 / 构建」，构建为主按钮；概览里的构建、检查、预览卡片也复用同一套状态。
+
+- 构建、检查或预览进行中时，状态 pill 变黄，顶部与卡片里的操作按钮禁用并显示「构建中… / 检查中… / 预览中…」；完成后恢复。
+- 构建不会强制跳回概览，也不会丢掉其它页签里未保存的编辑。构建失败时状态变红，概览的构建卡显示错误与问题列表，日志自动展开；不在概览时会用 toast 和状态提示回到概览查看。
+- 静态检查没有结果时，概览卡片会列出检查项；运行中显示「不会构建或写产物」，避免把空态误认为检查通过。
+- 预览打开全屏层后，顶栏提供「重新生成 / 新窗口打开 / 关闭」；没有预览 URL 时「新窗口打开」禁用。
+
+## 窄窗口与可访问性
+
+- 宽屏保留左侧工作区栏；小于 1100px 时顶部操作换行、卡片降到两列；小于 1000px 时内容区改单列，世界书与文件列表变矮；小于 760px 时左栏变成顶部横条，项目横向滚动，工作区下拉仍可用；小于 520px 时顶部操作改成三列网格，状态独占一行。
+- 页签栏在窄窗口内横向滚动，不挤坏布局；页面不产生横向溢出。
+- 弹层打开时 Tab 焦点在弹层内循环；按 Esc 只关闭最上层（对话框优先于预览），关闭预览后焦点回到打开前的位置。`Ctrl/Cmd+S` 只在没有打开弹层时保存当前编辑。
+- 状态 pill、toast 和预览加载提示使用 `aria-live`；页签使用 `tablist` / `tab` / `aria-selected`，关闭、移除、上下移等符号按钮都有可访问名称。
+
 ## 预览
 
-「预览」在工作台内打开全屏层，不再开宿主右侧浏览器。源文件（人设/开场白/世界书/SBK/内容/规则/资产）比 `regex.json` 新时会先自动重建；否则已有预览直接走缓存，二次打开明显更快。首次生成约 10–20 秒，工具栏可强制重生成。改过 statusbar、sceneRules、CSS/JS/theme、资产或布局后都要看一眼实际页面。
+「预览」在工作台内打开全屏层，不再开宿主右侧浏览器。源文件（人设 / 开场白 / 世界书 / SBK / 内容 / 规则 / 资产）比 `regex.json` 新时，会先自动重建；否则已有预览直接走缓存，二次打开明显更快。首次生成约 10–20 秒，工具栏可强制重生成。改过 statusbar、sceneRules、CSS / JS / theme、资产或布局后，都要看一眼实际页面。
 
-预览片段供自动化使用。工作台路由 `/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档返回，**不在 iframe 内**：根节点 `.mmd-preview-root`、内容区 `.mmd-preview-content`、页签 `.mmd-preview-tabs`、消息区 `.mmd-preview-messages`、输入区 `.mmd-preview-composer`、面板 `.mmd-preview-panel` 都在同一个顶层文档。boot 完成后给 `document.documentElement` 加 `mmd-preview-ready`、设 `window.__MMD_PREVIEW_READY__ = true`，并在 `document` 上派发 `mmd:ready`（detail 带 `selectors`）。`mmd_preview` 返回 `readyEvent` 与 `recommendedSelectors`；自动化等事件或等 class 即可，不需要进 frame，也不需要 `document.body.querySelector` 轮询兜底。
+预览层打开后焦点进入顶栏的关闭按钮，Tab 在层内循环；按 Esc 或「关闭」退出，焦点回到打开预览的按钮。没有预览 URL 时「新窗口打开」处于禁用态。
+
+预览片段供自动化使用。工作台路由 `/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档返回，**不在 iframe 内**。根节点 `.mmd-preview-root`、内容区 `.mmd-preview-content`、页签 `.mmd-preview-tabs`、消息区 `.mmd-preview-messages`、输入区 `.mmd-preview-composer`、面板 `.mmd-preview-panel` 都在同一个顶层文档。boot 完成后，给 `document.documentElement` 加 `mmd-preview-ready`、设 `window.__MMD_PREVIEW_READY__ = true`，并在 `document` 上派发 `mmd:ready`（detail 带 `selectors`）。`mmd_preview` 返回 `readyEvent` 与 `recommendedSelectors`；自动化等事件或等 class 即可，不需要进 frame，也不需要 `document.body.querySelector` 轮询兜底。
 
 `preview.html` 是带外层 iframe 的整页下载包装，不是工作台预览的作用域；排查工作台自动化时不要按 `.pano-frame` 找内容。
 
-预览按不可信内容隔离：`/mmd/preview/<slug>/` 响应带 CSP `sandbox allow-scripts allow-forms allow-modals allow-downloads`（没有 `allow-same-origin`），工作台内嵌 iframe 也用同一组 sandbox；预览里的 `localStorage` / `sessionStorage` 是响应时注入的内存 shim，刷新或重开即清空，读写不到工作台存储。CSP 仍允许预览发起 `http(s)` 图片、媒体与连接请求，外链内容要自己确认来源。最近一次构建失败（`.mmd/build.json` 的 `ok=false`）时，预览接口不会拿旧 `preview-inner.html` 冒充成功，而是返回 409 与 `problems`，工作台显示失败详情。
+预览按不可信内容隔离：`/mmd/preview/<slug>/` 响应带 CSP `sandbox allow-scripts allow-forms allow-modals allow-downloads`（没有 `allow-same-origin`），工作台内嵌 iframe 也用同一组 sandbox。预览里的 `localStorage` / `sessionStorage` 是响应时注入的内存 shim，刷新或重开即清空，读写不到工作台存储。CSP 仍允许预览发起 `http(s)` 图片、媒体与连接请求，外链内容要自己确认来源。最近一次构建失败（`.mmd/build.json` 的 `ok=false`）时，预览接口不会拿旧 `preview-inner.html` 冒充成功，而是返回 409 与 `problems`，工作台显示失败详情。

@@ -116,7 +116,7 @@ mmd_content action=record_list collection=characters sort=name order=desc
 mmd_content action=record_list collection=characters filter={role:"主角"}
 ```
 
-返回 `{ total, offset, limit, items, nextOffset, fields }`；`total` 是过滤后的条数，`nextOffset=null` 表示末页。`offset` 默认 0，`limit` 默认 50（1..200），`fields` 投影自动包含 `id`，`sort` 支持顶层字段或 `id`，`order` 只接受 `asc` / `desc`（空值始终最后），`filter` 为等值过滤（数组字段传标量=包含、传数组=全部包含）。未知 collection / 字段或非法参数直接报错。
+返回 `{ total, offset, limit, items, nextOffset, fields }`；`total` 是过滤后的条数，`nextOffset=null` 表示末页。`offset` 默认 0，`limit` 默认 50（1..200），`fields` 投影自动包含 `id`，`sort` 支持顶层字段或 `id`。`order` 只接受 `asc` / `desc`，空值始终排在最后；`filter` 是等值过滤，数组字段传标量表示包含、传数组表示全部包含。未知 collection、字段或非法参数直接报错。
 
 ## 工具
 
@@ -141,7 +141,7 @@ mmd_content action=singleton_patch singleton=guide pointer=/data/nested/b value=
 mmd_content action=validate
 ```
 
-- schema_set 先校验新 schema，再用现有 `content.json` 按新 schema 校验数据。数据不兼容时返回 `{ ok:false, written:false, dataProblems:[...] }`，不写 schema、不写数据；兼容时才把 schema、data 与 `project.json` 的 `content` 作为一次事务原子写入（没有数据文件时写入空数据）。成功后 `project.json` 切到 schema 模式。
+- schema_set 先校验新 schema，再用现有 `content.json` 按新 schema 校验数据。数据不兼容时返回 `{ ok:false, written:false, dataProblems:[...] }`，不写 schema、不写数据。兼容时才把 schema、data 与 `project.json` 的 `content` 作为一次事务原子写入（没有数据文件时写入空数据）。成功后 `project.json` 切到 schema 模式。
 - record_put 会按类型字段默认值和集合 defaults 补齐；没有 id 时用 idPrefix 生成。
 - record_put / singleton_put / singleton_patch 保存前跑 schema 校验；校验失败不落盘。
 - `singleton_patch` 默认用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
@@ -194,7 +194,7 @@ schema：
 
 资产表只是登记簿，构建不会自动追加资产规则；需要 `{{art:名}}` 时用 `mmd_asset action=rule` 按需生成。
 
-构建与检查返回统一的 `problems`：内容数据字段缺失或类型错误归 `origin=content`、`code=content`，schema 本身不合法归 `origin=schema`、`code=content-schema`，资产引用（`@名` / `{{asset:名}}`）不存在归 `origin=assets`、`code=asset-ref`。`mmd_check build=true` 构建失败时还会带 `build-failed`；按 `origin + code` 分支即可定位，不必匹配中文文案。
+构建与检查返回统一的 `problems`：内容数据字段缺失或类型错误归 `origin=content`、`code=content`；schema 本身不合法归 `origin=schema`、`code=content-schema`；资产引用（`@名` / `{{asset:名}}`）不存在归 `origin=assets`、`code=asset-ref`。`mmd_check build=true` 构建失败时还会带 `build-failed`。按 `origin + code` 分支即可定位，不必匹配中文文案。
 
 helpers 提供：
 

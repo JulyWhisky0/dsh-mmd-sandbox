@@ -1,15 +1,18 @@
 # 交付检查
 
-构建、检查、预览三条命令都过，才算交付。
+构建、检查、预览三条命令都过，有可见交互时再跑一次 UI 测试，才算交付。
 
 ## 1. 静态门禁
 
     mmd_check(slug, build=true)
+    # 公开发布前：
+    mmd_check(slug, build=true, publish=true)
 
 必须 0 error。检查项：
 
 - 人设 ≤10000、开场白 ≤4000、statusbar ≤200。
-- 世界书 entries 非空、标题 ≤20 字、content 非空、字段类型正确。
+- 世界书 entries 非空、标题 ≤20 字、单条正文 ≤3000 字、content 非空、字段类型正确。
+- 公开发布（`publish=true`）：固定传输字符（人设 + 启用/常驻/100% 概率世界书正文）∈ **2000–15000**，开场白 **≥200 字**；另按 [compliance.md](compliance.md) 人工核对 NSFW/SFW 与六大敏感分区、年龄数字、图片与引流红线。
 - 内容库（若声明）：按 schema 校验字段类型、required、options、ref、primary、min/max；视图文件与 inject 目标也要存在。
 - 构建成功、regex.json 与 worldbook.json 通过 validate.py。
 - 每条规则的 `<script>` 块通过 V8 语法编译；`build.json` 的 `scriptErrors` 为空。
@@ -32,7 +35,7 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 
     mmd_preview(slug)
 
-改过以下任意一项，必须看一眼实际页面：statusbar、sceneRules、任何 replaceString、CSS、脚本、theme、markers、资产、布局。预览是提取出的聊天页本体，不含诊断外壳；源文件比 regex.json 新时会尝试重建，之后走缓存。**先单独 mmd_build 并确认 ok=true，再 mmd_preview**；不要用预览能打开来证明构建成功（构建失败时预览会返回 409，不会复用旧预览）。预览的 `localStorage` 是内存 shim，刷新即清空；存档、跨设备、二次进入的持久化必须回真实聊天页验证。
+改过以下任意一项，必须看一眼实际页面：statusbar、sceneRules、任何 replaceString、CSS、脚本、theme、markers、资产、布局。预览是提取出的聊天页本体，不含诊断外壳；源文件比 regex.json 新时会尝试重建，之后走缓存。**先单独 mmd_build 并确认 ok=true，再 mmd_preview**；不要用预览能打开来证明构建成功。构建失败时预览会返回 409，不会复用旧预览。预览的 `localStorage` 是内存 shim，刷新即清空；存档、跨设备、二次进入的持久化必须回真实聊天页验证。
 
 ### 3.1 组件级测试
 
@@ -50,6 +53,12 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 - 组件依赖 SBK 事件时，先确认预览页已加载完、再挂壳；不要在脚本顶层查 DOM。
 - 要反复测时，刷新预览比重建整张卡便宜；改规则后仍要先 build。
 
+### 3.2 浏览器 UI 测试
+
+    mmd_ui_test(slug="...")
+
+有页签、弹窗、按钮、立绘切换、表单等交互时，把真实点击链路写成 `src/tests/ui.json`；断言元素、文本、属性、数量或 input 值，不要只截图。`evaluate` 需 `plan.unsafe=true`，只用于读计算样式、图片 `naturalWidth` 等；先看 `failures` 与 `console.errors`，再看 `.mmd/test/<时间戳>/` 下的截图。完整步骤、选择器、等待和边界见 [testing.md](testing.md)；预览 storage 是内存 shim，不能拿 UI 测试当持久化证据。
+
 ## 4. 交付前逐项
 
 - 三产物都在 .mmd/，且是本次构建时间。
@@ -60,6 +69,7 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 - 脚本顶层没有碰 DOM，有幂等哨兵，sdk.on 不在 mount 回调里。
 - 颜色用 var(--chat-*)，浮层 z-index 在 3500–7999。
 - 图片资产 src 是公网地址或 data URL，不是本地 assets 路径；音频/视频地址由规则或配置直接引用。
+- 有可见交互的卡跑过 `mmd_ui_test`：`ok=true`，关键点击链路有断言，console 0 error；`.mmd/test/` 不进 git。
 - 规则总数 ≤130，单条 ≤18000（编辑器 20000 留余量）。
 - 交付说明写了：新建卡 + 首次保存前选「使用新版」。
 - 交付说明写了：走整卡还是分离式，persona 是否需要手工粘贴。
@@ -76,10 +86,21 @@ WARN 要逐条看，并且 build 与 check 的数量应一致：常见的是触�
 | 状态面板不出现 | 缺外壳规则或 snapshot.auto | 两样都补齐 |
 | 按钮没反应 | 事件绑在顶层 / 没进 message:mount | 搬进回调 |
 | 中文标记匹配不到 | 模型吐的标记与规则不一致（尖括号信封被剥壳 / 方括号写错） | 对齐规则与 §7.1；要读 textContent 的块把信封改方括号 |
+| mmd_ui_test 报没有浏览器 | 本机没有 Edge / Chrome / Chromium，或路径不对 | 装一个，或用 `browserPath` / `MMD_BROWSER_PATH` |
+| mmd_ui_test 报 Node 版本 | Node <22，没有全局 `WebSocket` | 升级 Node 后重启 DSH |
+| UI 测试截图空白 / 等元素超时 | 页面未就绪、选择器层级不对、外部图床慢 | 先等 `html.mmd-preview-ready` 与根节点；检查选择器与页签；不要用固定 sleep |
 
-## 6. 验收口径
+## 6. 证据分级与验收口径
 
-- 本地：mmd_check 0 error；mmd_preview 页面结构正确。
-- 真机：导入新卡、选新版、看 sdkDebug 面板，确认脚本执行、事件触发、状态块渲染。
-- 跨设备：存档要跨设备验证；本地仿真证明不了「存住了」。
-- 不声称未经实际执行的运行结果已验证。
+交付说明必须按实际执行的最高等级如实标注，**严禁把 E2 / E3 说成 E4 / E5**：
+
+| 等级 | 含义 | 允许表述 |
+| --- | --- | --- |
+| **E1** | 三产物已落盘 `.mmd/` | 已生成 |
+| **E2** | `mmd_check(build=true)` 0 error（公开卡含 `publish=true`） | 静态检查通过 |
+| **E3** | `mmd_preview` 检查页面 + 有交互时 `mmd_ui_test` `ok=true` | 本地预览 / UI 测试通过 |
+| **E4** | 在真实 MMD 新版聊天页导入并通过 `?sdkDebug=1` 验证事件、渲染与交互 | 真站验证通过 |
+| **E5** | 在实体移动设备多轮对话并验证跨设备 `sdk.save` 持久化 | 实机验证通过 |
+
+- 未执行的层级必须明确写「未验证」及原因（如：预览 storage 是内存 shim，未上真站验证跨设备存档）。
+- 交付前同步核对 [compliance.md](compliance.md)：默认 NSFW 不标 SFW，六大敏感分区按阈值强制标注。

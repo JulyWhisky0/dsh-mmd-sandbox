@@ -25,7 +25,10 @@ fs.writeFileSync(previewFile, previewHtml)
 let server = null
 let port = 0
 let token = ''
+let shellHtml = ''
 let cookie = ''
+let webApi = null
+const savedWebUrl = process.env.DSH_WEB_URL
 
 function fakeCtx() {
   const box = { handler: null }
@@ -60,8 +63,10 @@ async function request(pathname, options = {}) {
 }
 
 before(async () => {
+  // Isolate the last-request Host fallback from the host process environment.
+  delete process.env.DSH_WEB_URL
   const { ctx, box } = fakeCtx()
-  registerWeb(ctx, { root })
+  webApi = registerWeb(ctx, { root })
   server = http.createServer((req, res) => {
     Promise.resolve(box.handler(req, res)).catch((error) => {
       if (!res.headersSent) { res.writeHead(500); res.end('test handler failed') }
@@ -76,10 +81,13 @@ before(async () => {
   const match = line.match(/mmd_token=([a-f0-9]+)/)
   assert.ok(match, '工作台页面必须下发 mmd_token Cookie')
   token = match[1]
+  shellHtml = shell.text
   cookie = 'mmd_token=' + token
 })
 
 after(async () => {
+  if (savedWebUrl === undefined) delete process.env.DSH_WEB_URL
+  else process.env.DSH_WEB_URL = savedWebUrl
   if (server) await new Promise((resolve) => server.close(resolve))
   try { fs.rmSync(root, { recursive: true, force: true }) } catch {}
 })
@@ -98,9 +106,41 @@ test('GET /mmd/ 下发 HttpOnly SameSite=Strict 的随机 token', async () => {
   assert.match(line, /SameSite=Strict/)
   assert.doesNotMatch(line, /Secure/)
   assert.equal(line.match(/mmd_token=([a-f0-9]+)/)[1].length, 64)
+  // 工作台壳是唯一免 token 的页面；token 注入进去，第三方 iframe 不依赖 Cookie。
+  assert.match(shellHtml, /window\.__MMD_TOKEN__="/)
+  assert.match(shellHtml, /href="\/mmd\/app\.css\?token=[a-f0-9]{64}"/)
+  assert.match(shellHtml, /src="\/mmd\/app\.js\?token=[a-f0-9]{64}"/)
 })
 
-test('API 必须带 token：缺 token 401，Cookie / x-mmd-token 均可用', async () => {
+test('工作台壳提供页签语义、状态播报、弹层焦点与预览 sandbox 边界', () => {
+  const html = fs.readFileSync(new URL('../lib/web/app.html', import.meta.url), 'utf8')
+  const js = fs.readFileSync(new URL('../lib/web/app.js', import.meta.url), 'utf8')
+
+  assert.match(html, /<nav[^>]+role="tablist"/)
+  assert.equal((html.match(/role="tab"/g) || []).length, 8)
+  assert.equal((html.match(/aria-selected="true"/g) || []).length, 1)
+  assert.equal((html.match(/aria-selected="false"/g) || []).length, 7)
+  assert.match(html, /id="status"[^>]+role="status"[^>]+aria-live="polite"/)
+  assert.match(html, /id="toast"[^>]+role="status"[^>]+aria-live="polite"/)
+
+  assert.match(html, /id="modal"[^>]+role="dialog"[^>]+aria-modal="true"/)
+  assert.match(html, /id="preview-overlay"[^>]+role="dialog"[^>]+aria-modal="true"/)
+  assert.match(html, /id="modal-close"[^>]+aria-label="关闭对话框"/)
+  assert.match(html, /id="pv-close"[^>]+aria-label="关闭预览"/)
+  assert.match(html, /id="pv-open"[^>]+disabled/)
+
+  const iframe = (html.match(/<iframe[^>]+id="pv-frame"[^>]*>/) || [])[0] || ''
+  assert.match(iframe, /sandbox="allow-scripts allow-forms allow-modals allow-downloads"/)
+  assert.doesNotMatch(iframe, /allow-same-origin/)
+
+  for (const name of ['boot', 'switchRoot', 'viewState', 'syncActionButtons', 'trapDialogFocus']) {
+    assert.match(js, new RegExp('function ' + name + '\\('))
+  }
+  assert.match(js, /viewSeq/)
+  assert.match(js, /previewReturnFocus/)
+})
+
+test('API 必须带 token：缺 token 401，Cookie / x-mmd-token / query 均可用', async () => {
   const missing = await request('/mmd/api/roots')
   assert.equal(missing.status, 401)
   assert.ok(missing.json && missing.json.error)
@@ -123,6 +163,11 @@ test('API 必须带 token：缺 token 401，Cookie / x-mmd-token 均可用', asy
   assert.equal(staticNoToken.status, 401)
   const staticWithCookie = await request('/mmd/app.js', { headers: { cookie } })
   assert.equal(staticWithCookie.status, 200)
+  const staticWithQuery = await request('/mmd/app.js?token=' + token)
+  assert.equal(staticWithQuery.status, 200)
+  // 任一凭据正确即可；错误的 header 不应压过正确的 Cookie。
+  const mixed = await request('/mmd/api/roots', { headers: { cookie, 'x-mmd-token': 'f'.repeat(64) } })
+  assert.equal(mixed.status, 200)
 })
 
 test('Host 只允许回环地址', async () => {
@@ -219,6 +264,10 @@ test('预览文档带 CSP sandbox，并注入内存 Storage shim（不落盘）'
 
   const noToken = await request('/mmd/preview/demo/')
   assert.equal(noToken.status, 401)
+  // iframe 无法带 Cookie 时用查询参数；工作台把 token 拼进 previewHref。
+  const queryToken = await request('/mmd/preview/demo/?token=' + token)
+  assert.equal(queryToken.status, 200)
+  assert.match(String(queryToken.headers['content-security-policy']), /^sandbox /)
   const withRoot = await request('/mmd/preview/demo/?root=' + encodeURIComponent(root), { headers: { cookie } })
   assert.equal(withRoot.status, 200)
   assert.match(String(withRoot.headers['content-security-policy']), /^sandbox /)
@@ -238,6 +287,10 @@ test('500 只回 requestId，不泄露 e.message / 绝对路径', async () => {
   assert.ok(!/[A-Za-z]:[\\/]/.test(r.text), '不能回显盘符路径')
 })
 
+test('getBaseUrl 记住最近一次通过 Host 校验的 origin', () => {
+  assert.equal(webApi.getBaseUrl(), 'http://127.0.0.1:' + port)
+})
+
 test('预览构建失败返回 409 + problems，而不是 200 或 500', async () => {
   initProject(root, { slug: 'broken-card', name: '坏卡' })
   // 让构建在读取配置时就失败（不进入 Python），错误会带 problems 数组。
@@ -253,4 +306,25 @@ test('预览构建失败返回 409 + problems，而不是 200 或 500', async ()
   assert.ok(r.json.problems.some((p) => p.level === 'error'))
   assert.equal(typeof r.json.requestId, 'string')
   assert.ok(!r.text.includes(root), 'problems 里的绝对路径也要脱敏')
+})
+
+test('GET /mmd/preview 在构建失败时返回 409 且保留 warning 级别', async () => {
+  const slug = 'failed-preview-get'
+  initProject(root, { slug, name: '失败预览' })
+  const outDir = path.join(root, 'projects', slug, '.mmd')
+  fs.mkdirSync(outDir, { recursive: true })
+  fs.writeFileSync(path.join(outDir, 'preview-inner.html'), previewHtml)
+  fs.writeFileSync(path.join(outDir, 'build.json'), JSON.stringify({
+    ok: false,
+    problems: [
+      { level: 'error', origin: 'rules', code: 'rule-script-syntax', message: '脚本语法错误' },
+      { level: 'warning', origin: 'rules', code: 'rule-dead', message: '未命中警告' }
+    ]
+  }))
+  const r = await request('/mmd/preview/' + slug + '/', { headers: { cookie } })
+  assert.equal(r.status, 409)
+  assert.equal(r.json.ok, false)
+  assert.match(r.json.error, /1 项错误/)
+  assert.equal(r.json.problems.filter((p) => p.level === 'error').length, 1)
+  assert.equal(r.json.problems.filter((p) => p.level === 'warning').length, 1)
 })

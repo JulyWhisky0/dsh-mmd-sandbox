@@ -19,6 +19,7 @@ MMD 沙盒模式（chatVersion: 1）。本文是插件内的平台事实源，�
 - **抽取时机**：装卡那一刻按规则顺序抽出，与匹配是否命中无关。只放 style/script 的规则可以故意写一个谁都不引用的匹配式。
 - **执行次数**：聊天页 / 分享页整张卡只跑一次；创卡页预览会反复重装，**脚本必须幂等**，自带已初始化哨兵。
 - **执行方式**：内联脚本经 eval 包进函数并 call(window)，顶层 var/let/const/function/class 会显式回挂 window，所以 onclick="tap()" 找得到。type="module" 会被当经典脚本执行，里面写 import 必报错。
+- **多规则作用域**：多条 `<script>` 规则各自独立执行；跨规则共享且会重新赋值的状态、存档簿、计时器和运行标志必须统一挂在 `window.<命名空间>` 下，不要让闭包只捕获某条规则私有的顶层 `var`。
 - **错误隔离**：一段脚本报错只废掉它自己，后面的规则照跑；不弹窗，进调试面板。
 - **切会话**：脚本不重跑，订阅不清除，舞台会被平台关掉；属于某个会话的计数要自己在 conversation:switch 里清。
 
@@ -32,7 +33,7 @@ MMD 沙盒模式（chatVersion: 1）。本文是插件内的平台事实源，�
 
 沙盒是部署在 c<卡片ID>.sbx.<站点域> 的独立 Vue 应用，以跨源 iframe 嵌入宿主。作者节点 getRootNode() === document，不是 Shadow DOM。
 
-这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上。工作台预览是 CSP `sandbox` 的 opaque origin，`localStorage` / `sessionStorage` 是内存 shim，刷新即清空；跨设备或重开持久化只能在真实聊天页验证（见 `docs/workbench.md` 与 `docs/security-model.md`）。
+这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上。工作台预览是 CSP `sandbox` 的 opaque origin，`localStorage` / `sessionStorage` 是内存 shim，刷新即清空。跨设备或重开持久化只能在真实聊天页验证（见 `docs/workbench.md` 与 `docs/security-model.md`）。
 
 - Shadow DOM 在沙盒是纯负债：iframe 已经完成隔离，再套一层只会和平台的 querySelector 收窄、变量继承打架。
 - localStorage 可用，且按卡天然隔离（每张卡一个独立源），可放单卡本地偏好；不跨卡、不跨设备。
@@ -174,7 +175,9 @@ ready · message:new · message:done · message:stream · message:mount · messa
 | 当场状态（滚动、抽屉、草稿） | sdk.cache 或内存 | 刷新就该回初始 |
 
 - save.get / save.keys 必须 try/catch：瘦预览同步抛 SdkError，不 catch 就废掉整段脚本。
-- save 键 ≤ 64 字符，不能含冒号，值必须可 JSON.stringify；约 10 个键、set 20 次/分钟。
+- save 键 ≤ 64 字符，不能含冒号，值必须可 JSON.stringify；最多 10 个键、set 20 次/分钟。长线多槽位存档应打包进单个版本化对象（如 `slots` + `auto`），避免占满 10 键上限。
+- `save.remove` 在部分部署真机可能返回 `NETWORK`；删档建议同时兼容 `save.set(key, null)` 或在单键对象内移除槽位。
+- 读档只能恢复游戏快照，不能删除或分叉宿主聊天历史：长线卡读档时应生成一次性续档上下文，随下一次玩家确认发送交给模型，并提示「旧消息仍在」。
 - **游客存档退出即失，登录不迁移**，作者自己是登录态碰不到这个差别。别把攒进度做成唯一玩法。
 - **基座陷阱**：save.get 抛过一次，SBK 的 core-store 会把 deadSave 钉死，这一整页 save.set 全是空调用。写完要么核对 set 真被调用，要么自己走 sdk.save.set 兜底。
 - 写点纪律：只在该写的离散动作写（点保存、结算且数值真的变了）；输入框每敲一个字、滑条每一动都不写。先把写点砍到分钟级，再谈攒批。
@@ -221,7 +224,7 @@ ready · message:new · message:done · message:stream · message:mount · messa
 
 - 会被删：iframe link meta base form object embed。
 - 非白名单标签只删标签，文字保留。
-- **中文尖括号标签会被整个剥掉**：剥壳正则含 \u4e00-\u9fa5。剥壳跑在场景规则之后，所以尖括号块能被规则先替换掉、正常渲染；但凡是直接读气泡 textContent 的路径（pinned 精简条、hydrate 兜底解析、自写脚本读原文），尖括号标记都读不到。信封与字段怎么选见 §7.1：交给 SBK 的原生状态块用方括号，只由卡自己的规则消费的块可以用尖括号信封。
+- **中文尖括号标签会被整个剥掉**：剥壳正则含 \u4e00-\u9fa5。剥壳跑在场景规则之后，所以尖括号块能被规则先替换掉、正常渲染。但凡是直接读气泡 textContent 的路径（pinned 精简条、hydrate 兜底解析、自写脚本读原文），尖括号标记都读不到。信封与字段怎么选见 §7.1：交给 SBK 的原生状态块用方括号，只由卡自己的规则消费的块可以用尖括号信封。
 - HTML 元素上任意 on* 保留（click/hover/input/change/focus 都能用）；**SVG 内 on* 被删**，交互必须套 HTML 壳。
 - **作者自写 data-* 全删**；aria-* 与 role 属性被删（平台限制）；id 撞 document 属性名即删，加前缀。
 - SAFE_FOR_XML 默认开：属性值命中 (--!?|])> 或闭合串会让整条属性消失 → 比较运算符两侧留空格，逻辑别写进属性。
@@ -292,7 +295,17 @@ statusbar 平台没给任何样式，背景、高度全要自己写；留空则�
 - 必须自己补 flex-shrink:0，否则内容一多会被压扁。
 - 不用写粘顶：它是 root 的 flex item，天然不随消息滚动。
 - **功能栏是静态的**：只在装载时渲染一次，不存在重新跑正则刷新。动态状态只能靠 JS 在 message:mount / message:done 里改已有节点的文字、class、内联 style。
-- JS 插入的功能栏节点可以保留；按固定 id 幂等挂载或复用宿主。
+- JS 插入的功能栏节点在创卡页预览重绘时留不住；固定结构写进规则，长期面板放 `sdk.stage`。
+
+### 8.5 宿主弹窗换肤（`[data-host]`）
+
+角色 CSS 不能跨源直接选中父页面裸类（如 `.sandbox-host`、`.model-setting-scope`）。父页面提供两条公开换肤通路：
+
+1. **18 个底栏与弹窗 `--chat-*` 变量**：负责基础统一配色。
+2. **受控 `[data-host="…"]` 静态 CSS 通道**（规则 `<style>` 由平台抽取过滤后注入宿主）：共开放 **21 个根**——`conversations`、`conv-delete`、`conv-rename`、`conv-limit`、`models`、`model-setting`、`persona`、`persona-confirm`、`extra`、`style`、`instructions`、`reset`、`background`、`assistant-intro`、`message-edit`、`message-delete`、`message-backtrack`、`share-role`、`share-records`、`summary`、`summary-confirm`。
+   - 明确**未开放**：`recharge`、`sdk-prompt`、`sandbox-lost`、`boot-loading`、登录页。
+   - **过滤硬边界**：每条选择器必须直接从精确的开放 `[data-host="…"]` 开始，写平铺 CSS；**原生嵌套、含 `url(` 的声明、以及 `:has()` 会被丢弃**。不能改平台文案、图标、价格、权限或覆盖宿主 `transform` 动画。
+   - `summary` 根直接挂在 `.summary-sheet` 上（写 `[data-host="summary"]`，不要写 `[data-host="summary"] .summary-sheet`），正文编辑与锚点层在其内部；`summary-confirm` 与 `persona-confirm` 属于独立树。
 
 ## 9. 正则机制
 
@@ -333,23 +346,23 @@ findRegex 别含 HTML 标签；别含独立保留字 html / head / body / css；
 
 ## 10. 长度契约
 
-| 项 | 上限 | 超出后果 |
+| 项 | 上限 / 要求 | 超出后果 |
 | --- | --- | --- |
 | chatVersion | 必须 1 | 非新版聊天页，SDK 与 data-* 全失效 |
 | pageDepth | 固定 2 | 新页不实现，非 2 WARN |
+| 角色名称 | 20 字 | 平台 UI 限制 |
 | statusbar | 200 字 | ERROR |
-| beginning | 4000 字（源码真值） | 平台导入静默截断；插件构建/检查报错 |
-| personality | 10000 字 | ERROR |
+| beginning | ≤4000 字（公开发布 ≥200 字） | 平台导入静默截断；构建/公开检查报错 |
+| personality | ≤10000 字 | ERROR |
+| 公开固定传输字符 | 2000–15000 字（含边界） | 仅公开发布审核要求：人设 + 已启用/常驻/100% 概率世界书正文 |
 | scriptName | UI 20 / 源码 200 | 交付按 20 |
 | findRegex | UI 1000 / 源码 4096 | 交付按 1000 |
 | replaceString | 导入 100000 / 编辑器 20000 | 编辑器超限静默拒绝保存整条修改 |
 | imageUrl | 2048 字 | 静默截断 |
 | regex_scripts | 130 条 | ERROR，导入截断 |
-| 世界书条目标题 | 20 字 | WARN |
+| 世界书标题 / 单条正文 | 标题 ≤20 字 / 正文 ≤3000 字 | 标题超限 WARN；正文超限 ERROR |
 
-导入正则 JSON 顶层恰好 6 键：chatVersion、pageDepth、statusbar、beginning、personality、regex_scripts。出现 worldbook / entries / role 等 → ERROR。regex_scripts 为空且 personality 空白 → ERROR。
-
-构建与检查返回结构化的 `problems`：每项有 `level`、`origin`、`code`、`message`，`origin` 为 project / schema / content / assets / rules / sbk / build / runtime / preview；超长、死规则、脚本语法、资产引用等按 `origin + code` 定位。构建返回 `artifacts`（字节数 + sha256）和 `ruleDiff`（规则变更摘要）；`checkProject(build=true)` 失败时记 `build-failed`；资产表 JSON 损坏记 `asset-json-invalid`。卡内 SBK 运行时版本与当前插件不一致时给 `runtime-version` 警告，重新构建即对齐。
+导入正则 JSON 顶层恰好 6 键：`chatVersion`、`pageDepth`、`statusbar`、`beginning`、`personality`、`regex_scripts`。出现 `worldbook` / `entries` / `role` / `presentation` 等 → ERROR。`regex_scripts` 为空且 `personality` 空白 → ERROR。公开发布合规、NSFW/SFW 机制与分区规范见 `compliance.md`。
 
 ## 11. 交付与人设
 

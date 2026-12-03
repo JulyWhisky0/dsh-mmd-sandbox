@@ -81,7 +81,7 @@ r"""build_sbk.py —— SBK（MMD 沙盒模式基座）生成器。
                       只打包白名单里的模块 + 它们的依赖闭包（表见 ASSET_DEPS），其余
                       模块完全不进正则；字符串 "auto" = 按 modes（status/chrome/pinned）
                       推导本次真正启用的模块，再补依赖闭包。sbk-css 与 sbk-boot 恒在。
-                      省略该字段 = 全量 19 个模块，产物与 0.7.3 逐字节相同。示例：
+                      省略该字段 = 全量 19 个模块。示例：
                       ["core.js","core-store.js","core-boot.js","ui.js","ui-panel.js"]
                       或 "auto"（新项目模板默认；关掉 modes 后构建会自动缩小运行时）
 
@@ -111,7 +111,7 @@ boot 信封形如 `{"v":2, "base":…, "presets":{…}, "preset":"…"}`，走 `
 hud.js → hud-render.js → ui.js → ui-panel.js → ui-nav.js → ui-icon.js → ui-fan.js →
 ui-dock.js → ui-bubble.js → ui-inject.js → ui-codex.js → ui-map.js → ui-stage.js`。
 
-省略 `assets` 时全量打包，产物与 0.7.3 逐字节相同；写了白名单或 "auto" 则只打包
+省略 `assets` 时全量打包 19 个内置模块；写了白名单或 "auto" 则只打包
 「装配计划 ∪ 依赖闭包 ∪ {core-boot.js}」，顺序仍取 ASSET_ORDER（见 resolve_assets）。
 "auto" 只推导内置模式：status 需要 protocol/hud/hud-render，pinned 需要 protocol，
 chrome 需要 ui-dock/theme-panel；ui-inject/ui-codex/ui-map/ui-stage 与 ui-bubble 属于
@@ -900,8 +900,7 @@ def auto_asset_plan(cfg):
 def resolve_assets(cfg, diag):
     """把可选的 assets 配置展开成「本次真正打包的模块清单」。
 
-    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False：行为与 0.7.3 完全一致，
-      产物逐字节不变（这是本特性的兼容红线）。
+    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False（全量打包 19 个内置模块）。
     · assets 是 "auto" → 按 modes 推导内置模块，再补依赖闭包；
       等价于自动写出一份与实际装配一致的白名单。
     · assets 是数组 → 白名单 ∪ 依赖闭包 ∪ {core-boot.js}，按 ASSET_ORDER 排序。
@@ -2436,7 +2435,7 @@ def build(cfg, diag, strip=True):
 
     # ---- 0. 运行时装配计划：assets 白名单 / auto 推导 ∪ 依赖闭包（省略 assets = 全量 19 个）----
     # 只决定「打包哪些模块」，不改变规则顺序、拆条边界或 18000 门禁：模块仍按 ASSET_ORDER
-    # 装载、仍按完整 IIFE 边界装箱，所以默认全量的产物与 0.7.3 逐字节相同。
+    # 装载、仍按完整 IIFE 边界装箱。
     plan = resolve_assets(cfg, diag)
     cfg["assetPlan"] = plan
     explicit = plan["explicit"]

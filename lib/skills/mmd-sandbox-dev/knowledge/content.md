@@ -67,7 +67,8 @@ text / longtext / number / boolean / select / multiselect / tags / list / ref / 
 
 地址只在 `artwork.json` 里维护一次；内容数据不要复制 URL。
 
-- asset 字段写 `@立绘`：构建、检查、内容写入前按当前项目的资产表解析成 `src`；未知名字报 `引用不存在的资产`。工作台保存的仍是 `@立绘`；输入 `@名` 时即时标红，保存内容数据前会扫描所有 asset 字段（含单例），有缺失就提示并阻止保存。工作台资产选择器带缩略图（图片懒加载，音视频 / 其他用图标或文字），点击写入 `@资产名`，手动输入 URL 仍保留。
+- asset 字段写 `@立绘`：构建、检查、内容写入前按当前项目的资产表解析成 `src`；未知名字报 `引用不存在的资产`。工作台保存的仍是 `@立绘`；输入 `@名` 时即时标红，保存内容数据前会扫描所有 asset 字段（含单例），有缺失就提示并阻止保存。
+  工作台资产选择器带缩略图（图片懒加载，音视频 / 其他用图标或文字），点击写入 `@资产名`；手动输入 URL 仍保留。
 - 其他字符串或 json 内部写 `{{asset:BGM}}`：构建 / 检查时展开成地址；未知名字直接报错，不会留下占位。源 `content.json` 不会被改写。
 - asset 字段也接受 `https://` / `http://` / `data:` 地址；有对应资产名时优先写 `@名`，保持地址单一真源。
 
@@ -123,7 +124,9 @@ mmd_content action=singleton_patch singleton=guide pointer=/data/nested/b value=
 mmd_content action=validate
 ```
 
-`record_put` / `singleton_put` / `singleton_patch` 写前校验，失败不落盘。`schema_set` 先校验新 schema，再用现有数据按新 schema 校验：不兼容时返回 `{ ok:false, written:false, dataProblems }`，schema、数据与 `project.json` 都不写；兼容时才把三者作为一次事务原子写入，没有数据文件时写空数据并切换 schema 模式。
+`record_put` / `singleton_put` / `singleton_patch` 写前校验，失败不落盘。
+
+`schema_set` 先校验新 schema，再用现有数据按新 schema 校验。不兼容时返回 `{ ok:false, written:false, dataProblems }`，schema、数据与 `project.json` 都不写；兼容时才把三者作为一次事务原子写入，没有数据文件时写空数据并切换 schema 模式。
 
 `singleton_patch` 默认用 JSON Merge Patch：对象递归合并，`null` 删除键，数组整体替换；合并后整体校验，失败不落盘，成功返回 `{ singleton, value, ...saved }`。`singleton_put` 仍是整份替换。
 
@@ -150,9 +153,11 @@ export default function render({ schema, data, helpers }) {
 }
 ```
 
-构建时先解析 sceneRules 与 @file，并展开配置里的 `{{asset:名}}`；再校验内容数据（asset 字段的 `@名` 会检查资产是否存在），把数据里的 `@名` / `{{asset:名}}` 解析成地址，渲染视图，按 inject 写入 sceneRules；资产规则不会自动追加（需要时用 mmd_asset action=rule 按需生成）。构建与检查返回的 `problems` 里，内容数据问题归 `origin=content` / `code=content`，schema 问题归 `origin=schema` / `code=content-schema`，资产引用缺失归 `origin=assets` / `code=asset-ref`；`mmd_check build=true` 构建失败时另有 `build-failed`，按 `origin + code` 分支即可。
+构建时先解析 sceneRules 与 @file，并展开配置里的 `{{asset:名}}`；再校验内容数据（asset 字段的 `@名` 会检查资产是否存在），把数据里的 `@名` / `{{asset:名}}` 解析成地址，渲染视图，按 inject 写入 sceneRules。资产规则不会自动追加；需要时用 `mmd_asset action=rule` 按需生成。
 
-helpers：json / esc / js / quote / byId / collection / singleton / wrapScript / asset / assetUrl / assetGroup。`asset(名)` 返回 `{ name, src, type, note, tags }`，`assetUrl(名)` 返回 `src`；`assetGroup(key)` 返回显式资产组的 `{ key, label, items, default }`（items 是摘要数组，default 是摘要或 null），组不存在或 key 为空直接报错；视图拿到的 data 已经解析过资产引用。
+构建与检查返回的 `problems` 里，内容数据问题归 `origin=content` / `code=content`，schema 问题归 `origin=schema` / `code=content-schema`，资产引用缺失归 `origin=assets` / `code=asset-ref`。`mmd_check build=true` 构建失败时另有 `build-failed`；按 `origin + code` 分支即可。
+
+helpers：json / esc / js / quote / byId / collection / singleton / wrapScript / asset / assetUrl / assetGroup。`asset(名)` 返回 `{ name, src, type, note, tags }`，`assetUrl(名)` 返回 `src`；`assetGroup(key)` 返回显式资产组的 `{ key, label, items, default }`（items 是摘要数组，default 是摘要或 null），组不存在或 key 为空直接报错。视图拿到的 data 已经解析过资产引用。
 
 .txt / .html / .css 视图支持 {{json}}、{{schema}}、{{data}}、{{collection:名字}}、{{singleton:名字}}、{{field:集合:记录id:字段}}。
 

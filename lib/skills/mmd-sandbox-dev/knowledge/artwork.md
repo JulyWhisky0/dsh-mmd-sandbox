@@ -242,7 +242,7 @@ bgm.loop = true
 - 外链要允许跨域读取时，图片用 `<img>` 不受影响；音频/视频播放通常也不要求 CORS。
 - 外链失效时工作台预览会显示空图/播放失败；交付前逐条打开确认。
 - 不要用 `javascript:`、`blob:` 作为资产地址。
-- 地址按原文展开，脚本里直接赋值即可；不要再 `encodeURI`，那会把地址里的 `%20` 二次编码成 `%2520`，服务端 404、浏览器报 `ERR_BLOCKED_BY_ORB`，表现为载入后播放失败。需要拼参数时只对参数段用 `encodeURIComponent`。
+- 地址按原文展开，脚本里直接赋值即可；不要再 `encodeURI`，那会把地址里的 `%20` 二次编码成 `%2520`。服务端会 404，浏览器报 `ERR_BLOCKED_BY_ORB`，表现为载入后播放失败。需要拼参数时只对参数段用 `encodeURIComponent`。
 
 ## 8. 工作台
 
@@ -254,7 +254,7 @@ bgm.loop = true
 - 保存资产时保留 `groups`，但工作台资产页没有组编辑 UI；要改组用 `mmd_asset action=groups_set`；
 - 点「预览」看图片、听音频、播视频，或新窗口打开。
 
-tags 的建议来自固定常用词与当前项目已有标签，但不受词表限制。建议用 `mmd_asset action=list/group` 先看清资产再打标签；工作台不提供「生成规则」按钮，要正文图片规则用 `mmd_asset(action="rule")` 或自己写规则。保存时检查名字唯一、地址是外链或 data URL、tags 是合法字符串数组。
+tags 的建议来自固定常用词与当前项目已有标签，但不受词表限制。建议用 `mmd_asset action=list/group` 先看清资产再打标签。工作台不提供「生成规则」按钮；要正文图片规则，用 `mmd_asset(action="rule")` 或自己写规则。保存时检查名字唯一、地址是外链或 data URL、tags 是合法字符串数组。
 
 ## 9. 校验
 

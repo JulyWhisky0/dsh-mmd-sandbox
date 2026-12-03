@@ -16,8 +16,9 @@ projects/<slug>/
 │  ├─ content.schema.json 可选：内容库结构（新卡）
 │  ├─ content.json      可选：内容库数据
 │  ├─ views/             可选：内容库视图
+│  ├─ tests/             可选：浏览器 UI 测试计划（ui.json）
 │  └─ presets/
-└─ .mmd/                构建产物
+└─ .mmd/                构建产物与测试产物
 ```
 
 ## 一个事实一个真源
@@ -33,8 +34,9 @@ projects/<slug>/
 | 内容库结构（可选） | `src/content.schema.json` |
 | 内容库数据（可选） | `src/content.json` |
 | 内容库视图（可选） | `src/views/` |
+| 浏览器 UI 测试计划（可选） | `src/tests/*.json` |
 
-`.mmd/` 是产物，不要手改。
+`.mmd/` 是产物，不要手改。`.mmd/test/` 是 UI 测试产物，也不是源文件。
 
 ## 三个产物
 
@@ -58,9 +60,19 @@ projects/<slug>/
 
 同一份文件有字节数或 sha256 变化就说明产物被实际改动；用它可以区分「构建成功但内容没变」和「真的变了」。
 
-`.mmd/build.json` 的 `ok` 是「这个项目当前是否构建成功」的权威状态：`projectSummary.built` 与 `previewInfo.buildOk` 都读它；没有 `build.json` 的旧项目才回退到「有 regex.json」。构建失败时旧三产物不会被覆盖，但 `built` 必须按失败处理，预览也不会拿旧 `preview-inner.html` 冒充成功。预览生成器把未转义的 iframe 内层直接写到 `--inner-out` 临时文件，引擎读取后再原子替换 `.mmd/preview-inner.html`，不再从 `preview.html` 的正则抓 `srcdoc`。
+`.mmd/build.json` 的 `ok` 是「这个项目当前是否构建成功」的权威状态。`projectSummary.built` 与 `previewInfo.buildOk` 都读它；只有没有 `build.json` 的旧项目，才回退到「有 regex.json」。构建失败时旧三产物不会被覆盖，但 `built` 必须按失败处理，预览也不会拿旧 `preview-inner.html` 冒充成功。预览生成器把未转义的 iframe 内层直接写到 `--inner-out` 临时文件，引擎读取后再原子替换 `.mmd/preview-inner.html`，不再从 `preview.html` 的正则抓 `srcdoc`。
 
 `.mmd/preview.html` 是本地诊断外壳：片段 iframe 保留 `allow-same-origin` 才能测量内容高度，只在本地直接打开时使用，不要放到带敏感同源数据的站点上；工作台返回的是 `.mmd/preview-inner.html`，由服务端加 CSP `sandbox` 后提供。
+
+## UI 测试
+
+`mmd_ui_test` 读取项目里的 `src/tests/*.json`（默认 `src/tests/ui.json`），在预览页上执行数据驱动步骤，输出到 `.mmd/test/<时间戳>/`（截图、失败图）。计划示例、步骤表与选择器约定见 [skill 的 testing.md](../lib/skills/mmd-sandbox-dev/knowledge/testing.md)。
+
+- 测试计划是项目数据，走工作台文件白名单与原子写；不参与构建，不进入 persona / worldbook / regex 三产物。
+- 没有 `src/tests/ui.json` 时跑内置 smoke：等预览根节点、确认唯一、截一张图。
+- 运行需要 Node.js ≥22（全局 `WebSocket`）和本机 Edge / Chrome / Chromium；工具用临时 profile，正常结束会删除。
+- `plan.unsafe=true` 才允许 `evaluate`；`open` 与 `evaluate` 能操作被测页面，只运行本项目自己的计划。
+- 截图可能包含卡内正文与立绘，`git` 不提交 `.mmd/test/`；预览的 storage 是内存 shim，UI 测试不能证明跨设备持久化。
 
 构建输入路径同样有边界：`assetDir`、`presets` 里的文件与 `hostStyles` 都必须落在项目 `src/` 内（经 realpath，symlink 越界也算），绝对路径与 `../` 会被构建器拒绝；唯一例外是插件自带的只读 SBK 运行时目录。需要外部宿主 CSS 时先复制进 `src/`。
 
@@ -86,7 +98,9 @@ projects/<slug>/
 - `code` 至少覆盖 `rule-dead`、`rule-script-syntax`、`rule-size`、`asset-problem`、`content-problem`、`sbk-problem`、`build-problem`、`build-failed`、`asset-json-invalid`、`runtime-version`；自动化按 `origin + code` 分支，不匹配中文文案。
 - `rule` / `line` 仅在能定位时出现；`message` 保留可读文案，用于展示。
 
-构建器日志里的 `WARNING` 与 `ERROR` 都会被解析；规则名、资产名等会被归到对应 `origin`。构建器只给了数量而没给逐条文案时，会出现一条 `build-problem`，message 为「构建器报告 N 条错误（见 build.log）」，不会静默。 `mmd_build` 工具遇到可分类失败会返回 `ok=false` 与 `problems`，不写新产物；脚本语法错误时构建器仍会跑完（保留 dead-rule 等 WARN），随后恢复旧的 `.mmd/regex.json` / `worldbook.json` / `persona.txt` / `sbk-runtime.json`，只更新 `.mmd/build.log` 与失败 `.mmd/build.json`。只有无法分类的环境异常才抛出。`build_sbk.py` 以非零退出（例如配置错误）时也会写 `.mmd/build.log`，`buildProject` 的异常带 `problems`；`mmd_check build=true` 会合并这些分类，同时保留一条 `build-failed`。
+构建器日志里的 `WARNING` 与 `ERROR` 都会被解析；规则名、资产名等会被归到对应 `origin`。构建器只给了数量而没给逐条文案时，会出现一条 `build-problem`，message 为「构建器报告 N 条错误（见 build.log）」，不会静默。
+
+`mmd_build` 工具遇到可分类失败会返回 `ok=false` 与 `problems`，不写新产物。脚本语法错误时，构建器仍会跑完（保留 dead-rule 等 WARN），随后恢复旧的 `.mmd/regex.json` / `worldbook.json` / `persona.txt` / `sbk-runtime.json`，只更新 `.mmd/build.log` 与失败 `.mmd/build.json`。只有无法分类的环境异常才抛出。`build_sbk.py` 以非零退出（例如配置错误）时也会写 `.mmd/build.log`，`buildProject` 的异常带 `problems`；`mmd_check build=true` 会合并这些分类，同时保留一条 `build-failed`。
 
 `checkProject` 的每项 `checks` 也带 `origin`，顶层 `problems` 是所有非 ok 检查的映射。`mmd_check` 带 `build=true` 时，构建失败会记 `build-failed`（`origin=build`）并合并构建器 `problems`；构建成功才记 `ok`。资产表 JSON 损坏时 `mmd_build` 直接失败（`origin=assets`、`code=asset-json-invalid`），不继续构建、不覆盖旧产物。
 
@@ -113,19 +127,22 @@ projects/<slug>/
 
 ## 平台上限
 
+- 角色名 / 世界书标题 ≤ 20 字符
 - 人设 ≤ 10000 字符
-- 开场白 ≤ 4000 字符
+- 开场白 ≤ 4000 字符（公开发布要求 ≥ 200 字符）
+- 世界书单条正文 ≤ 3000 字符
+- 公开固定传输字符（人设 + 已启用、常驻、100% 概率世界书正文）：2000–15000 字符（传 `mmd_check(..., publish=true)` 校验）
 - statusbar ≤ 200 字符
-- 单条规则 replaceString ≤ 20000 字符
-- 规则数 ≤ 130
+- 单条规则 replaceString ≤ 20000 字符（构建默认按 18000 留余量）
+- 规则总数 ≤ 130
 
-规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等）；例如真实项目 49 = 33 + 16。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则。
+规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则。
 
-sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。示例见 [troubleshooting.md](troubleshooting.md#构建报规则会产出可见内容但匹配不到)。
+sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。错误码说明见 [troubleshooting.md](troubleshooting.md#如何阅读-problems)。
 
 ## SBK 运行时
 
-`src/sbk/` 在建卡时从插件复制，之后随卡冻结。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
+`src/sbk/` 在建卡时从插件复制，之后由卡自己保存；构建只补缺失文件，不覆盖已有文件。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
 
 - `assets`：模块文件名数组，或字符串 `"auto"`。数组的装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`；`"auto"` 按 `modes` / `statusRenderer` 推导内置模块再补闭包（status → protocol/hud/hud-render，pinned → protocol，chrome → theme-panel/ui-dock；ui-bubble / ui-inject / ui-codex / ui-map / ui-stage 属于作者按需扩展，不自动加入）。仍按固定顺序输出；省略时全量 19 个模块。新项目模板默认 `"assets": "auto"`，默认 status+chrome 为 14 个模块，关掉界面后只剩基础 4 个。写错模块名或运行时缺文件会在构建期报 ERROR。
 - `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。
@@ -135,7 +152,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```json
 {
   "schemaVersion": 1,
-  "pluginVersion": "0.8.2",
+  "pluginVersion": "0.1.0",
   "total": 19,
   "explicit": false,
   "bundled": ["core.js", "…"],
@@ -178,13 +195,13 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 `groups` 是可选的显式资产组，顺序即展示顺序：
 
 - 每组 `{ key, label?, default?, items }`；`key` 非空且全表唯一，`label` 省略时等于 `key`。
-- `items` 非空，引用 `items` 里已有的资产名，组内不能重复；一个资产可以属于多个组。
+- `items` 非空，引用资产表 `items` 里已有的名字，组内不能重复；一个资产可以属于多个组。
 - `default` 必须在组内；省略或失效时读取结果取组内第一项。
 - `mmd_asset action=group groupBy=group` 先套用 type/tag/keyword 过滤，再按组返回，过滤后空组省略；`default` 返回资产摘要或 null。
 - `mmd_asset action=groups_set` 只覆盖 `groups`，资产 `items` 原样写回；`saveArtwork` 显式传 `groups` 时严格校验，省略时保留现有组并过滤已删资产与空组，传 `[]` 清空。
 - 视图用 `helpers.assetGroup(key)` 取 `{ key, label, items, default }`；组不存在直接报错。
 
-只接受 `http(s)://` 外链或 data URL；项目不保存 `assets/` 本地文件。
+资产地址只接受 `http(s)://` 外链或 data URL；项目不保存 `assets/` 本地文件。
 
 ## 内容库
 
