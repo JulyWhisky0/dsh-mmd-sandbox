@@ -432,7 +432,7 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   assert.match(innerHtml, /__MMD_PREVIEW_READY__/)
   assert.match(innerHtml, /CustomEvent\('mmd:ready'/)
   const ready = previewInfo(root, 'demo-card')
-  assert.equal(ready.previewVersion, 5)
+  assert.equal(ready.previewVersion, 6)
   assert.equal(ready.readyEvent, 'mmd:ready')
   assert.deepEqual(ready.recommendedSelectors, {
     root: '.mmd-preview-root', page: '.mmd-preview-page', tabs: '.mmd-preview-tabs',
@@ -1393,7 +1393,9 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
     'hud-render.js', 'hud-rich.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js', 'ui-bubble.js',
     'ui-feedback.js', 'ui-choices.js',
     'ui-inject.js', 'ui-codex.js', 'ui-map.js',
-    'ui-wizard.js', 'ui-roster.js', 'ui-mods.js', 'ui-gallery.js', 'ui-ledger.js', 'ui-stage.js']
+    'ui-splash.js', 'ui-wizard-fields.js', 'ui-wizard.js', 'ui-roster.js', 'ui-mods.js', 'ui-gallery.js', 'ui-ledger.js',
+    'ui-phone-kit.js', 'ui-phone.js', 'ui-phone-chat.js', 'ui-phone-music.js', 'ui-phone-shop.js', 'ui-phone-news.js', 'ui-phone-gallery.js',
+    'ui-stage.js']
   const NINE = ['core.js', 'core-store.js', 'core-boot.js', 'theme.js', 'theme-panel.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js']
   // 定长 stub 模块：产物只由装配逻辑决定，黄金哈希与 vendor 注释改动无关。
   for (const name of fs.readdirSync(sbkDir)) if (name.endsWith('.js')) fs.rmSync(path.join(sbkDir, name))
@@ -1406,7 +1408,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   const bytes = () => fs.readFileSync(artifactPath(root, slug, 'regex.json').file)
   const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex')
 
-  // 省略 assets：全量打包全部 27 个内置模块且构建结果确定。
+  // 省略 assets：全量打包全部 36 个内置模块且构建结果确定。
   setCfg((cfg) => { delete cfg.assets })
   const full = await buildProject(root, slug, {})
   const fullBytes = bytes()
@@ -1414,7 +1416,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.ok(fullBytes.length > 0)
   assert.equal(full.runtime.schemaVersion, 1)
   assert.equal(typeof full.runtime.pluginVersion, 'string')
-  assert.equal(full.runtime.total, 27)
+  assert.equal(full.runtime.total, 36)
   assert.equal(full.runtime.explicit, false)
   assert.deepEqual(full.runtime.bundled, MODULES)
   assert.deepEqual(full.runtime.auto, [])
@@ -1425,7 +1427,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
     assert.equal(full.runtime.hashes[name], sha(fs.readFileSync(path.join(sbkDir, name))), name)
   }
 
-  // 显式列出全部 27 个（倒序）：顺序仍取 ASSET_ORDER，产物与默认一致。
+  // 显式列出全部 36 个（倒序）：顺序仍取 ASSET_ORDER，产物与默认一致。
   setCfg((cfg) => { cfg.assets = MODULES.slice().reverse() })
   const all = await buildProject(root, slug, {})
   assert.equal(all.errors, 0)
@@ -1438,8 +1440,8 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(nine.errors, 0)
   assert.deepEqual(nine.runtime.bundled, NINE)
   assert.deepEqual(nine.runtime.auto, [])
-  assert.equal(nine.runtime.skipped.length, 18)
-  assert.equal(nine.runtime.pruned.length, 18)
+  assert.equal(nine.runtime.skipped.length, 27)
+  assert.equal(nine.runtime.pruned.length, 27)
   assert.deepEqual(fs.readdirSync(sbkDir).filter((name) => name.endsWith('.js')).sort(), NINE.slice().sort())
   assert.ok(nineBytes.length < fullBytes.length)
   const nineText = nineBytes.toString('utf8')
@@ -1458,15 +1460,15 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(dock.errors, 0)
   assert.deepEqual(dock.runtime.bundled, ['core.js', 'core-boot.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js', 'ui-dock.js'])
   assert.deepEqual(dock.runtime.auto, ['core.js', 'core-boot.js', 'ui.js', 'ui-panel.js', 'ui-nav.js', 'ui-icon.js', 'ui-fan.js'])
-  assert.match(dock.log, /按需装配：bundled 8\/27, auto: core\.js, core-boot\.js, ui\.js/)
+  assert.match(dock.log, /按需装配：bundled 8\/36, auto: core\.js, core-boot\.js, ui\.js/)
   // 最小构建之后，被裁掉的插件文件按需从 vendor 补齐；显式白名单仍只打包 8 个。
   // A successful build filters restored down to files that survived the prune.
   assert.ok(!dock.runtime.restored.includes('ui-stage.js'))
   assert.ok(dock.runtime.restored.includes('ui-dock.js'))
-  assert.equal(dock.runtime.pruned.length, 19)
+  assert.equal(dock.runtime.pruned.length, 28)
   const dockAgain = await buildProject(root, slug, {})
   assert.deepEqual(dockAgain.runtime.restored, [])
-  assert.equal(dockAgain.runtime.pruned.length, 19)
+  assert.equal(dockAgain.runtime.pruned.length, 28)
   assert.ok(dockAgain.runtime.pruned.includes('ui-stage.js'))
   // 裁掉 protocol.js 时不下发 protocolTag：boot 拿不到 SBK.parse，否则每条消息
   // 都会在控制台打一条 "protocol layer not loaded" WARN。
@@ -1511,7 +1513,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.equal(repaired.errors, 0)
   assert.ok(repaired.runtime.restored.includes('ui-icon.js'), repaired.runtime.restored.join(','))
   assert.deepEqual(repaired.runtime.bundled, NINE)
-  assert.equal(repaired.runtime.pruned.length, 18)
+  assert.equal(repaired.runtime.pruned.length, 27)
 })
 
 test('SBK runtime restores missing modules, prunes unused ones and keeps a failed build intact', { skip: !PYTHON && 'python3 not available' }, async () => {
@@ -1539,7 +1541,7 @@ test('SBK runtime restores missing modules, prunes unused ones and keeps a faile
   // vendor module is pruned, including the ui-stage.js just restored.
   assert.deepEqual(jsFiles(), first.runtime.bundled.slice().sort())
   assert.deepEqual(first.runtime.bundled.slice().sort(), ['core-boot.js', 'core.js'])
-  assert.equal(first.runtime.pruned.length, 25)
+  assert.equal(first.runtime.pruned.length, 34)
   assert.ok(first.runtime.pruned.includes('ui-stage.js'))
   assert.ok(first.runtime.pruned.includes('ui.js'))
   assert.ok(!first.runtime.pruned.includes('core-boot.js'))
@@ -1556,7 +1558,7 @@ test('SBK runtime restores missing modules, prunes unused ones and keeps a faile
   assert.ok(dock.runtime.restored.includes('ui-icon.js'))
   assert.ok(!dock.runtime.restored.includes('ui-stage.js'))
   assert.deepEqual(jsFiles(), dock.runtime.bundled.slice().sort())
-  assert.equal(dock.runtime.pruned.length, 19)
+  assert.equal(dock.runtime.pruned.length, 28)
 
   // A failing build still restores the skeleton but never prunes it.
   cfg.sceneRules = [...(cfg.sceneRules || []), { scriptName: 'broken-script', findRegex: '/broken/', replaceString: '<script>function (</script>' }]
@@ -1564,9 +1566,9 @@ test('SBK runtime restores missing modules, prunes unused ones and keeps a faile
   const failed = await buildProject(root, slug, {})
   assert.equal(failed.ok, false)
   assert.ok(failed.errors > 0)
-  assert.equal(failed.runtime.restored.length, 19)
+  assert.equal(failed.runtime.restored.length, 28)
   assert.deepEqual(failed.runtime.pruned, [])
-  assert.equal(jsFiles().length, 27)
+  assert.equal(jsFiles().length, 36)
   assert.deepEqual(failed.runtime.bundled, dock.runtime.bundled)
 })
 
@@ -2202,7 +2204,9 @@ test('exportCard generates Character Card V2 JSON and PNG with round-trip verifi
 
   const jsonPath = artifactPath(root, slug, 'card-v2.json').file
   const pngPath = artifactPath(root, slug, 'card-v2.png').file
-  const jsonDoc = JSON.parse(fs.readFileSync(jsonPath, 'utf8'))
+  const rawJson = fs.readFileSync(jsonPath, 'utf8')
+  assert.equal(/(?<!\\)<\/script\b/i.test(rawJson), false, 'card-v2.json should escape </script>')
+  const jsonDoc = JSON.parse(rawJson)
   assert.equal(jsonDoc.spec, 'chara_card_v2')
   assert.equal(jsonDoc.spec_version, '2.0')
   assert.equal(jsonDoc.data.extensions.mmd_sandbox.chatVersion, 1)
@@ -3210,4 +3214,264 @@ test('protocolTag null cleanly opts out of status protocol warnings for custom a
   badType.protocolTag = 123
   writeCfg(badType)
   await assert.rejects(buildProject(root, slug, {}), /protocolTag 必须是/)
+})
+
+test('sandbox preview places hoisted styles before [data-chat="root"] and hoisted scripts after it', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'preview-script-order'
+  initProject(root, { slug, name: '脚本时序测试卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.statusbar = '{{hud}}{{my-style}}{{my-script}}'
+  cfg.sceneRules = [
+    ...(cfg.sceneRules || []),
+    {
+      scriptName: 'my-style',
+      findRegex: '/\\{\\{my-style\\}\\}/',
+      replaceString: '<style>.demo-box{color:red}</style>'
+    },
+    {
+      scriptName: 'my-script',
+      findRegex: '/\\{\\{my-script\\}\\}/',
+      replaceString: '<script>(function(){ /* <style>x</style> */ window.__ROOT_SEEN__ = !!document.querySelector("[data-chat=\\"root\\"]"); })();<\/script>'
+    }
+  ]
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  const pv = await previewProject(root, slug, {})
+  assert.equal(pv.ok, true)
+  const innerHtml = fs.readFileSync(path.join(root, 'projects', slug, '.mmd', 'preview-inner.html'), 'utf8')
+  const styleIdx = innerHtml.indexOf('data-preview-hoisted="1"')
+  const rootIdx = innerHtml.search(/<div\b[^>]*\bdata-chat="root"/)
+  const scriptIdx = innerHtml.indexOf('data-preview-hoisted-scripts="1"')
+  const readyIdx = innerHtml.indexOf('data-preview-ready="1"')
+  assert.ok(styleIdx >= 0 && rootIdx > styleIdx, 'hoisted styles should appear before [data-chat="root"]')
+  assert.ok(scriptIdx > rootIdx && readyIdx > scriptIdx, 'hoisted scripts should appear after [data-chat="root"] and before ready scaffold')
+  const stylesChunk = innerHtml.slice(styleIdx, rootIdx)
+  assert.equal(stylesChunk.includes('window.__ROOT_SEEN__'), false, 'script blocks must not remain in hoisted styles container')
+  const scriptsChunk = innerHtml.slice(scriptIdx, readyIdx)
+  assert.ok(scriptsChunk.includes('window.__ROOT_SEEN__'), 'hoisted scripts container must hold the full script including embedded <style> strings')
+})
+
+test('Phase 1 SBK upgrades: all modules stay <=18000 UTF-16, splash/sheet wizard/stacked gallery/pearl-blush bundle & validate cleanly', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'phase1-sbk-card'
+  initProject(root, { slug, name: 'Phase1 集成测试卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const baseCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  const writeCfg = (cfg) => fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  // 1) All built rules on full runtime stay <= 18000 UTF-16 code units
+  const fullCfg = JSON.parse(JSON.stringify(baseCfg))
+  delete fullCfg.assets
+  writeCfg(fullCfg)
+  const fullBuilt = await buildProject(root, slug, {})
+  assert.equal(fullBuilt.ok, true, JSON.stringify(fullBuilt.problems))
+  const fullRegex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  for (const rule of fullRegex.regex_scripts) {
+    assert.ok(rule.replaceString.length <= 18000, `${rule.scriptName} exceeded 18000: ${rule.replaceString.length}`)
+  }
+
+  // 2) auto bundling for splash & wizard closure vs omitted
+  const splashAutoCfg = JSON.parse(JSON.stringify(baseCfg))
+  splashAutoCfg.assets = 'auto'
+  splashAutoCfg.modes = { status: false, chrome: false, pinned: false, choices: false }
+  splashAutoCfg.protocolTag = null
+  splashAutoCfg.statusbar = ''
+  splashAutoCfg.sceneRules = []
+  splashAutoCfg.components = {
+    splash: { title: '独立开屏', effect: 'helix', ctaLabel: '开始', duration: 0 }
+  }
+  writeCfg(splashAutoCfg)
+  const splashBuilt = await buildProject(root, slug, {})
+  assert.equal(splashBuilt.ok, true, JSON.stringify(splashBuilt.problems))
+  assert.ok(splashBuilt.runtime.bundled.includes('ui-splash.js'))
+  assert.ok(!splashBuilt.runtime.bundled.includes('ui-wizard.js'))
+  assert.ok(!splashBuilt.runtime.bundled.includes('ui-dock.js'))
+
+  // wizard without splash pulls ui-wizard-fields via closure, omits ui-splash
+  const wizNoSplash = JSON.parse(JSON.stringify(splashAutoCfg))
+  wizNoSplash.components = {
+    wizard: {
+      layout: 'sheet',
+      fields: [{ id: 'role', label: '角色', type: 'pills', default: 'a', options: [{ id: 'a', label: '行者' }] }]
+    }
+  }
+  writeCfg(wizNoSplash)
+  const wizBuilt = await buildProject(root, slug, {})
+  assert.equal(wizBuilt.ok, true, JSON.stringify(wizBuilt.problems))
+  assert.ok(wizBuilt.runtime.bundled.includes('ui-wizard.js'))
+  assert.ok(wizBuilt.runtime.bundled.includes('ui-wizard-fields.js'))
+  assert.ok(!wizBuilt.runtime.bundled.includes('ui-splash.js'))
+
+  // 3) Full Phase 1 showcase config: pearl-blush + splash + sheet wizard + stacked album gallery -> 0 errors, 0 warnings
+  const fullPhase1 = JSON.parse(JSON.stringify(baseCfg))
+  fullPhase1.assets = 'auto'
+  fullPhase1.presets = ['presets/pearl-blush.json']
+  fullPhase1.preset = '珍珠绯霞'
+  fullPhase1.components = {
+    splash: { eyebrow: 'OPENING', title: '珍珠绯霞', effect: 'rings', ctaLabel: '进入', autoOpen: true, tab: { icon: 'phone', label: '重播' } },
+    wizard: {
+      layout: 'sheet',
+      title: '单页流捏人',
+      liveOutput: true,
+      tab: { icon: 'dice', label: '车卡' },
+      headerFields: [
+        { id: 'nm', label: '姓名', type: 'text', random: true, namePool: ['林栖', '苏晴'] },
+        { id: 'age', label: '年龄', type: 'number', min: 18, max: 40, randomMin: 18, randomMax: 28, unit: '岁', random: true }
+      ],
+      fields: [
+        { id: 'camp', section: '身世', label: '阵营', type: 'pills', default: 'a', options: [
+          { id: 'a', label: '学院', tip: '熟悉书库', bind: { pace: 'slow' } },
+          { id: 'cust', label: '自定', input: 'text', inputPlaceholder: '输入' }
+        ] },
+        { id: 'pace', section: '偏好', label: '节奏', type: 'pills', filterBy: 'camp', options: [
+          { id: 'slow', label: '慢热', parent: 'a' },
+          { id: 'any', label: '自由', parent: ['a', 'cust'] }
+        ] }
+      ]
+    },
+    gallery: {
+      tab: { icon: 'image', label: '相册' },
+      albums: [{
+        id: 'alb1', name: '合集', category: '剧情',
+        images: [
+          { src: 'data:image/svg+xml,<svg/>', caption: '第一幕' },
+          'data:image/svg+xml,<svg/>'
+        ]
+      }]
+    }
+  }
+  writeCfg(fullPhase1)
+  const chk = await checkProject(root, slug, {}, { build: true })
+  assert.equal(chk.ok, true, JSON.stringify(chk.problems))
+  assert.equal(chk.warnings, 0, JSON.stringify(chk.problems))
+
+  // 4) Invalid splash / sheet wizard / album errors caught cleanly
+  const bad = JSON.parse(JSON.stringify(fullPhase1))
+  bad.components.splash.effect = 'invalid-fx'
+  bad.components.wizard.layout = 'grid'
+  bad.components.wizard.fields[0].options[0].bind = 'not-an-object'
+  bad.components.gallery.albums[0].images = []
+  writeCfg(bad)
+  let err = null
+  try { await buildProject(root, slug, {}) } catch (e) { err = e }
+  assert.ok(err)
+  const msg = (err.problems || []).map((p) => String(p.message || '')).join('\n')
+  assert.match(msg, /effect 只能是/)
+  assert.match(msg, /layout 只能是/)
+  assert.match(msg, /bind 必须是键值对对象/)
+  assert.match(msg, /images 必须是非空图片/)
+})
+
+test('Phase 2 SBK modular phone suite: size <=18k, per-app auto bundling, and static validation', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'phase2-sbk-phone'
+  initProject(root, { slug, name: 'Phase2 手机测试卡' })
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const baseCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  const writeCfg = (cfg) => fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+
+  // 1) All 36 built rules on full runtime stay <= 18000 UTF-16 code units
+  const fullCfg = JSON.parse(JSON.stringify(baseCfg))
+  delete fullCfg.assets
+  writeCfg(fullCfg)
+  const fullBuilt = await buildProject(root, slug, {})
+  assert.equal(fullBuilt.ok, true, JSON.stringify(fullBuilt.problems))
+  assert.equal(fullBuilt.runtime.total, 36)
+  const fullRegex = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  for (const rule of fullRegex.regex_scripts) {
+    assert.ok(rule.replaceString.length <= 18000, `${rule.scriptName} exceeded 18000: ${rule.replaceString.length}`)
+  }
+
+  // 2) Per-sub-app assets: 'auto' bundling matrix
+  const autoBase = JSON.parse(JSON.stringify(baseCfg))
+  autoBase.assets = 'auto'
+  autoBase.modes = { status: false, chrome: false, pinned: false, choices: false }
+  autoBase.protocolTag = null
+  autoBase.statusbar = ''
+  autoBase.sceneRules = []
+
+  // chat only -> pulls ui-phone-kit, ui-phone, ui-phone-chat, ui-dock; omits music/shop/news/gallery
+  const chatOnly = JSON.parse(JSON.stringify(autoBase))
+  chatOnly.components = { phone: { apps: { chat: { contacts: [{ id: 'c1', name: '林栖' }] } } } }
+  writeCfg(chatOnly)
+  const chatBuilt = await buildProject(root, slug, {})
+  assert.equal(chatBuilt.ok, true, JSON.stringify(chatBuilt.problems))
+  for (const m of ['ui-phone-kit.js', 'ui-phone.js', 'ui-phone-chat.js', 'ui-dock.js']) {
+    assert.ok(chatBuilt.runtime.bundled.includes(m), `expected ${m} in ${chatBuilt.runtime.bundled}`)
+  }
+  for (const gone of ['ui-phone-music.js', 'ui-phone-shop.js', 'ui-phone-news.js', 'ui-phone-gallery.js']) {
+    assert.ok(!chatBuilt.runtime.bundled.includes(gone), `unexpected ${gone}`)
+  }
+
+  // music + gallery with tab:false -> omits dock, chat, shop, news
+  const mgOnly = JSON.parse(JSON.stringify(autoBase))
+  mgOnly.components = {
+    phone: {
+      tab: false,
+      apps: {
+        music: { tracks: [{ title: '夜航' }] },
+        gallery: { albums: [{ name: '影集', images: ['data:image/svg+xml,<svg/>'] }] }
+      }
+    }
+  }
+  writeCfg(mgOnly)
+  const mgBuilt = await buildProject(root, slug, {})
+  assert.equal(mgBuilt.ok, true, JSON.stringify(mgBuilt.problems))
+  for (const m of ['ui-phone-kit.js', 'ui-phone.js', 'ui-phone-music.js', 'ui-phone-gallery.js']) {
+    assert.ok(mgBuilt.runtime.bundled.includes(m), `expected ${m}`)
+  }
+  for (const gone of ['ui-dock.js', 'ui-phone-chat.js', 'ui-phone-shop.js', 'ui-phone-news.js']) {
+    assert.ok(!mgBuilt.runtime.bundled.includes(gone), `unexpected ${gone}`)
+  }
+
+  // wallet only (even empty balance / object) -> pulls ui-phone-shop.js
+  const walletOnly = JSON.parse(JSON.stringify(autoBase))
+  walletOnly.components = { phone: { apps: { wallet: {} } } }
+  writeCfg(walletOnly)
+  const walletBuilt = await buildProject(root, slug, {})
+  assert.equal(walletBuilt.ok, true, JSON.stringify(walletBuilt.problems))
+  assert.ok(walletBuilt.runtime.bundled.includes('ui-phone-shop.js'))
+  for (const gone of ['ui-phone-chat.js', 'ui-phone-music.js', 'ui-phone-news.js', 'ui-phone-gallery.js']) {
+    assert.ok(!walletBuilt.runtime.bundled.includes(gone), `unexpected ${gone}`)
+  }
+
+  // 3) Full 6-app showcase passes checkProject(..., { build: true }) with 0 errors and 0 warnings
+  const fullPhone = JSON.parse(JSON.stringify(baseCfg))
+  fullPhone.assets = 'auto'
+  fullPhone.presets = ['presets/pearl-blush.json']
+  fullPhone.preset = '珍珠绯霞'
+  fullPhone.components = {
+    phone: {
+      time: '2026-12-03T20:15', weather: '晴 · 22℃', currency: '¥', decimals: 0,
+      tab: { icon: 'phone', label: '手机' },
+      apps: {
+        chat: { contacts: [{ id: 'c1', name: '林栖', role: '星图师', unread: 2 }], messages: [{ contact: 'c1', side: 'them', text: '你好', time: '20:00' }] },
+        music: { tracks: [{ title: '星港夜曲', artist: 'A. Lin', duration: '03:20' }] },
+        shop: { items: [{ id: 's1', name: '热咖啡', price: 30, category: '饮品', icon: 'spark' }] },
+        wallet: { balance: 200 },
+        news: { items: [{ id: 'n1', title: '极光观测夜', category: '天文', body: '正文。', comments: [{ name: '甲', text: '赞' }] }] },
+        gallery: { albums: [{ id: 'a1', name: '影集', images: ['data:image/svg+xml,<svg/>'] }] }
+      }
+    }
+  }
+  writeCfg(fullPhone)
+  const chk = await checkProject(root, slug, {}, { build: true })
+  assert.equal(chk.ok, true, JSON.stringify(chk.problems))
+  assert.equal(chk.warnings, 0, JSON.stringify(chk.problems))
+
+  // 4) Invalid phone schemas rejected cleanly
+  const bad1 = JSON.parse(JSON.stringify(fullPhone))
+  bad1.components.phone.apps = {}
+  writeCfg(bad1)
+  await assert.rejects(buildProject(root, slug, {}), /apps 必须是非空对象/)
+
+  const bad2 = JSON.parse(JSON.stringify(fullPhone))
+  bad2.components.phone.apps = { contacts: { items: [] } }
+  bad2.components.phone.apps.music = { icon: 'not-an-icon', tracks: [{ title: 'x' }] }
+  writeCfg(bad2)
+  let err2 = null
+  try { await buildProject(root, slug, {}) } catch (e) { err2 = e }
+  assert.ok(err2)
+  const msg2 = (err2.problems || []).map((p) => String(p.message || '')).join('\n')
+  assert.match(msg2, /contacts.*chat/)
+  assert.match(msg2, /not-an-icon/)
 })

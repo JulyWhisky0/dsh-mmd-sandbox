@@ -45,6 +45,7 @@
 3. 只用 `div` / `span` 等白名单稳定标签（避免 `section`/`aside`/`header` 被脱壳丢 class）；外层容器优先用 `overflow: clip`（替代 `overflow: hidden`，防子元素 `scrollIntoView` 把覆盖层横向推偏），内部滚动区补 `min-height:0`，切屏或打开时重置 `scrollLeft = 0; scrollTop = 0`。
 4. 自绘顶栏可用 `SBK.chrome.favorite/share/comments/back`（或 `sdk.chrome.*` + `.catch()`）接回宿主功能。
 5. `conversation:switch` 时清理当前会话计数；存档按对话指纹区分。
+6. **防空遮罩黑屏**：全屏层位于 `z-index` 3500–7999（会盖住 `z-index: 40` 的 `?sdkDebug=1` 面板）。打开全屏层前必须校验目标屏模块、依赖数据与实际渲染子节点均已就绪；任一缺失或渲染抛错时立即 `close()` 退回原界面，绝不能先亮起不透明遮罩再空转。
 
 ---
 

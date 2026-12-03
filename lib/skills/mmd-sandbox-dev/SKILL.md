@@ -41,11 +41,11 @@ projects/<slug>/
   src/publish.json           发布信息：标题、简介、官方分区、标签、封面、开场选项
   src/cover.<ext>            可选：本地封面（png/jpg/webp/gif/avif，≤12 MB）
   src/sbk.config.json        SBK 3.0 配置（modes/schema/choices/components/theme/hostStyles/sceneRules/assets）
-  src/sbk/                   SBK 3.0 运行时（27 模块，构建自动补缺并按需裁剪）
+  src/sbk/                   SBK 3.0 运行时（36 模块，构建自动补缺并按需裁剪）
   src/styles/*.css           可选：21 开放根 `[data-host]` 宿主弹窗换肤平铺 CSS
   src/rules/                 可选：大规则的 @file: 源文件（.js/.css/.html/.txt）
   src/artwork.json           外链 / data URL 资产登记簿（items + 可选 groups）
-  src/presets/               预置 6 套 WCAG 对比度精选主题包
+  src/presets/               预置 7 套 WCAG 对比度精选主题包
   src/tests/ui.json          可选：Chromium CDP UI 测试计划（不参与构建）
   src/content.schema.json    可选：内容库结构（配合 src/content.json 与 src/views/）
   .mmd/                      构建、导出与测试产物（不手改、不进 git）

@@ -479,7 +479,8 @@ _PLATFORM_DATA_ATTRS = ("data-chat", "data-slot", "data-theme", "data-composer",
 _PREVIEW_DATA_ATTRS = ("data-pano-scaffold", "data-pano-runtime-scaffold",
                        "data-preview-tools", "data-preview-dynamic",
                        "data-mmd-onclick-disabled", "data-message-role",
-                       "data-preview-hoisted", "data-preview-bubble-outline",
+                       "data-preview-hoisted", "data-preview-hoisted-scripts",
+                       "data-preview-bubble-outline",
                        "data-preview-sim", "data-preview-accuracy",
                        "data-preview-bucket")
 
@@ -3954,13 +3955,25 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
             % html_mod.escape(css_url, quote=True)
         )
     hoisted = ""
+    hoisted_styles = ""
+    hoisted_scripts = ""
     host_css, host_diagnostics = "", []
     if sandbox:
         # 装卡即抽出的 style/script，与匹配无关，整张卡只装一次。
         assets, host_css, host_diagnostics = host_preview.split_assets(collect_sandbox_assets(obj))
         if assets:
-            hoisted = ('<div data-preview-hoisted="1">%s</div>'
-                       % apply_platform_limits(assets, platform, script_badges=False))
+            style_parts, script_parts = [], []
+            for m in _SANDBOX_ASSET_RE.finditer(assets):
+                if m.group(1).lower() == "style":
+                    style_parts.append(m.group(0))
+                else:
+                    script_parts.append(m.group(0))
+            if style_parts:
+                hoisted_styles = ('<div data-preview-hoisted="1">%s</div>'
+                                  % apply_platform_limits("".join(style_parts), platform, script_badges=False))
+            if script_parts:
+                hoisted_scripts = ('<div data-preview-hoisted-scripts="1">%s</div>'
+                                   % apply_platform_limits("".join(script_parts), platform, script_badges=False))
     statusbar_node = ""
     if sandbox and (_text_field(obj, "statusbar").strip() or statusbar_html.strip()):
         # statusbar 字段非空时平台就会建这个节点。即使可见部分在抽出
@@ -3968,7 +3981,9 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
         statusbar_node = ('<div data-slot="statusbar" class="pano-statusbar">%s</div>'
                           % apply_platform_limits(statusbar_html, platform))
     if sandbox:
-        # 🚨 顺序即契约：sim 装 window.sdk → 作者 hoisted assets → 页面骨架。
+        # 🚨 顺序即契约：sim 装 window.sdk → 作者 hoisted_styles → 页面外壳（真实 Vue 应用下
+        # [data-chat="root"] 在作者脚本执行时可能已挂载，而气泡内节点仍由 scopePatch 的
+        # cursor===null 保持不可见，直到 DOMContentLoaded -> control.boot()）→ 作者 hoisted_scripts。
         # 沙盒是独立 Vue 应用（非 uni-app 路由页），不注入 MMD 的路由脚手架。
         # 开场白正文传纯文本：实机 payload.content 是正文字符串，不是渲染后的 HTML。
         runtime = _sandbox_sim_block(profile, _sandbox_greeting_text(obj), meta={
@@ -3987,7 +4002,7 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
     if sandbox:
         page = (
             '%(runtime)s'
-            '%(hoisted)s'
+            '%(hoisted_styles)s'
             '<div class="pano-sandbox-host mmd-preview-root">'
             '<div class="page mmd-preview-page"%(root)s>'
             '<header class="topTabbar mmd-preview-tabs"%(header)s>'
@@ -4091,11 +4106,13 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
             '%(shareshot)s'
             '%(hostpopups)s'
             '</div></div>'
+            '%(hoisted_scripts)s'
             '%(sendscaffold)s'
             '%(panelscaffold)s'
             '%(readyscaffold)s'
         ) % dict(hooks, runtime=runtime, tested=tested_content,
-                 statusbar=statusbar_node, hoisted=hoisted,
+                 statusbar=statusbar_node, hoisted_styles=hoisted_styles,
+                 hoisted_scripts=hoisted_scripts,
                  headertitleinner=header_title_inner,
                  sendscaffold=send_scaffold,
                  roleintro=role_intro_html, prologue=prologue_html,

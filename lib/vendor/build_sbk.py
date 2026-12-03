@@ -8,7 +8,7 @@ r"""build_sbk.py —— SBK 3.0 构建器（将声明式 sbk.config.json 编译�
   python build_sbk.py sbk.config.json --out dist/regex.json --no-strip-comments
 
 构建约定：
-  · 按 ASSET_ORDER 与 ASSET_DEPS 解析模块闭包（支持 assets: "auto" 或显式白名单，共 27 个 JS 模块 + base.css）。
+  · 按 ASSET_ORDER 与 ASSET_DEPS 解析模块闭包（支持 assets: "auto" 或显式白名单，共 36 个 JS 模块 + base.css）。
   · 单条规则（含模块、sbk-boot、hostStyles、sceneRules）经剥注释与标签包裹后严格执行 MAX_SOURCE_RULE = 18000（UTF-16 码元）上限；脚本组超 splitThreshold 时按完整 IIFE 文件边界自动拆分为 sbk-core-N / sbk-ui-N。
   · 主题由 theme.js 单一接管（base.css 仅提供结构骨架，theme / presets / preset 通过 boot 信封下发）；hostStyles 经 [data-host] 白名单校验后独立产出静态样式规则。
   · 退出码：0 成功 / 1 校验失败（不写文件） / 2 参数或 IO 错误。
@@ -88,7 +88,8 @@ UI_ASSETS = ("protocol.js", "hud.js", "hud-render.js", "hud-rich.js", "ui.js", "
              "ui-nav.js", "ui-icon.js", "ui-fan.js", "ui-dock.js", "ui-bubble.js",
              "ui-feedback.js", "ui-choices.js",
              "ui-inject.js", "ui-codex.js", "ui-map.js",
-             "ui-wizard.js", "ui-roster.js", "ui-mods.js", "ui-gallery.js", "ui-ledger.js",
+             "ui-splash.js", "ui-wizard-fields.js", "ui-wizard.js", "ui-roster.js", "ui-mods.js", "ui-gallery.js", "ui-ledger.js",
+             "ui-phone-kit.js", "ui-phone.js", "ui-phone-chat.js", "ui-phone-music.js", "ui-phone-shop.js", "ui-phone-news.js", "ui-phone-gallery.js",
              "ui-stage.js")
 ASSET_ORDER = CORE_ASSETS + UI_ASSETS
 
@@ -105,7 +106,7 @@ AUTO_CHOICES_ASSETS = ("ui-choices.js", "ui-feedback.js")
 # 构建期不执行任何模块，所以只能靠表 + 注释维持准确。
 #
 # assets 白名单写多少都行：resolve_assets 沿这张表反复展开到不动点，把补齐的模块记进
-# 「bundled N/27, auto: …」。新增/删除模块时必须同步本表，否则 check_asset_table() 直接
+# 「bundled N/36, auto: …」。新增/删除模块时必须同步本表，否则 check_asset_table() 直接
 # 抛错，构建起不来。
 #
 # 收录口径（重要，别把表撑成全量）：
@@ -158,12 +159,22 @@ ASSET_DEPS = {
     "ui-codex.js": ("core.js", "ui.js", "ui-nav.js"),
     # ui-map.js —— _uiKit；实测全文不引用 SBK.ui.nav（旧文档说法已更正），不收 nav。
     "ui-map.js": ("core.js", "ui.js"),
-    # 3.0 扩展组件：开局向导 / NPC 花名册 / 世界 Mod 控台 / CG 画廊 / 多页签账本。
-    "ui-wizard.js": ("core.js", "ui.js", "ui-feedback.js"),
+    # 3.0 扩展组件：独立开屏 / 向导（含字段引擎）/ NPC 花名册 / 世界 Mod 控台 / CG 画廊 / 多页签账本。
+    "ui-splash.js": ("core.js", "ui.js"),
+    "ui-wizard-fields.js": ("core.js", "ui.js"),
+    "ui-wizard.js": ("core.js", "ui.js", "ui-feedback.js", "ui-wizard-fields.js"),
     "ui-roster.js": ("core.js", "ui.js", "ui-feedback.js"),
     "ui-mods.js": ("core.js", "ui.js", "ui-feedback.js"),
     "ui-gallery.js": ("core.js", "ui.js"),
     "ui-ledger.js": ("core.js", "ui.js", "ui-feedback.js"),
+    # 3.0 手机外壳与按需子应用：kit/phone 互不强绑 dock/sub-app；子应用按 components.phone.apps 逐个裁剪。
+    "ui-phone-kit.js": ("core.js", "ui.js"),
+    "ui-phone.js": ("core.js", "ui.js", "ui-phone-kit.js"),
+    "ui-phone-chat.js": ("core.js", "ui.js", "ui-phone.js"),
+    "ui-phone-music.js": ("core.js", "ui.js", "ui-phone.js"),
+    "ui-phone-shop.js": ("core.js", "ui.js", "ui-phone.js"),
+    "ui-phone-news.js": ("core.js", "ui.js", "ui-phone.js"),
+    "ui-phone-gallery.js": ("core.js", "ui.js", "ui-phone.js"),
     # ui-stage.js —— 顶层守卫 SBK._uiKit。
     "ui-stage.js": ("core.js", "ui.js"),
     # ui-dock.js —— 顶层守卫 SBK._uiKit；抽屉面要 SBK.ui.panel（缺 → surface 为 null，
@@ -796,6 +807,10 @@ def auto_asset_plan(cfg):
     if modes.get("choices"):
         names.extend(AUTO_CHOICES_ASSETS)
     comps = cfg.get("components") if isinstance(cfg.get("components"), dict) else {}
+    if comps.get("splash"):
+        names.append("ui-splash.js")
+        if isinstance(comps["splash"], dict) and comps["splash"].get("tab"):
+            names.append("ui-dock.js")
     if comps.get("codex"):
         names.extend(("ui-codex.js", "ui-dock.js"))
     if comps.get("map"):
@@ -804,6 +819,8 @@ def auto_asset_plan(cfg):
         names.extend(("ui-inject.js", "ui-dock.js"))
     if comps.get("wizard"):
         names.extend(("ui-wizard.js", "ui-dock.js"))
+        if isinstance(comps["wizard"], dict) and comps["wizard"].get("splash"):
+            names.append("ui-splash.js")
     if comps.get("roster"):
         names.extend(("ui-roster.js", "ui-dock.js"))
     if comps.get("mods"):
@@ -812,6 +829,22 @@ def auto_asset_plan(cfg):
         names.extend(("ui-gallery.js", "ui-dock.js"))
     if comps.get("ledger"):
         names.extend(("ui-ledger.js", "ui-dock.js"))
+    if comps.get("phone"):
+        names.append("ui-phone.js")
+        ph_cfg = comps["phone"] if isinstance(comps["phone"], dict) else {}
+        if ph_cfg.get("tab") is not False:
+            names.append("ui-dock.js")
+        ph_apps = ph_cfg.get("apps") if isinstance(ph_cfg.get("apps"), dict) else {}
+        if ph_apps.get("chat") not in (None, False):
+            names.append("ui-phone-chat.js")
+        if ph_apps.get("music") not in (None, False):
+            names.append("ui-phone-music.js")
+        if ph_apps.get("shop") not in (None, False) or ph_apps.get("wallet") not in (None, False):
+            names.append("ui-phone-shop.js")
+        if ph_apps.get("news") not in (None, False):
+            names.append("ui-phone-news.js")
+        if ph_apps.get("gallery") not in (None, False):
+            names.append("ui-phone-gallery.js")
     if comps.get("feedback"):
         names.append("ui-feedback.js")
     if comps.get("stage"):
@@ -825,7 +858,7 @@ def auto_asset_plan(cfg):
 def resolve_assets(cfg, diag):
     """把可选的 assets 配置展开成「本次真正打包的模块清单」。
 
-    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False（全量打包 27 个内置模块）。
+    · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False（全量打包 36 个内置模块）。
     · assets 是 "auto" → 按 modes 推导内置模块，再补依赖闭包；
       等价于自动写出一份与实际装配一致的白名单。
     · assets 是数组 → 白名单 ∪ 依赖闭包 ∪ {core-boot.js}，按 ASSET_ORDER 排序。
@@ -1903,16 +1936,19 @@ SCHEMA_KEYS = {"skin", "title", "collapsible", "collapsed", "gaugeLayout", "extr
 SCHEMA_TONES = ("hp", "mp", "sp", "xp", "love", "warn", "danger", "info")
 RATING_ICONS = ("star", "heart", "dot")
 
-# 与 sbk/ui-icon.js 28 枚图标逐字对齐，供 components.*.tab.icon 静态门禁使用。
+# 与 sbk/ui-icon.js 49 枚图标逐字对齐，供 components.*.tab.icon 与 phone 子应用 icon 静态门禁使用。
 UI_ICONS = (
     "gear", "wrench", "tools", "sliders", "map", "book", "spark", "dots",
     "heart", "user", "users", "bag", "music", "mute", "eye", "eye-off",
     "clock", "list", "choice", "search", "back", "close", "check", "alert",
     "star", "chat", "image", "dice",
+    "download", "refresh", "send", "up", "down", "next",
+    "phone", "cart", "wallet", "news", "play", "pause",
+    "prev", "skip", "shuffle", "repeat", "plus", "minus", "signal", "wifi", "battery",
 )
 
 CHOICES_KEYS = {"tag", "title", "layout", "sendMode", "collapsible", "collapsed"}
-COMPONENT_KEYS = ("wizard", "roster", "mods", "gallery", "ledger", "codex", "map", "inject", "feedback", "stage", "bubble")
+COMPONENT_KEYS = ("splash", "wizard", "roster", "mods", "gallery", "ledger", "codex", "map", "inject", "phone", "feedback", "stage", "bubble")
 COMPONENT_FLAG_KEYS = ("feedback", "stage", "bubble")
 
 
@@ -1994,14 +2030,110 @@ def normalize_choices(raw, diag):
     return raw
 
 
+def _validate_splash(sp, diag, where="config.components.splash", standalone=True):
+    if not isinstance(sp, dict):
+        diag.err(where, "splash 必须是对象。")
+        return
+    valid = {"eyebrow", "title", "subtitle", "lines", "prompt", "effect", "ctaLabel", "skipLabel", "duration", "onceKey", "dismissOnBackdrop"}
+    if standalone:
+        valid.update({"autoOpen", "tab"})
+    _check_keys(sp, valid, where, diag, {
+        "ms": "duration", "timeout": "duration", "text": "lines",
+        "skip": "skipLabel", "cta": "ctaLabel", "fx": "effect",
+    })
+    for k in ("eyebrow", "title", "subtitle", "prompt", "ctaLabel", "skipLabel", "onceKey"):
+        _check_str(sp, k, where, diag)
+    _check_enum(sp, "effect", ("none", "dust", "helix", "stars", "rings"), where, diag)
+    if "lines" in sp and sp["lines"] is not None:
+        if not isinstance(sp["lines"], list) or not all(isinstance(x, str) for x in sp["lines"]):
+            diag.err(where, "lines 必须是字符串数组。")
+    if "duration" in sp and sp["duration"] is not None:
+        dur = sp["duration"]
+        if isinstance(dur, bool) or not isinstance(dur, (int, float)) or dur < 0:
+            diag.err(where, "duration 必须是数字（0 或 600..15000 毫秒），当前 %r。" % (dur,))
+        elif 0 < dur < 600 or dur > 15000:
+            diag.warn(where, "duration=%r 超出 600..15000 毫秒范围，运行时会夹取到区间内。" % (dur,))
+    _check_bool(sp, "dismissOnBackdrop", where, diag)
+    if standalone:
+        _check_bool(sp, "autoOpen", where, diag)
+        if sp.get("tab") is not True:
+            _validate_tab(sp.get("tab"), where + ".tab", diag, allow_false=True, wizard_mode=True)
+
+
+def _validate_wizard_field(f, fw, diag):
+    if not isinstance(f, dict):
+        diag.err(fw, "字段必须是对象。")
+        return
+    field_types = ("text", "number", "textarea", "pills", "cards", "toggles")
+    _check_keys(f, {
+        "id", "label", "hint", "tip", "type", "placeholder", "default",
+        "multiple", "max", "min", "random", "namePool", "randomMin", "randomMax",
+        "unit", "filterBy", "section", "showWhen", "options",
+    }, fw, diag, {
+        "key": "id", "name": "id", "show": "showWhen", "when": "showWhen",
+        "condition": "showWhen", "choices": "options", "items": "options", "multi": "multiple",
+    })
+    if not isinstance(f.get("id"), str) or not f["id"].strip():
+        diag.err(fw, "缺少必填非空字符串 id。")
+    for k in ("label", "hint", "tip", "placeholder", "unit", "filterBy", "section"):
+        _check_str(f, k, fw, diag)
+    _check_enum(f, "type", field_types, fw, diag)
+    _check_bool(f, "multiple", fw, diag)
+    _check_bool(f, "random", fw, diag)
+    if "namePool" in f and f["namePool"] is not None:
+        if not isinstance(f["namePool"], list) or not all(isinstance(x, str) for x in f["namePool"]):
+            diag.err(fw, "namePool 必须是字符串数组。")
+    for nk in ("min", "randomMin", "randomMax"):
+        if nk in f and f[nk] is not None and (isinstance(f[nk], bool) or not isinstance(f[nk], (int, float))):
+            diag.err(fw, "%s 必须是数字，当前 %r。" % (nk, f[nk]))
+    if "max" in f and f["max"] is not None:
+        if isinstance(f["max"], bool) or not isinstance(f["max"], (int, float)) or f["max"] <= 0:
+            diag.err(fw, "max 必须是正数，当前 %r。" % (f["max"],))
+    if "showWhen" in f and f["showWhen"] is not None and not isinstance(f["showWhen"], dict):
+        diag.err(fw, "showWhen 必须是对象（{field, eq} 或 {字段id: 值}）。")
+    fty = f.get("type") or "text"
+    opts = f.get("options")
+    if fty in ("pills", "cards", "toggles"):
+        if not isinstance(opts, list) or not opts:
+            diag.err(fw, "type=%r 需要非空 options 数组。" % fty)
+        else:
+            for oi, op in enumerate(opts):
+                ow = "%s.options[%d]" % (fw, oi)
+                if isinstance(op, str):
+                    continue
+                if not isinstance(op, dict):
+                    diag.err(ow, "选项必须是字符串或对象。")
+                    continue
+                _check_keys(op, {
+                    "id", "label", "desc", "tip", "tag", "tone", "parent", "bind",
+                    "input", "inputPlaceholder", "exclusiveGroup",
+                }, ow, diag, {
+                    "value": "id", "name": "label", "description": "desc",
+                    "badge": "tag", "exclusive": "exclusiveGroup", "mutex": "exclusiveGroup",
+                })
+                if not (isinstance(op.get("id"), str) and op["id"].strip()) and not (isinstance(op.get("label"), str) and op["label"].strip()):
+                    diag.err(ow, "选项至少需要非空 id 或 label。")
+                _check_str(op, "tip", ow, diag)
+                _check_str(op, "inputPlaceholder", ow, diag)
+                _check_enum(op, "tone", ("accent", "love", "warn", "danger", "info", "ok"), ow, diag)
+                _check_enum(op, "input", ("text", "longtext", "textarea"), ow, diag)
+                if "parent" in op and op["parent"] is not None:
+                    pr = op["parent"]
+                    if not (isinstance(pr, str) or (isinstance(pr, list) and all(isinstance(x, str) for x in pr))):
+                        diag.err(ow, "parent 必须是字符串或字符串数组。")
+                if "bind" in op and op["bind"] is not None and not isinstance(op["bind"], dict):
+                    diag.err(ow, "bind 必须是键值对对象。")
+
+
 def _validate_wizard(w, diag):
     where = "config.components.wizard"
     if not isinstance(w, dict):
         diag.err(where, "wizard 必须是对象。")
         return
     _check_keys(w, {
-        "title", "subtitle", "storeKey", "autoOpen", "finishLabel", "doneTitle",
-        "promptHeader", "promptFooter", "splash", "steps", "tab",
+        "title", "subtitle", "storeKey", "autoOpen", "layout", "finishLabel", "resetLabel",
+        "doneTitle", "promptHeader", "promptFooter", "randomAll", "liveOutput",
+        "splash", "headerFields", "steps", "fields", "tab",
     }, where, diag, {
         "autoStart": "autoOpen",
         "intro": "splash",
@@ -2009,105 +2141,54 @@ def _validate_wizard(w, diag):
         "buttonLabel": "tab.label",
         "finishText": "finishLabel",
     })
-    for k in ("title", "subtitle", "storeKey", "finishLabel", "doneTitle", "promptHeader", "promptFooter"):
+    for k in ("title", "subtitle", "storeKey", "finishLabel", "resetLabel", "doneTitle", "promptHeader", "promptFooter"):
         _check_str(w, k, where, diag)
-    _check_bool(w, "autoOpen", where, diag)
+    _check_enum(w, "layout", ("steps", "sheet"), where, diag)
+    for bk in ("autoOpen", "randomAll", "liveOutput"):
+        _check_bool(w, bk, where, diag)
     _validate_tab(w.get("tab"), where + ".tab", diag, allow_false=True, wizard_mode=True)
 
-    sp = w.get("splash")
-    if sp is not None:
-        sw = where + ".splash"
-        if not isinstance(sp, dict):
-            diag.err(sw, "splash 必须是对象。")
+    if w.get("splash") is not None:
+        _validate_splash(w.get("splash"), diag, where + ".splash", standalone=False)
+
+    hfields = w.get("headerFields")
+    if hfields is not None:
+        if not isinstance(hfields, list):
+            diag.err(where, "headerFields 必须是字段数组。")
         else:
-            _check_keys(sp, {"eyebrow", "title", "lines", "duration", "skipLabel"}, sw, diag, {
-                "ms": "duration",
-                "timeout": "duration",
-                "text": "lines",
-                "subtitle": "lines",
-                "skip": "skipLabel",
-            })
-            for k in ("eyebrow", "title", "skipLabel"):
-                _check_str(sp, k, sw, diag)
-            if "lines" in sp and sp["lines"] is not None:
-                if not isinstance(sp["lines"], list) or not all(isinstance(x, str) for x in sp["lines"]):
-                    diag.err(sw, "lines 必须是字符串数组。")
-            if "duration" in sp and sp["duration"] is not None:
-                dur = sp["duration"]
-                if isinstance(dur, bool) or not isinstance(dur, (int, float)):
-                    diag.err(sw, "duration 必须是数字（600..6000 毫秒），当前 %r。" % (dur,))
-                elif dur < 600 or dur > 6000:
-                    diag.warn(sw, "duration=%r 超出 600..6000 毫秒范围，运行时会夹取到区间内。" % (dur,))
+            for hi, hf in enumerate(hfields):
+                _validate_wizard_field(hf, "%s.headerFields[%d]" % (where, hi), diag)
 
     steps = w.get("steps")
-    if not isinstance(steps, list) or not steps:
-        diag.err(where, "steps 必须是非空数组（否则向导无内容可渲染）。")
+    fields = w.get("fields")
+    has_steps = isinstance(steps, list) and len(steps) > 0
+    has_fields = isinstance(fields, list) and len(fields) > 0
+    if not has_steps and not has_fields:
+        diag.err(where, "steps 必须是非空数组（否则向导无内容可渲染；单页流模式可改为提供非空 fields）。")
         return
-    field_types = ("text", "textarea", "pills", "cards", "toggles")
-    for si, st in enumerate(steps):
-        stw = "%s.steps[%d]" % (where, si)
-        if not isinstance(st, dict):
-            diag.err(stw, "每步必须是对象（{title, fields}）。")
-            continue
-        _check_keys(st, {"title", "fields"}, stw, diag, {"name": "title", "label": "title", "items": "fields"})
-        _check_str(st, "title", stw, diag)
-        flds = st.get("fields")
-        if not isinstance(flds, list) or not flds:
-            diag.err(stw, "fields 必须是非空数组。")
-            continue
-        for fi, f in enumerate(flds):
-            fw = "%s.fields[%d]" % (stw, fi)
-            if not isinstance(f, dict):
-                diag.err(fw, "字段必须是对象。")
-                continue
-            _check_keys(f, {
-                "id", "label", "hint", "type", "placeholder", "default",
-                "multiple", "max", "showWhen", "options",
-            }, fw, diag, {
-                "key": "id",
-                "name": "id",
-                "show": "showWhen",
-                "when": "showWhen",
-                "condition": "showWhen",
-                "choices": "options",
-                "items": "options",
-                "multi": "multiple",
-            })
-            if not isinstance(f.get("id"), str) or not f["id"].strip():
-                diag.err(fw, "缺少必填非空字符串 id。")
-            _check_str(f, "label", fw, diag)
-            _check_str(f, "hint", fw, diag)
-            _check_str(f, "placeholder", fw, diag)
-            _check_enum(f, "type", field_types, fw, diag)
-            _check_bool(f, "multiple", fw, diag)
-            if "max" in f and f["max"] is not None:
-                if isinstance(f["max"], bool) or not isinstance(f["max"], (int, float)) or f["max"] <= 0:
-                    diag.err(fw, "max 必须是正数，当前 %r。" % (f["max"],))
-            if "showWhen" in f and f["showWhen"] is not None and not isinstance(f["showWhen"], dict):
-                diag.err(fw, "showWhen 必须是对象（{field, eq} 或 {字段id: 值}）。")
-            fty = f.get("type") or "text"
-            opts = f.get("options")
-            if fty in ("pills", "cards", "toggles"):
-                if not isinstance(opts, list) or not opts:
-                    diag.err(fw, "type=%r 需要非空 options 数组。" % fty)
-                else:
-                    for oi, op in enumerate(opts):
-                        ow = "%s.options[%d]" % (fw, oi)
-                        if isinstance(op, str):
-                            continue
-                        if not isinstance(op, dict):
-                            diag.err(ow, "选项必须是字符串或对象。")
-                            continue
-                        _check_keys(op, {"id", "label", "desc", "tag", "exclusiveGroup"}, ow, diag, {
-                            "value": "id",
-                            "name": "label",
-                            "description": "desc",
-                            "badge": "tag",
-                            "exclusive": "exclusiveGroup",
-                            "mutex": "exclusiveGroup",
-                        })
-                        if not (isinstance(op.get("id"), str) and op["id"].strip()) and not (isinstance(op.get("label"), str) and op["label"].strip()):
-                            diag.err(ow, "选项至少需要非空 id 或 label。")
+    if steps is not None:
+        if not isinstance(steps, list) or not steps:
+            diag.err(where, "steps 必须是非空数组（否则向导无内容可渲染）。")
+        else:
+            for si, st in enumerate(steps):
+                stw = "%s.steps[%d]" % (where, si)
+                if not isinstance(st, dict):
+                    diag.err(stw, "每步必须是对象（{title, fields}）。")
+                    continue
+                _check_keys(st, {"title", "fields"}, stw, diag, {"name": "title", "label": "title", "items": "fields"})
+                _check_str(st, "title", stw, diag)
+                flds = st.get("fields")
+                if not isinstance(flds, list) or not flds:
+                    diag.err(stw, "fields 必须是非空数组。")
+                    continue
+                for fi, f in enumerate(flds):
+                    _validate_wizard_field(f, "%s.fields[%d]" % (stw, fi), diag)
+    if fields is not None:
+        if not isinstance(fields, list) or not fields:
+            diag.err(where, "fields 必须是非空数组。")
+        else:
+            for fi, f in enumerate(fields):
+                _validate_wizard_field(f, "%s.fields[%d]" % (where, fi), diag)
 
 
 def _validate_roster(r, diag):
@@ -2214,12 +2295,41 @@ def _validate_mods(m, diag):
         _check_bool(it, "default", iw, diag)
 
 
+def _validate_gallery_entry(it, iw, diag):
+    if not isinstance(it, dict):
+        diag.err(iw, "画廊项必须是对象。")
+        return
+    _check_keys(it, {
+        "id", "name", "title", "src", "image", "cover", "images", "category", "tags",
+        "caption", "note", "desc", "locked", "lockedHint",
+    }, iw, diag, {"url": "src", "hint": "lockedHint"})
+    _check_str(it, "cover", iw, diag)
+    _check_bool(it, "locked", iw, diag)
+    imgs = it.get("images")
+    if imgs is not None:
+        if not isinstance(imgs, list) or not imgs:
+            diag.err(iw, "images 必须是非空图片 URL 或对象数组。")
+        else:
+            for si, im in enumerate(imgs):
+                sw = "%s.images[%d]" % (iw, si)
+                if isinstance(im, str):
+                    if not im.strip():
+                        diag.err(sw, "图片地址不能为空。")
+                    continue
+                if not isinstance(im, dict):
+                    diag.err(sw, "相册图片必须是字符串或对象。")
+                    continue
+                _check_keys(im, {"src", "image", "name", "title", "caption", "note", "desc"}, sw, diag, {"url": "src"})
+                if not (isinstance(im.get("src"), str) and im["src"].strip()) and not (isinstance(im.get("image"), str) and im["image"].strip()):
+                    diag.err(sw, "相册图片缺少非空 src 或 image。")
+
+
 def _validate_gallery(g, diag):
     where = "config.components.gallery"
     if not isinstance(g, dict):
         diag.err(where, "gallery 必须是对象。")
         return
-    _check_keys(g, {"items", "tab"}, where, diag, {
+    _check_keys(g, {"items", "albums", "tab"}, where, diag, {
         "entries": "items",
         "images": "items",
         "list": "items",
@@ -2227,21 +2337,21 @@ def _validate_gallery(g, diag):
     })
     _validate_tab(g.get("tab"), where + ".tab", diag)
     items = g.get("items")
-    if isinstance(items, str):
+    albums = g.get("albums")
+    has_items = isinstance(items, str) or (isinstance(items, list) and len(items) > 0)
+    has_albums = isinstance(albums, list) and len(albums) > 0
+    if not has_items and not has_albums:
+        diag.err(where, "items 必须是非空数组或 {{assetGroup?:组key}} 展开串（或配置非空 albums 数组）。")
         return
-    if not isinstance(items, list) or not items:
-        diag.err(where, "items 必须是非空数组或 {{assetGroup?:组key}} 展开串。")
-        return
-    for i, it in enumerate(items):
-        iw = "%s.items[%d]" % (where, i)
-        if not isinstance(it, dict):
-            diag.err(iw, "画廊项必须是对象。")
-            continue
-        _check_keys(it, {
-            "id", "name", "title", "src", "image", "category", "tags",
-            "caption", "note", "desc", "locked", "lockedHint",
-        }, iw, diag, {"url": "src", "hint": "lockedHint"})
-        _check_bool(it, "locked", iw, diag)
+    if isinstance(items, list):
+        for i, it in enumerate(items):
+            _validate_gallery_entry(it, "%s.items[%d]" % (where, i), diag)
+    if albums is not None:
+        if not isinstance(albums, list) or not albums:
+            diag.err(where, "albums 必须是非空数组。")
+        else:
+            for i, al in enumerate(albums):
+                _validate_gallery_entry(al, "%s.albums[%d]" % (where, i), diag)
 
 
 def _validate_ledger(l, diag):
@@ -2454,7 +2564,211 @@ def _validate_inject(inj, diag):
                     diag.err(pw, "预设项缺少必填非空字符串 text。")
 
 
+def _validate_phone_app_head(cfg, where, diag):
+    _check_str(cfg, "title", where, diag)
+    if "icon" in cfg and cfg["icon"] is not None:
+        if not isinstance(cfg["icon"], str) or cfg["icon"] not in UI_ICONS:
+            diag.err(where, "icon %r 不受支持；合法图标：%s。" % (cfg["icon"], list(UI_ICONS)))
+
+
+def _validate_phone(ph, diag):
+    where = "config.components.phone"
+    if not isinstance(ph, dict):
+        diag.err(where, "phone 必须是对象。")
+        return
+    _check_keys(ph, {
+        "storeKey", "time", "date", "weather", "wallpaper", "currency",
+        "decimals", "appOrder", "messagePrefix", "apps", "tab",
+    }, where, diag, {
+        "prefix": "messagePrefix",
+        "order": "appOrder",
+    })
+    for k in ("storeKey", "time", "date", "weather", "wallpaper", "currency", "messagePrefix"):
+        _check_str(ph, k, where, diag)
+    if "decimals" in ph and ph["decimals"] is not None:
+        dec = ph["decimals"]
+        if isinstance(dec, bool) or not isinstance(dec, int) or dec < 0 or dec > 4:
+            diag.err(where, "decimals 必须是 0..4 的整数，当前 %r。" % (dec,))
+    if "appOrder" in ph and ph["appOrder"] is not None:
+        ao = ph["appOrder"]
+        if not isinstance(ao, list) or not all(isinstance(x, str) and x.strip() for x in ao):
+            diag.err(where, "appOrder 必须是非空字符串数组。")
+    _validate_tab(ph.get("tab"), where + ".tab", diag, allow_false=True, wizard_mode=True)
+
+    apps = ph.get("apps")
+    if not isinstance(apps, dict) or not apps:
+        diag.err(where, "apps 必须是非空对象（支持 chat/music/shop/wallet/news/gallery）。")
+        return
+    valid_apps = {"chat", "music", "shop", "wallet", "news", "gallery"}
+    _check_keys(apps, valid_apps, where + ".apps", diag, {
+        "contacts": "chat",
+        "messages": "chat",
+        "store": "shop",
+        "photos": "gallery",
+        "player": "music",
+    })
+    for app_id, val in apps.items():
+        if app_id not in valid_apps:
+            continue
+        aw = "%s.apps.%s" % (where, app_id)
+        if not isinstance(val, dict):
+            diag.err(aw, "%s 子应用配置必须是对象。" % app_id)
+            continue
+        _validate_phone_app_head(val, aw, diag)
+        if app_id == "chat":
+            _check_keys(val, {"title", "icon", "contacts", "messages"}, aw, diag)
+            if "contacts" in val and val["contacts"] is not None:
+                if not isinstance(val["contacts"], list):
+                    diag.err(aw, "contacts 必须是数组。")
+                else:
+                    for i, c in enumerate(val["contacts"]):
+                        cw = "%s.contacts[%d]" % (aw, i)
+                        if not isinstance(c, dict):
+                            diag.err(cw, "联系人项必须是对象。")
+                            continue
+                        _check_keys(c, {"id", "name", "avatar", "role", "relation", "bio", "tags", "unread"}, cw, diag, {
+                            "image": "avatar",
+                            "desc": "bio",
+                        })
+                        if not (isinstance(c.get("name"), str) and c["name"].strip()) and not (isinstance(c.get("id"), str) and c["id"].strip()):
+                            diag.err(cw, "联系人至少需要非空 name 或 id。")
+                        for sk in ("id", "name", "avatar", "role", "relation", "bio"):
+                            _check_str(c, sk, cw, diag)
+                        if "tags" in c and c["tags"] is not None:
+                            if not isinstance(c["tags"], list) or not all(isinstance(x, str) for x in c["tags"]):
+                                diag.err(cw, "tags 必须是字符串数组。")
+                        if "unread" in c and c["unread"] is not None:
+                            u = c["unread"]
+                            if not (isinstance(u, bool) or (isinstance(u, (int, float)) and u >= 0)):
+                                diag.err(cw, "unread 必须是布尔值或非负数。")
+            if "messages" in val and val["messages"] is not None:
+                if not isinstance(val["messages"], list):
+                    diag.err(aw, "messages 必须是数组。")
+                else:
+                    for i, m in enumerate(val["messages"]):
+                        mw = "%s.messages[%d]" % (aw, i)
+                        if not isinstance(m, dict):
+                            diag.err(mw, "消息项必须是对象。")
+                            continue
+                        _check_keys(m, {"contact", "side", "text", "time"}, mw, diag, {
+                            "from": "contact",
+                            "sender": "contact",
+                            "content": "text",
+                        })
+                        _check_str(m, "contact", mw, diag, non_empty=True)
+                        _check_str(m, "text", mw, diag)
+                        _check_str(m, "side", mw, diag)
+                        _check_str(m, "time", mw, diag)
+        elif app_id == "music":
+            _check_keys(val, {"title", "icon", "tracks"}, aw, diag, {"songs": "tracks", "list": "tracks"})
+            if "tracks" in val and val["tracks"] is not None:
+                if not isinstance(val["tracks"], list):
+                    diag.err(aw, "tracks 必须是数组。")
+                else:
+                    for i, tr in enumerate(val["tracks"]):
+                        tw = "%s.tracks[%d]" % (aw, i)
+                        if not isinstance(tr, dict):
+                            diag.err(tw, "曲目项必须是对象。")
+                            continue
+                        _check_keys(tr, {"title", "artist", "duration", "cover", "audio", "src"}, tw, diag, {
+                            "name": "title",
+                            "url": "audio",
+                            "image": "cover",
+                        })
+                        if not isinstance(tr.get("title"), str) or not tr["title"].strip():
+                            diag.err(tw, "曲目缺少必填非空字符串 title。")
+                        for sk in ("title", "artist", "duration", "cover", "audio", "src"):
+                            _check_str(tr, sk, tw, diag)
+        elif app_id == "shop":
+            _check_keys(val, {"title", "icon", "currency", "items"}, aw, diag, {"goods": "items", "products": "items"})
+            _check_str(val, "currency", aw, diag)
+            if "items" in val and val["items"] is not None:
+                if not isinstance(val["items"], list):
+                    diag.err(aw, "items 必须是数组。")
+                else:
+                    for i, it in enumerate(val["items"]):
+                        iw = "%s.items[%d]" % (aw, i)
+                        if not isinstance(it, dict):
+                            diag.err(iw, "商品项必须是对象。")
+                            continue
+                        _check_keys(it, {"id", "name", "desc", "price", "category", "icon"}, iw, diag, {
+                            "title": "name",
+                            "description": "desc",
+                        })
+                        if not isinstance(it.get("name"), str) or not it["name"].strip():
+                            diag.err(iw, "商品缺少必填非空字符串 name。")
+                        for sk in ("id", "name", "desc", "category"):
+                            _check_str(it, sk, iw, diag)
+                        pr = it.get("price")
+                        if pr is not None and (isinstance(pr, bool) or not isinstance(pr, (int, float)) or pr < 0):
+                            diag.err(iw, "商品 price 必须是非负数字，当前 %r。" % (pr,))
+                        if "icon" in it and it["icon"] is not None:
+                            if not isinstance(it["icon"], str) or it["icon"] not in UI_ICONS:
+                                diag.err(iw, "商品 icon %r 不受支持；合法图标：%s。" % (it["icon"], list(UI_ICONS)))
+        elif app_id == "wallet":
+            _check_keys(val, {"title", "icon", "currency", "balance", "orders"}, aw, diag)
+            _check_str(val, "currency", aw, diag)
+            if "balance" in val and val["balance"] is not None:
+                bal = val["balance"]
+                if isinstance(bal, bool) or not isinstance(bal, (int, float)):
+                    diag.err(aw, "balance 必须是数字，当前 %r。" % (bal,))
+            if "orders" in val and val["orders"] is not None:
+                if not isinstance(val["orders"], list):
+                    diag.err(aw, "orders 必须是数组。")
+                else:
+                    for i, od in enumerate(val["orders"]):
+                        ow = "%s.orders[%d]" % (aw, i)
+                        if not isinstance(od, dict):
+                            diag.err(ow, "订单项必须是对象。")
+                            continue
+                        _check_keys(od, {"time", "total", "title", "items"}, ow, diag)
+        elif app_id == "news":
+            _check_keys(val, {"title", "icon", "items"}, aw, diag, {"articles": "items", "list": "items"})
+            if "items" in val and val["items"] is not None:
+                if not isinstance(val["items"], list):
+                    diag.err(aw, "items 必须是数组。")
+                else:
+                    for i, nw in enumerate(val["items"]):
+                        nw_w = "%s.items[%d]" % (aw, i)
+                        if not isinstance(nw, dict):
+                            diag.err(nw_w, "资讯项必须是对象。")
+                            continue
+                        _check_keys(nw, {"id", "title", "category", "source", "date", "body", "comments"}, nw_w, diag, {
+                            "name": "title",
+                            "content": "body",
+                            "text": "body",
+                        })
+                        if not isinstance(nw.get("title"), str) or not nw["title"].strip():
+                            diag.err(nw_w, "资讯缺少必填非空字符串 title。")
+                        for sk in ("id", "title", "category", "source", "date", "body"):
+                            _check_str(nw, sk, nw_w, diag)
+                        if "comments" in nw and nw["comments"] is not None:
+                            if not isinstance(nw["comments"], list):
+                                diag.err(nw_w, "comments 必须是数组。")
+                            else:
+                                for ci, cm in enumerate(nw["comments"]):
+                                    cmw = "%s.comments[%d]" % (nw_w, ci)
+                                    if not isinstance(cm, dict):
+                                        diag.err(cmw, "评论项必须是对象。")
+                                        continue
+                                    _check_keys(cm, {"name", "text"}, cmw, diag, {"author": "name", "content": "text"})
+        elif app_id == "gallery":
+            _check_keys(val, {"title", "icon", "albums", "items"}, aw, diag, {
+                "photos": "albums",
+                "images": "items",
+                "list": "items",
+            })
+            for gk in ("albums", "items"):
+                if gk in val and val[gk] is not None:
+                    if not isinstance(val[gk], list):
+                        diag.err(aw, "%s 必须是数组。" % gk)
+                    else:
+                        for i, it in enumerate(val[gk]):
+                            _validate_gallery_entry(it, "%s.%s[%d]" % (aw, gk, i), diag)
+
+
 _COMPONENT_VALIDATORS = {
+    "splash": _validate_splash,
     "wizard": _validate_wizard,
     "roster": _validate_roster,
     "mods": _validate_mods,
@@ -2463,9 +2777,11 @@ _COMPONENT_VALIDATORS = {
     "codex": _validate_codex,
     "map": _validate_map,
     "inject": _validate_inject,
+    "phone": _validate_phone,
 }
 
 _COMPONENT_TYPOS = {
+    "opening": "splash",
     "npc": "roster",
     "npcs": "roster",
     "characters": "roster",
@@ -2480,6 +2796,8 @@ _COMPONENT_TYPOS = {
     "intro": "wizard",
     "creator": "wizard",
     "toast": "feedback",
+    "mobile": "phone",
+    "terminal": "phone",
 }
 
 

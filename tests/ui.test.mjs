@@ -810,3 +810,336 @@ test('ui runner supports waitForVisible, waitForStable (ignoring infinite animat
     fs.rmSync(outputDir, { recursive: true, force: true })
   }
 })
+
+test('Phase 1 SBK upgrades: ui-splash, flow-sheet ui-wizard (headerFields/dice/bind/filterBy/showWhen-clear/tip/custom-input/liveOutput), stacked ui-gallery & pearl-blush work with 0 errors', async (t) => {
+  if (!findBrowser() || typeof WebSocket !== 'function') { t.skip('Chromium/Edge or Node >=22 WebSocket not available'); return }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-phase1-'))
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-phase1-out-'))
+  const slug = 'sbk-phase1-ui'
+  initProject(root, { slug, name: 'Phase1 UI 验证卡' })
+  const { writeProjectFile, previewProject, checkProject } = await import('../lib/engine/project.mjs')
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.assets = 'auto'
+  cfg.presets = ['presets/pearl-blush.json']
+  cfg.preset = '珍珠绯霞'
+  cfg.components = {
+    splash: {
+      eyebrow: 'PROLOGUE', title: '珍珠绯霞', subtitle: 'Phase 1 开屏引擎测试',
+      lines: ['第一行诗意序言', '第二行世界导引'], effect: 'helix',
+      ctaLabel: '进入配置', autoOpen: true, tab: { icon: 'spark', label: '开屏' }
+    },
+    wizard: {
+      layout: 'sheet', title: '单页流车卡验证', liveOutput: true, autoOpen: false,
+      tab: { icon: 'dice', label: '车卡' },
+      headerFields: [
+        { id: 'name', label: '姓名', type: 'text', default: '初雪', random: true, namePool: ['星野', '林栖'] },
+        { id: 'age', label: '年龄', type: 'number', default: 20, min: 18, max: 40, randomMin: 19, randomMax: 24, unit: '岁', random: true }
+      ],
+      fields: [
+        {
+          id: 'camp', section: '身份设定', label: '阵营', type: 'pills', default: 'a',
+          options: [
+            { id: 'a', label: '学院派', tip: '学术背景深厚', bind: { pace: 'slow' } },
+            { id: 'b', label: '游侠派', tip: '行动迅捷自由' },
+            { id: 'cust', label: '自定义', input: 'text', inputPlaceholder: '填写自拟阵营' }
+          ]
+        },
+        {
+          id: 'role', section: '身份设定', label: '专职', type: 'pills', filterBy: 'camp', default: 'a1',
+          options: [
+            { id: 'a1', label: '炼金术士', parent: 'a' },
+            { id: 'b1', label: '巡林客', parent: 'b' },
+            { id: 'all1', label: '通用使者', parent: ['a', 'b'] }
+          ]
+        },
+        { id: 'academyId', section: '身份设定', label: '学院编号', type: 'text', default: 'AC-01', showWhen: { field: 'camp', eq: 'a' } },
+        { id: 'pace', section: '节奏偏好', label: '节奏', type: 'pills', default: 'fast', options: [{ id: 'slow', label: '慢热' }, { id: 'fast', label: '紧凑' }] }
+      ]
+    },
+    gallery: {
+      tab: { icon: 'image', label: '相册' },
+      items: [
+        {
+          id: 'alb1', name: '夜色合集', category: '剧情',
+          images: [
+            'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23334"/></svg>',
+            'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23534"/></svg>',
+            'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23354"/></svg>'
+          ]
+        },
+        {
+          id: 'cg2', name: '清晨窗边', category: '日常',
+          src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23445"/></svg>'
+        }
+      ]
+    }
+  }
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  writeProjectFile(root, slug, 'src/beginning.txt', '<状态>\n[轮次=0]\n[地点=星港]\n</状态>')
+
+  const chk = await checkProject(root, slug, {}, { build: true })
+  assert.equal(chk.ok, true, JSON.stringify(chk.problems))
+  assert.equal(chk.warnings, 0, JSON.stringify(chk.problems))
+  await previewProject(root, slug, {})
+
+  let handler = null
+  const ctx = {
+    webServer: { register(route) { handler = route.handler; return () => {} } },
+    effect(fn) { return fn() },
+    get() { return null }
+  }
+  registerWeb(ctx, { root })
+  const server = http.createServer((req, res) => handler(req, res))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  try {
+    const result = await runUiPlan({
+      warmupUrl: 'http://127.0.0.1:' + port + '/mmd/',
+      url: 'http://127.0.0.1:' + port + '/mmd/preview/' + slug + '/',
+      outputDir,
+      plan: {
+        viewport: { width: 1280, height: 860 },
+        unsafe: true,
+        steps: [
+          { waitFor: '.sbk-spl--on', timeout: 30000 },
+          { expectCount: 1, selector: 'canvas.sbk-spl__cv' },
+          { click: '.sbk-spl__cta' },
+          { expectCount: 0, selector: '.sbk-spl--on' },
+          { waitFor: '.sbk-dk__tab', timeout: 10000 },
+          { evaluate: '(function(){var tabs=document.querySelectorAll(".sbk-dk__tab");for(var i=0;i<tabs.length;i++){if(tabs[i].title==="车卡"){tabs[i].click();return true;}}return false;})()' },
+          { waitFor: '.sbk-wiz--on', timeout: 5000 },
+          { expectCount: 2, selector: '.sbk-wiz__hfld' },
+          { expectText: '', selector: '.sbk-wiz__tip--on', contains: '✦ 学术背景深厚' },
+          { evaluate: '(function(){var ps=document.querySelectorAll(".sbk-wiz__pill");for(var i=0;i<ps.length;i++){if(ps[i].textContent.indexOf("游侠派")>=0){ps[i].click();break;}}return true;})()' },
+          { evaluate: '(function(){var html=document.querySelector(".sbk-wiz__body").textContent;return JSON.stringify({hasRoleA:html.indexOf("炼金术士")>=0,hasRoleB:html.indexOf("巡林客")>=0,hasAcad:html.indexOf("学院编号")>=0});})()' },
+          { evaluate: '(function(){var ps=document.querySelectorAll(".sbk-wiz__pill");for(var i=0;i<ps.length;i++){if(ps[i].textContent.indexOf("学院派")>=0){ps[i].click();break;}}var ps2=document.querySelectorAll(".sbk-wiz__pill");for(var j=0;j<ps2.length;j++){if(ps2[j].textContent.indexOf("慢热")>=0){return ps2[j].classList.contains("sbk-wiz__pill--on");}}return false;})()' },
+          { evaluate: '(function(){var ds=document.querySelectorAll(".sbk-wiz__dice");for(var i=0;i<ds.length;i++){if(ds[i].textContent.indexOf("随机全部")>=0){ds[i].click();break;}}var hs=document.querySelectorAll(".sbk-wiz__hfld input");return JSON.stringify({n:hs[0].value,a:Number(hs[1].value)});})()' },
+          { evaluate: '(function(){var ps=document.querySelectorAll(".sbk-wiz__pill");for(var i=0;i<ps.length;i++){if(ps[i].textContent.indexOf("自定义")>=0){ps[i].click();break;}}return !!document.querySelector(".sbk-wiz__cust");})()' },
+          { type: '星港孤儿', selector: '.sbk-wiz__cust' },
+          { evaluate: 'document.querySelector(".sbk-wiz__out").value' },
+          { click: '.sbk-wiz__ft .sbk-btn--accent' },
+          { evaluate: 'window.sdk.input.get()' },
+          { evaluate: '(function(){var b=document.querySelector(".sbk-sh__btn--accent, .sbk-sh__btn, .sbk-sh .sbk-x");if(b)b.click();var tabs=document.querySelectorAll(".sbk-dk__tab");for(var i=0;i<tabs.length;i++){if(tabs[i].title==="相册"){tabs[i].click();return true;}}return false;})()' },
+          { expectCount: 0, selector: '.sbk-sh-wrap' },
+          { waitForVisible: '.sbk-gal__card--alb', timeout: 5000 },
+          { waitForStable: '.sbk-drw--on', timeout: 5000 },
+          { expectText: '3P', selector: '.sbk-gal__cnt', eq: '3P' },
+          { click: '.sbk-gal__card--alb' },
+          { waitFor: '.sbk-gal-lb', timeout: 5000 },
+          { expectCount: 3, selector: '.sbk-gal-lb__dot' },
+          { expectCount: 1, selector: '.sbk-gal-lb__dl' },
+          { click: '.sbk-gal-lb__arr--r' },
+          { expectText: '', selector: '.sbk-gal-lb__nav', contains: '2 / 3' },
+          { click: '.sbk-gal-lb .sbk-x' },
+          { expectCount: 0, selector: '.sbk-gal-lb' }
+        ]
+      }
+    })
+    assert.equal(result.ok, true, JSON.stringify(result.failures))
+    assert.equal(result.console.counts.error, 0, JSON.stringify(result.console.errors))
+    assert.equal(result.summary.sbkWarnings, 0, JSON.stringify(result.warnings))
+    assert.equal(result.steps[5].value, 'true')
+    assert.deepEqual(JSON.parse(result.steps[10].value), { hasRoleA: false, hasRoleB: true, hasAcad: false })
+    assert.equal(result.steps[11].value, 'true')
+    const rolled = JSON.parse(result.steps[12].value)
+    assert.ok(['星野', '林栖'].includes(rolled.n), result.steps[12].value)
+    assert.ok(rolled.a >= 19 && rolled.a <= 24, result.steps[12].value)
+    assert.equal(result.steps[13].value, 'true')
+    assert.match(result.steps[15].value, /星港孤儿/)
+    assert.match(result.steps[17].value, /星港孤儿/)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outputDir, { recursive: true, force: true })
+  }
+})
+
+test('Phase 2 SBK phone suite: all 6 sub-apps (chat/music/shop/wallet/news/gallery), dock badge sync, draft-only send, and wallpaper switch work with 0 errors', async (t) => {
+  if (!findBrowser() || typeof WebSocket !== 'function') { t.skip('Chromium/Edge or Node >=22 WebSocket not available'); return }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-phase2-'))
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-phase2-out-'))
+  const slug = 'sbk-phase2-phone-ui'
+  initProject(root, { slug, name: 'Phase2 手机 UI 验证卡' })
+  const { writeProjectFile, previewProject, checkProject } = await import('../lib/engine/project.mjs')
+  const cfgPath = path.join(root, 'projects', slug, 'src', 'sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'))
+  cfg.assets = 'auto'
+  cfg.presets = ['presets/pearl-blush.json']
+  cfg.preset = '珍珠绯霞'
+  cfg.components = {
+    phone: {
+      time: '2026-12-03T20:15',
+      weather: '晴 · 22℃',
+      currency: '¥',
+      messagePrefix: '【手机】发给{name}：{text}',
+      tab: { icon: 'phone', label: '手机' },
+      apps: {
+        chat: {
+          title: '讯息',
+          contacts: [
+            { id: 'c1', name: '林栖', role: '星图师', relation: '搭档', bio: '擅长绘制深空航线', tags: ['冷静', '夜猫子'], unread: 2 },
+            { id: 'c2', name: '沈夜', role: '机械师', unread: false }
+          ],
+          messages: [{ contact: 'c1', side: 'them', text: '港口见。', time: '20:00' }]
+        },
+        music: {
+          title: '唱片',
+          tracks: [
+            { title: '星港夜曲', artist: 'A. Lin', duration: '03:20' },
+            { title: '潮汐回响', artist: 'B. Shen', duration: '02:55' }
+          ]
+        },
+        shop: {
+          title: '补给站',
+          items: [
+            { id: 's1', name: '热咖啡', desc: '提神暖饮', price: 30, category: '饮品', icon: 'spark' },
+            { id: 's2', name: '星盘模块', desc: '导航校准件', price: 120, category: '装备', icon: 'gear' }
+          ]
+        },
+        wallet: { title: '零钱', balance: 200 },
+        news: {
+          title: '快报',
+          items: [{
+            id: 'n1', title: '极光观测窗口今夜开启', category: '天文', source: '港报', date: '今日',
+            body: '第一段详情。\n\n第二段深度报道。',
+            comments: [{ name: '路人甲', text: '已经架好望远镜！' }]
+          }]
+        },
+        gallery: {
+          title: '影集',
+          albums: [{
+            id: 'a1', name: '星港夜景',
+            images: [
+              'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23336"/></svg>',
+              'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="%23633"/></svg>'
+            ]
+          }]
+        }
+      }
+    }
+  }
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
+  writeProjectFile(root, slug, 'src/beginning.txt', '<状态>\n[轮次=0]\n[地点=星港]\n</状态>')
+
+  const chk = await checkProject(root, slug, {}, { build: true })
+  assert.equal(chk.ok, true, JSON.stringify(chk.problems))
+  assert.equal(chk.warnings, 0, JSON.stringify(chk.problems))
+  await previewProject(root, slug, {})
+
+  let handler = null
+  const ctx = {
+    webServer: { register(route) { handler = route.handler; return () => {} } },
+    effect(fn) { return fn() },
+    get() { return null }
+  }
+  registerWeb(ctx, { root })
+  const server = http.createServer((req, res) => handler(req, res))
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  const clickTile = (nm) => '(function(){var ts=document.querySelectorAll(".sbk-ph-tile");for(var i=0;i<ts.length;i++){if(ts[i].textContent.indexOf(' + JSON.stringify(nm) + ')>=0){ts[i].click();return true;}}return false;})()'
+  const clickDockPhone = '(function(){var t=document.querySelector(".sbk-dk__tab[title=\\"手机\\"]");if(t){t.click();return true;}return false;})()'
+  try {
+    const result = await runUiPlan({
+      warmupUrl: 'http://127.0.0.1:' + port + '/mmd/',
+      url: 'http://127.0.0.1:' + port + '/mmd/preview/' + slug + '/',
+      outputDir,
+      plan: {
+        viewport: { width: 1280, height: 860 },
+        unsafe: true,
+        steps: [
+          { waitFor: '.sbk-dk__tab[title="手机"]', timeout: 15000 },
+          { expectText: '3', selector: '.sbk-dk__tab[title="手机"] .sbk-dk__bdg', eq: '3' },
+          { evaluate: clickDockPhone },
+          { waitFor: '.sbk-ph--on', timeout: 5000 },
+          { expectText: '20:15', selector: '.sbk-ph-clk', eq: '20:15' },
+          { expectText: '', selector: '.sbk-ph-dt', contains: '12月3日' },
+          { expectCount: 6, selector: '.sbk-ph-tile' },
+          // Chat + Contact + Draft-only send + unread dock badge update
+          { evaluate: clickTile('讯息') },
+          { waitFor: '.sbk-phc-row', timeout: 5000 },
+          { click: '.sbk-phc-row' },
+          { waitFor: '.sbk-phc-bub', timeout: 5000 },
+          { expectText: '港口见。', selector: '.sbk-phc-bub', eq: '港口见。' },
+          { click: '.sbk-ph-hbtn[title="联系人详情"]' },
+          { waitFor: '.sbk-phc-bio', timeout: 5000 },
+          { expectText: '', selector: '.sbk-phc-bio', contains: '擅长绘制深空航线' },
+          { click: '.sbk-ph-hbtn[title="返回"]' },
+          { waitFor: '.sbk-phc-in', timeout: 5000 },
+          { type: '今晚八点见', selector: '.sbk-phc-in' },
+          { click: '.sbk-phc-send' },
+          { waitForGone: '.sbk-ph--on', timeout: 5000 },
+          { evaluate: 'window.sdk.input.get()' },
+          { expectText: '1', selector: '.sbk-dk__tab[title="手机"] .sbk-dk__bdg', eq: '1' },
+          // Re-open phone -> Music (shuffle/repeat mutual exclusion + track switch)
+          { evaluate: clickDockPhone },
+          { waitFor: '.sbk-ph--on', timeout: 5000 },
+          { evaluate: clickTile('唱片') },
+          { waitFor: '.sbk-phm-ti', timeout: 5000 },
+          { expectText: '星港夜曲', selector: '.sbk-phm-ti', eq: '星港夜曲' },
+          { click: 'button[title="随机播放"]' },
+          { expectCount: 1, selector: 'button[title="随机播放"].sbk-phm-ctl--on' },
+          { click: 'button[title="单曲循环"]' },
+          { evaluate: 'JSON.stringify({sh:document.querySelector("button[title=\\"随机播放\\"]").classList.contains("sbk-phm-ctl--on"),rp:document.querySelector("button[title=\\"单曲循环\\"]").classList.contains("sbk-phm-ctl--on")})' },
+          { click: '.sbk-phm-prow', index: 1 },
+          { expectText: '潮汐回响', selector: '.sbk-phm-ti', eq: '潮汐回响' },
+          { click: '.sbk-ph__hbar' },
+          // Shop + Cart + Wallet checkout
+          { waitFor: '.sbk-ph-tile', timeout: 5000 },
+          { evaluate: clickTile('补给站') },
+          { waitFor: '.sbk-phs-cat', timeout: 5000 },
+          { click: '.sbk-phs-cat', index: 1 },
+          { expectCount: 1, selector: '.sbk-phs-row' },
+          { click: '.sbk-phs-add' },
+          { click: '.sbk-phs-add' },
+          { expectText: '2', selector: '.sbk-phs-hcnum', eq: '2' },
+          { click: '.sbk-phs-bargo' },
+          { waitFor: '.sbk-phs-pay', timeout: 5000 },
+          { click: 'button[title="增加"]' },
+          { expectText: '3', selector: '.sbk-phs-qn', eq: '3' },
+          { click: '.sbk-phs-pay' },
+          { waitFor: '.sbk-phw-v', timeout: 5000 },
+          { expectText: '¥110', selector: '.sbk-phw-v', eq: '¥110' },
+          { expectCount: 1, selector: '.sbk-phw-ord' },
+          { click: '.sbk-ph__hbar' },
+          // News unread dot clear & comments
+          { waitFor: '.sbk-ph-tile', timeout: 5000 },
+          { evaluate: clickTile('快报') },
+          { waitFor: '.sbk-phn-row', timeout: 5000 },
+          { expectCount: 1, selector: '.sbk-phn-dot' },
+          { click: '.sbk-phn-row' },
+          { waitFor: '.sbk-phn-cm', timeout: 5000 },
+          { click: '.sbk-ph-hbtn[title="返回"]' },
+          { waitFor: '.sbk-phn-row', timeout: 5000 },
+          { expectCount: 0, selector: '.sbk-phn-dot' },
+          { click: '.sbk-ph__hbar' },
+          // Gallery stacked album + Set Wallpaper
+          { waitFor: '.sbk-ph-tile', timeout: 5000 },
+          { evaluate: clickTile('影集') },
+          { waitFor: '.sbk-phg-card--alb', timeout: 5000 },
+          { expectText: '2P', selector: '.sbk-phg-cnt', eq: '2P' },
+          { click: '.sbk-phg-card--alb' },
+          { waitFor: '.sbk-phg-arr--r', timeout: 5000 },
+          { click: '.sbk-phg-arr--r' },
+          { expectText: '', selector: '.sbk-ph-hti', contains: '(2/2)' },
+          { click: '.sbk-phg-acts .sbk-btn--accent' },
+          { click: '.sbk-ph__hbar' },
+          { waitFor: '.sbk-ph-home', timeout: 5000 },
+          { expectCount: 1, selector: '.sbk-ph__wall--on' },
+          // Esc closes phone when at Home
+          { evaluate: 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))' },
+          { expectCount: 0, selector: '.sbk-ph--on' }
+        ]
+      }
+    })
+    assert.equal(result.ok, true, JSON.stringify(result.failures))
+    assert.equal(result.console.counts.error, 0, JSON.stringify(result.console.errors))
+    assert.equal(result.summary.sbkWarnings, 0, JSON.stringify(result.warnings))
+    assert.equal(result.steps[20].value, '【手机】发给林栖：今晚八点见')
+    assert.deepEqual(JSON.parse(result.steps[30].value), { sh: false, rp: true })
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outputDir, { recursive: true, force: true })
+  }
+})

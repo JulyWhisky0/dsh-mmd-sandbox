@@ -29,7 +29,7 @@ MMD 沙盒模式（`chatVersion: 1`）的**入口、脚本执行、事件时序�
 
 ### 2.1 三条硬约束
 
-1. **脚本执行早于 DOM**：顶层写 document.getElementById / querySelector 恒为 null。顶层只做「定义函数 + 挂 window + sdk.on 订阅 + 准备数据」，任何 DOM 写入都放进事件回调。
+1. **脚本执行早于 DOM（且多规则按顺序独立执行）**：顶层读气泡内元素（`[data-chat="message"]` 等）恒为 null；顶层只做「定义函数 + 挂 window + sdk.on 订阅 + 准备数据」，任何 DOM 写入都放进事件回调。**注意真机沙盒是独立 Vue 应用**：多条 `<script>` 规则按顺序逐条执行时，宿主壳节点 `[data-chat="root"]` 可能已经挂载，且 `sdk.on('message:mount', ...)` 可能同步补发已存在气泡的回调——绝不要在中间模块规则里同步挂载 UI 或直接打开全屏遮罩层，否则后续子模块与数据规则尚未加载就会提前卡死；统一把启动调度放在最后一条入口规则或使用 `setTimeout(..., 0)` + 依赖模块就绪校验。
 2. **document.currentScript 恒为 null**：内联脚本没有 script 节点。定位靠固定 id / class 约定 + message:mount。
 3. **sdk.on 只写在脚本体**，绝不写进 message:mount 回调，否则每挂一条气泡就多订一份。
 

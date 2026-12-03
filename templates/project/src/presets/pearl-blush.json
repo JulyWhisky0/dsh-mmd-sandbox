@@ -1,0 +1,53 @@
+{
+  "name": "珍珠绯霞",
+  "palette": {
+    "dark": {
+      "bg": "#120d10",
+      "surface": "#1e151a",
+      "text": "#fdf2ee",
+      "muted": "#cfb2ab",
+      "border": "#8f6468",
+      "accent": "#f38395",
+      "onAccent": "#1d090e",
+      "aiBubble": "#1a1216",
+      "userBubble": "#2b1c22",
+      "inputBg": "#1e151a",
+      "inputText": "#fdf2ee",
+      "inputBorder": "#f38395"
+    },
+    "light": {
+      "bg": "#fff6f1",
+      "surface": "#ffffff",
+      "text": "#311a22",
+      "muted": "#74505b",
+      "border": "#96616c",
+      "accent": "#c43b5c",
+      "onAccent": "#ffffff",
+      "aiBubble": "#ffffff",
+      "userBubble": "#fdece7",
+      "inputBg": "#ffffff",
+      "inputText": "#311a22",
+      "inputBorder": "#c43b5c"
+    }
+  },
+  "layout": {
+    "dark": { "radius": "18px", "pad": "14px", "gap": "10px" },
+    "light": { "radius": "18px", "pad": "14px", "gap": "10px" }
+  },
+  "ui": {
+    "dark": { "love": "#fb7185", "hp": "#f87171", "sp": "#4ade80" },
+    "light": { "love": "#c43b5c", "hp": "#dc2626", "sp": "#15803d" }
+  },
+  "font": {
+    "dark": { "fontSize": 14, "lineHeight": 1.62 },
+    "light": { "fontSize": 14, "lineHeight": 1.62 }
+  },
+  "decoration": {
+    "dark": { "glow": "12px" },
+    "light": { "glow": "0" }
+  },
+  "cohesion": {
+    "dark": {},
+    "light": {}
+  }
+}

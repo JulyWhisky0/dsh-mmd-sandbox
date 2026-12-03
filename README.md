@@ -7,7 +7,7 @@
 ## 核心能力
 
 - **项目脚手架（`mmd_init`）**：在 `<workspace>/projects/<slug>/` 生成标准项目骨架、默认 SBK 配置与运行时。
-- **确定性构建（`mmd_build`）**：注入人设与开场白、按 schema 校验并渲染内容视图、展开 `@资产名` 与 `{{asset:名}}`、按需装配 SBK 3.0 27 模块运行时（支持 `"auto"` 按 `modes` 与声明式 `components` 推导并补齐依赖闭包），产出 `.mmd/persona.txt`、`.mmd/worldbook.json`、`.mmd/regex.json` 及 SHA-256 指纹、规则 18k 字节余量统计（`ruleSizes`）与规则变更摘要。
+- **确定性构建（`mmd_build`）**：注入人设与开场白、按 schema 校验并渲染内容视图、展开 `@资产名` 与 `{{asset:名}}`、按需装配 SBK 3.0 36 模块运行时（支持 `"auto"` 按 `modes` 与声明式 `components` 推导并补齐依赖闭包），产出 `.mmd/persona.txt`、`.mmd/worldbook.json`、`.mmd/regex.json` 及 SHA-256 指纹、规则 18k 字节余量统计（`ruleSizes`）与规则变更摘要。
 - **静态门禁（`mmd_check`）**：校验平台字段上限、世界书结构、资产与内容库、V8 脚本语法编译、`[data-host]` 宿主 CSS 过滤约束以及官方校验器 `validate.py`；支持 `publish=true` 核算公开发布固定传输字数（2000–15000）、开场白下限（≥200）及 v3.5 发布合规扫描，输出统一结构化 `problems`（`origin` + `code`）。
 - **宿主弹窗换肤（`mmd_host_style`）**：内置 21 个开放 `[data-host]` 根分组目录与 9 根 / 21 根平铺 CSS 脚手架（`templates/host-styles/`），构建期严格校验并生成独立 `sbk-host-css`，工作台提供可视化编辑器与预览顶栏 21 根弹窗切换器。
 - **发布信息与分区管理（`mmd_publish`）**：管理 `src/publish.json`（标题与简介各 ≤140 字符、53 个官方 v3.5 分区与六大敏感分区高亮、NSFW 默认 / SFW 隔离提醒、自定义标签、原创属性、本地封面上传 `src/cover.<ext>` 与最多 5 条「开场选项」），支持合规检查与一键生成可粘贴的发布清单。
@@ -45,7 +45,7 @@ mmd_ui_test(slug="rainy-store")                    # 有可见交互时
    ├─ src/worldbook.json       独立世界书（单条 ≤3000 字符，标题 ≤20）
    ├─ src/publish.json         发布信息：标题、简介（各 ≤140）、分区、标签与原创属性
    ├─ src/sbk.config.json      SBK 状态栏、选项栏、组件声明、主题、宿主换肤与场景规则
-   ├─ src/sbk/                 SBK 3.0 运行时（27 模块，构建自动补缺并按装配裁剪）
+   ├─ src/sbk/                 SBK 3.0 运行时（36 模块，构建自动补缺并按装配裁剪）
    ├─ src/styles/              可选：`[data-host]` 宿主弹窗换肤平铺 CSS
    ├─ src/rules/               可选：大规则的 @file: 源文件
    ├─ src/artwork.json         外链资产表与可选有序资产组
@@ -83,7 +83,7 @@ mmd_ui_test(slug="rainy-store")                    # 有可见交互时
 | `creation.md` | 题材策划、首页卖点与设定预算、标签人设格式、指代规范、开场白与开场选项（`openings`） |
 | `compliance.md` | 魅魔岛公开发布合规（v3.5）、NSFW 默认 / SFW 隔离机制、六大敏感分区与内容/素材红线 |
 | `worldbook.md` | 独立世界书结构、常驻/关键词触发与固定传输预算统计 |
-| `sbk.md` / `custom-ui.md` | SBK 3.0 27 模块基座与 `schema`/`choices`/11 大 `components.*` 精确字段契约，以及脱离模板的自研界面/全屏 AVG/音频/3D 配方 |
+| `sbk.md` / `custom-ui.md` | SBK 3.0 36 模块基座与 `schema`/`choices`/13 大 `components.*` 精确字段契约，以及脱离模板的自研界面/全屏 AVG/音频/3D 配方 |
 | `platform.md` / `platform-ui.md` | 平台入口、脚本执行约束、事件时序、SDK 34 能力与存档；以及 DOM、62 净化白名单、协议剥壳、CSS 变量、21 `[data-host]` 换肤与 CSP |
 | `regex.md` / `artwork.md` / `content.md` | 6 键上限与正则引擎、规则写法/外置/试跑，外链资产单一引用与 Schema 内容库 |
 | `quality.md` / `testing.md` | 构建、静态门禁、预览调试、双路线交付与 CDP UI 测试计划 DSL |
