@@ -2491,6 +2491,58 @@ test('hostStyles scaffold (21 open roots), check gate, build sbk-host-css & inne
   assert.ok(chkBad.problems.some((p) => p.code === 'host-css-root' && p.origin === 'rules'))
 })
 
+test('hostStyles resolves the vendored parser next to build_sbk.py (packaged layout)', { skip: !PYTHON && 'python3 not available' }, () => {
+  const python = pythonCommand()
+  assert.ok(python, 'python command')
+  const sourceVendor = path.dirname(fileURLToPath(new URL('../lib/vendor/build_sbk.py', import.meta.url)))
+  // The npm package ships lib/vendor/ and no scripts/; keep the copy flat like the tarball.
+  const vendor = path.join(root, 'packaged', 'lib', 'vendor')
+  fs.rmSync(vendor, { recursive: true, force: true })
+  fs.mkdirSync(path.join(vendor, 'sbk'), { recursive: true })
+  fs.mkdirSync(path.join(vendor, 'fixtures', 'mmdsandbox'), { recursive: true })
+  for (const name of ['build_sbk.py', 'sandbox_host_css.py']) {
+    fs.copyFileSync(path.join(sourceVendor, name), path.join(vendor, name))
+  }
+  fs.copyFileSync(path.join(sourceVendor, 'sbk', 'theme.js'), path.join(vendor, 'sbk', 'theme.js'))
+  fs.copyFileSync(path.join(sourceVendor, 'fixtures', 'mmdsandbox', 'host-contract.json'), path.join(vendor, 'fixtures', 'mmdsandbox', 'host-contract.json'))
+
+  const roots = hostStyleCatalog().roots
+  assert.equal(roots.length, 21)
+  const cssFile = path.join(root, 'packaged-host.css')
+  fs.writeFileSync(cssFile, roots.map((r, index) => '[data-host="' + r.name + '"] { background: #' + (0x101010 + index).toString(16).padStart(6, '0') + '; }').join('\n') + '\n')
+
+  const probeFile = path.join(root, 'packaged-host-probe.py')
+  fs.writeFileSync(probeFile, [
+    'import importlib.util, json, sys',
+    'from pathlib import Path',
+    'vendor = Path(sys.argv[1])',
+    "spec = importlib.util.spec_from_file_location('build_sbk_probe', vendor / 'build_sbk.py')",
+    'mod = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(mod)',
+    'class D:',
+    '    def __init__(self):',
+    '        self.blocked = []',
+    '        self.errors = []',
+    '    def block(self, where, msg):',
+    '        self.blocked.append([where, msg])',
+    '    def err(self, where, msg):',
+    '        self.errors.append([where, msg])',
+    'd = D()',
+    'loaded = mod.load_host_styles([sys.argv[2]], Path(sys.argv[2]).parent, d)',
+    "print(json.dumps({'blocked': d.blocked, 'errors': d.errors, 'loaded': len(loaded)}))"
+  ].join('\n'))
+  const runResult = spawnSync(python.cmd, [...python.args, probeFile, vendor, cssFile], {
+    encoding: 'utf8',
+    timeout: 120000,
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+  })
+  assert.equal(runResult.status, 0, (runResult.stderr || '') + (runResult.stdout || ''))
+  const parsed = JSON.parse(runResult.stdout.trim())
+  assert.deepEqual(parsed.blocked, [])
+  assert.deepEqual(parsed.errors, [])
+  assert.equal(parsed.loaded, 21)
+})
+
 
 test('Phase 2 tool outputs are compact by default, support verbose, add asset put/delete & worldbook budget fields, and normalize domain errors', { skip: !PYTHON && 'python3 not available' }, async () => {
   const slug = 'tool-compact-card'
@@ -3074,14 +3126,17 @@ test('mmd_ui_test tool wrapper uses compact output by default and syncs .mmd/tes
   try {
     const built = await call('mmd_build', { slug })
     assert.equal(built.ok, true, JSON.stringify(built.problems))
-    const compact = await call('mmd_ui_test', { slug, baseUrl: 'http://127.0.0.1:' + port })
+    // DSH exports DSH_WEB_URL (the live GUI). Pin this harness origin on every
+    // call so a missing baseUrl cannot resolve to a different server.
+    const baseUrl = 'http://127.0.0.1:' + port
+    const compact = await call('mmd_ui_test', { slug, baseUrl })
     assert.equal(compact.ok, true, JSON.stringify(compact.failures))
     assert.equal('console' in compact, false, 'compact mmd_ui_test omits redundant console object')
     assert.equal('browser' in compact, false, 'compact mmd_ui_test omits browser path')
     assert.ok(compact.latestDir && compact.latestDir.endsWith(path.join('.mmd', 'test', 'latest')))
     assert.ok(fs.existsSync(path.join(compact.latestDir, 'smoke.png')))
 
-    const full = await call('mmd_ui_test', { slug, verbose: true })
+    const full = await call('mmd_ui_test', { slug, verbose: true, baseUrl })
     assert.equal(full.ok, true, JSON.stringify(full.failures))
     assert.ok(full.console && full.console.counts)
     assert.ok(full.browser && full.browser.name)

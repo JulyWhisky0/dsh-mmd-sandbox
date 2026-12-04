@@ -2908,15 +2908,20 @@ def load_host_styles(raw, base_dir, diag):
         if path is not None:
             resolved[index] = path
     # 与预览使用同一保守解析器；不是绕过 iframe 的运行时通道。
-    # 项目里的 build_sbk 是独立副本：先找同仓 scripts，再找工作区技能里的唯一一份。
+    # 插件安装包里 build_sbk.py 与 sandbox_host_css.py 同在 lib/vendor/（包内没有
+    # scripts/）；项目里的 build_sbk 则是独立副本。按模块实际所在目录找，别只猜目录名。
     here = Path(__file__).resolve()
     scripts = None
-    for cand in (here.parents[2] / "scripts", here.parents[3] / ".dsh/skills/tavern-mmd/scripts"):
-        if cand.is_dir():
+    for cand in (
+        here.parent,                                                # 安装包 lib/vendor / 旧版 scripts 副本
+        here.parents[2] / "scripts",                                # 同仓 scripts（旧布局）
+        here.parents[3] / ".dsh/skills/tavern-mmd/scripts",         # 工作区技能脚本
+    ):
+        if (cand / "sandbox_host_css.py").is_file():
             scripts = cand
             break
     if scripts is None:
-        diag.block("hostStyles", "找不到 sandbox_host_css.py（工作区技能脚本目录）")
+        diag.block("hostStyles", "找不到 sandbox_host_css.py（插件 lib/vendor 或工作区技能脚本目录）")
         return []
     if str(scripts) not in sys.path:
         sys.path.insert(0, str(scripts))
