@@ -84,12 +84,13 @@ projects/<slug>/
 
 ---
 
-## 4. 工具速查（12 个工具与返回协议）
+## 4. 工具速查（12 核心工具 + MCP 工作台）
 
-> **统一返回协议**：所有工具默认返回**单行紧凑 JSON**，省略长日志、全量 checks 明细、53 分区目录、`data:` 正文等大载荷；需要完整明细时显式传 `verbose: true`（`test_rule` 为 `includeReplaced: true`）。领域失败统一返回 `{ ok: false, tool, code, message, problems?, hint? }`（参数 schema 错误直接抛出）。
+> **统一返回协议**：所有工具默认返回**单行紧凑 JSON**，省略长日志、全量 checks 明细、53 分区目录、`data:` 正文等大载荷；需要完整明细时显式传 `verbose: true`（`test_rule` 为 `includeReplaced: true`）。领域失败统一返回 `{ ok: false, tool, code, message, problems?, hint? }`（参数 schema 错误直接抛出）。在 Antigravity MCP 环境中，所有工具均支持可选 `root` 参数以显式指定目标工作区根目录。
 
 | 工具               | 动作（`action`）                                                                                                                                                                                 | 核心职责                                                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `mmd_workbench`  | —（MCP 侧边栏入口）                                                                                                                                                                              | 打开 Antigravity 侧边栏 / 辅助面板可视化工作台（支持可选 `root` / `slug` / `tab` 参数，默认无参直接开启）                                                              |
 | `mmd_init`       | —                                                                                                                                                                                            | 创建标准项目骨架（已存在不覆盖）                                                                                                     |
 | `mmd_project`    | `list` / `inspect` / `read` / `write` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule`                                                                           | 项目摘要、分页读（`persona`/`beginning`/`worldbook`/`publish`/`sbk_config`/`content`）、写正文、规则读写试跑与排序（`index`/`before`/`after`） |
 | `mmd_build`      | —                                                                                                                                                                                            | 构建三产物，返回 `ok`/`problems`/`ruleCounts`/`ruleSizes`（18k 余量）/`ruleDiff`（`diff=true` 展明细）                                                    |

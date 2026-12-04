@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,10 +9,22 @@
 </head>
 <body>
 <div id="app">
-  <aside class="rail" aria-label="项目与工作区">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">M</span><div><b>MMD</b><small>SANDBOX</small></div></div>
+  <div id="rail-backdrop" class="rail-backdrop" aria-hidden="true"></div>
+  <aside class="rail" id="rail" aria-label="项目与工作区">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">M</span>
+      <div class="brand-text"><b>MMD 沙盒</b></div>
+      <button id="rail-close" class="icon-btn rail-close-btn" type="button" title="收起侧栏" aria-label="收起项目侧栏">✕</button>
+    </div>
+    <div class="rail-create">
+      <button id="btn-new-project" class="primary new-project-btn" type="button">+ 新建项目</button>
+    </div>
+    <div class="rail-search">
+      <label class="sr-only" for="project-filter">筛选项目</label>
+      <input id="project-filter" type="search" placeholder="筛选项目名或 slug…" autocomplete="off" spellcheck="false">
+    </div>
     <div class="rail-section">
-      <div class="rail-label"><span>项目</span><span id="project-count" class="rail-count" aria-hidden="true"></span></div>
+      <div class="rail-label"><span>项目列表</span><span id="project-count" class="rail-count" aria-hidden="true"></span></div>
       <div id="projects" class="projects" aria-label="项目列表" aria-busy="false"></div>
     </div>
     <div class="rail-foot">
@@ -34,15 +46,24 @@
   </aside>
   <main class="main">
     <header class="top">
-      <div class="titleblock">
-        <div class="title-line">
-          <h1 id="title">MMD 沙盒工作台</h1>
-          <span class="crumb"><span id="crumb-slug">—</span></span>
+      <div class="top-left">
+        <button id="rail-toggle" class="icon-btn rail-toggle-btn" type="button" title="展开/收起项目侧栏" aria-label="展开或收起项目侧栏" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+            <path d="M9 4v16"></path>
+          </svg>
+        </button>
+        <div class="titleblock">
+          <div class="title-line">
+            <h1 id="title">MMD 沙盒工作台</h1>
+            <span class="crumb sr-only"><span id="crumb-slug">—</span></span>
+          </div>
+          <p id="subtitle" class="hidden">选择或新建项目。</p>
         </div>
-        <p id="subtitle">选择左侧项目开始。</p>
       </div>
       <div class="actions" role="group" aria-label="项目操作">
         <span id="status" class="pill muted" role="status" aria-live="polite" aria-atomic="true">未选择</span>
+        <button id="theme-toggle" class="icon-btn theme-btn" type="button" title="切换浅色/深色主题" aria-label="切换浅色或深色主题">☀</button>
         <button id="btn-check" class="ghost" type="button" data-action="check" title="运行静态检查，不构建、不写产物">静态检查</button>
         <button id="btn-preview" class="accent" type="button" data-action="preview" title="打开沙盒隔离预览">预览</button>
         <button id="btn-build" class="primary" type="button" data-action="build" title="构建项目并生成产物">构建</button>

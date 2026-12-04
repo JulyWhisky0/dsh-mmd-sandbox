@@ -69,3 +69,34 @@ git pull
         # baseUrl: http://127.0.0.1:PORT
         # allowedHosts: []
 ```
+
+## 安装到 Antigravity（反重力）
+
+本插件同样提供零依赖的 Stdio MCP Server（`lib/mcp.mjs`）与侧边栏 MCP App 工作台（`lib/mcp-app.mjs`），可在保留 DSH 兼容的同时直接安装为 Antigravity 插件：
+
+```bash
+npm run install:antigravity
+```
+
+可选参数：
+
+- `--root /path/to/workspace`：指定默认工作区根目录（写入插件 `mcp_config.json` 的 `MMD_ROOT`，省略时取当前工作目录）
+- `--target /path/to/plugin`：指定插件安装目录（默认安装到 `~/.gemini/config/plugins/mmd-sandbox`）
+
+安装完成后，在 Antigravity 的自定义插件页启用 `mmd-sandbox` 或刷新 MCP Server，即可在左侧栏「MMD 沙盒」或右侧面板 `+` 菜单「MMD 工作台」直接打开可视化工作台。所有 MCP 工具同样支持传入可选 `root` 参数切换工作区。
+
+如不运行安装脚本，也可以手动在 `~/.gemini/config/plugins/mmd-sandbox/mcp_config.json` 中配置：
+
+```json
+{
+  "mcpServers": {
+    "workbench": {
+      "command": "node",
+      "args": ["/path/to/dsh-mmd-sandbox/lib/mcp.mjs"],
+      "env": {
+        "MMD_ROOT": "/path/to/workspace"
+      }
+    }
+  }
+}
+```

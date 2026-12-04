@@ -1,12 +1,13 @@
 {
   "name": "dsh-mmd-sandbox",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "MMD 沙盒角色卡工作台：脚手架、构建、静态门禁、预览、UI 测试，以及在浏览器里编辑人设、世界书、内容库、SBK 与资产。",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
+    "./mcp": "./lib/mcp.mjs",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./icon.svg": "./icon.svg"
@@ -43,8 +44,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test tests/engine.test.mjs tests/web.test.mjs tests/ui.test.mjs",
-    "check:public": "node scripts/check-public-tree.mjs"
+    "test": "node --test tests/engine.test.mjs tests/web.test.mjs tests/ui.test.mjs tests/mcp.test.mjs",
+    "check:public": "node scripts/check-public-tree.mjs",
+    "install:antigravity": "node scripts/install-antigravity.mjs"
   },
   "keywords": [
     "dsh",
