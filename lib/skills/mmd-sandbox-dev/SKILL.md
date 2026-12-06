@@ -5,7 +5,7 @@ description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒
 
 # MMD 沙盒角色卡开发
 
-本 Skill 是 `dsh-mmd-sandbox` 的自包含开发手册，专题参考均位于顶部 `Base directory for this skill` 下的 `references/`。**不要一次读完所有 references**，按下表只读当前步骤需要的专题与章节，**也不要翻看插件源码**；工具的实际返回永远优先于记忆与示例。
+本 Skill 是 `dsh-mmd-sandbox` 的自包含开发手册，专题参考均位于顶部 `Base directory for this skill` 下的 `references/`。**不要一次读完所有 references**，按下表只读当前步骤需要的专题与章节，工具的实际返回永远优先于记忆与示例。
 
 ## 0. 任务路由（单任务单篇，按需读取）
 
@@ -23,7 +23,7 @@ description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒
 | 写/改场景规则、查 6 键上限与正则引擎、外置 `@file:`、试跑              | `mmd_project(action="rules")`           | `references/regex.md`                              |
 | 登记图片/音频/视频、资产组、`{{asset*}}`                      | `mmd_asset(action="list")`              | `references/artwork.md`                            |
 | 建 Schema 内容库、记录表单与视图注入                           | 先判断是否真需结构化复用                            | `references/content.md`                            |
-| 构建、静态门禁、预览调试、双路线交付与交付验收                         | `mmd_check(build=true)`                 | `references/quality.md`                            |
+| 构建、静态门禁、预览调试、双路线交付与交付验收                          | `mmd_check(build=true)`                 | `references/quality.md`                            |
 | 编写/运行本机 Chromium CDP 浏览器 UI 测试                   | `mmd_ui_test`                           | `references/testing.md`                            |
 
 > 已有项目永远先 `inspect`：字数、规则数、资产数、运行时模块与 `built` 状态以实际返回为准。
@@ -90,13 +90,13 @@ projects/<slug>/
 
 | 工具               | 动作（`action`）                                                                                                                                                                                 | 核心职责                                                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `mmd_workbench`  | —（MCP 侧边栏入口）                                                                                                                                                                              | 打开 Antigravity 侧边栏 / 辅助面板可视化工作台（支持可选 `root` / `slug` / `tab` 参数，默认无参直接开启）                                                              |
+| `mmd_workbench`  | —（MCP 侧边栏入口）                                                                                                                                                                                 | 打开 Antigravity 侧边栏 / 辅助面板可视化工作台（支持可选 `root` / `slug` / `tab` 参数，默认无参直接开启）                                            |
 | `mmd_init`       | —                                                                                                                                                                                            | 创建标准项目骨架（已存在不覆盖）                                                                                                     |
 | `mmd_project`    | `list` / `inspect` / `read` / `write` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule`                                                                           | 项目摘要、分页读（`persona`/`beginning`/`worldbook`/`publish`/`sbk_config`/`content`）、写正文、规则读写试跑与排序（`index`/`before`/`after`） |
-| `mmd_build`      | —                                                                                                                                                                                            | 构建三产物，返回 `ok`/`problems`/`ruleCounts`/`ruleSizes`（18k 余量）/`ruleDiff`（`diff=true` 展明细）                                                    |
-| `mmd_check`      | —                                                                                                                                                                                            | 静态门禁（`build=true` 先重建；`publish=true` 验公开合规；含 `ruleSizes` 与一致性告警）                                                                          |
+| `mmd_build`      | —                                                                                                                                                                                            | 构建三产物，返回 `ok`/`problems`/`ruleCounts`/`ruleSizes`（18k 余量）/`ruleDiff`（`diff=true` 展明细）                                |
+| `mmd_check`      | —                                                                                                                                                                                            | 静态门禁（`build=true` 先重建；`publish=true` 验公开合规；含 `ruleSizes` 与一致性告警）                                                     |
 | `mmd_preview`    | —                                                                                                                                                                                            | 生成隔离预览页（构建失败回 409 不复用旧预览；内置 21 `[data-host]` 夹具）                                                                     |
-| `mmd_ui_test`    | —                                                                                                                                                                                            | 本机 Chromium CDP 浏览器测试（默认 `src/tests/ui.json` 否则 smoke，输出到 `.mmd/test/latest/`）                                                               |
+| `mmd_ui_test`    | —                                                                                                                                                                                            | 本机 Chromium CDP 浏览器测试（默认 `src/tests/ui.json` 否则 smoke，输出到 `.mmd/test/latest/`）                                       |
 | `mmd_content`    | `summary` / `schema_get` / `schema_set` / `record_list` / `record_get` / `record_put` / `record_delete` / `record_move` / `singleton_get` / `singleton_put` / `singleton_patch` / `validate` | Schema 内容库事务配置、分页过滤排序、Merge Patch / JSON Pointer 与 `dryRun`                                                          |
 | `mmd_worldbook`  | `summary` / `get` / `put` / `put_many` / `delete` / `keys` / `lint`                                                                                                                          | 世界书读写、原子批量导入、`constantChars` 预算统计与关键词启发式检查                                                                           |
 | `mmd_asset`      | `list` / `group` / `put` / `put_many` / `delete` / `groups_set` / `rule`                                                                                                                     | 资产过滤分组、批量建组与按需生成 `{{art:名}}` 候选规则                                                                                    |

@@ -136,12 +136,12 @@ projects/<slug>/
 - 人设 ≤ 10000 字符
 - 开场白 ≤ 4000 字符（公开发布要求 ≥ 200 字符）
 - 世界书单条正文 ≤ 3000 字符
-- 公开固定传输字符（人设 + 已启用、常驻、100% 概率世界书正文）：2000–15000 字符（传 `mmd_check(..., publish=true)` 校验）
-- statusbar ≤ 200 字符
+- 公开固定传输字符（人设 + 已启用、常驻、100% 概率世界书正文）：2000–15000 字符（传 `mmd_check(..., publish=true)` 校验）；未传 `publish=true` 且 `publish.json` 未配置分区/标签/开场/封面时，`mmd_check` 返回 `publishMetrics: null`，避免 `inRange:false` 被误读为校验失败
+- statusbar ≤ 200 字符；`ruleSizes.statusbar` 与 `statusbar-capacity` 检查给出 `chars` / `limit` / `remaining` / `placeholders` / `ruleCount`
 - 单条规则 replaceString ≤ 20000 字符（构建默认按 18000 留余量）
 - 规则总数 ≤ 130
 
-规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则（含 `limit: 18000` 与 `remaining` 余量）；`mmd_build` 与 `mmd_check` 返回 `ruleSizes`（含 `limit`、`max`、`nearLimit` 及 Top 10 / 全量 `rules`）。
+规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则（含 `limit: 18000` 与 `remaining` 余量）；`mmd_build` 与 `mmd_check` 返回 `ruleSizes`（含 `limit`、`max`、`nearLimit`、`statusbar` 及 Top 10 / 全量 `rules`）；`nearLimit` 中 ≥15000 字符的项目规则附 `topLevel`（顶层 `function` / `var` / `const` 名与字符数，按体积降序）。
 
 sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。错误码说明见 [troubleshooting.md](troubleshooting.md#如何阅读-problems)。
 

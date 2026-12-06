@@ -677,6 +677,45 @@ def check_comment_length(comment, platform, where):
                % (where, len(comment), MAX_COMMENT_LEN))
 
 
+INNERHTML_ALLOW_RE = re.compile(
+    r"//\s*mmd-allow:\s*innerHTML\s+static-literal\b"
+    r"|/\*\s*mmd-allow:\s*innerHTML\s+static-literal\s*\*/",
+    re.I)
+
+_INNERHTML_ASSIGN = re.compile(r"\.innerHTML\s*=\s*([^;]+)")
+
+_MEMBER_EXPR = re.compile(
+    r"[A-Za-z_$][\w$]*\s*(?:\.\s*[A-Za-z_$][\w$]*|\[\s*[^\[\]\n]+\s*\])")
+
+
+def _declares_literal_table(source, name):
+    return re.search(
+        r"(?:^|[;\s])(?:var|let|const)\s+%s\s*=\s*[\[{]" % re.escape(name),
+        source, re.M) is not None
+
+
+def _innerhtml_static_allowlist(source):
+    """只在显式白名单且所有赋值右侧都是已声明常量表成员时放行。
+
+    允许 TABLE.key / TABLE[key] 以及用 || 串联的兜底成员；
+    任何拼接、函数调用、变量输入都会让白名单失效，仍按原规则告警。
+    """
+    if not INNERHTML_ALLOW_RE.search(source):
+        return False
+    assignments = _INNERHTML_ASSIGN.findall(source)
+    if not assignments:
+        return False
+    for expr in assignments:
+        rest = _MEMBER_EXPR.sub("", expr)
+        if rest.strip().replace("||", "").strip():
+            return False
+        roots = {m.group(0).split("[", 1)[0].split(".", 1)[0].strip()
+                 for m in _MEMBER_EXPR.finditer(expr)}
+        if not roots or any(not _declares_literal_table(source, name) for name in roots):
+            return False
+    return True
+
+
 def check_platform_redlines(s, platform, where):
     """s: 待检字符串（如 replaceString 解析后的值）。where: 来源描述。"""
     # onerror="" 内部裸双引号（影渲法 demo 实机踩出的真红线）
@@ -694,7 +733,13 @@ def check_platform_redlines(s, platform, where):
 
     # 纯DOM API：innerHTML 拼接 / cssText
     if re.search(r"\.innerHTML\s*=", s):
-        warn("%s 用 innerHTML 赋值——易被平台破坏，改用 createElement/textContent。" % where)
+        if not _innerhtml_static_allowlist(s):
+            if INNERHTML_ALLOW_RE.search(s):
+                warn("%s 的 innerHTML 白名单未生效：右侧必须是已声明常量表的成员访问"
+                     "（可 || 兜底），不能拼接、调用函数或使用外部输入。" % where)
+            else:
+                warn("%s 用 innerHTML 赋值——易被平台破坏，改用 createElement/textContent；"
+                     "静态 SVG 表可加 // mmd-allow: innerHTML static-literal。" % where)
     if re.search(r"\.cssText\s*=", s):
         warn("%s 用 style.cssText——易被平台净化，改用预定义CSS类。" % where)
 

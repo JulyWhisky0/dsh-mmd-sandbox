@@ -3591,8 +3591,15 @@ def validate_top_level(doc, diag, dynamic_triggers=None):
     if utf16_len(doc["beginning"]) > HARD["beginning"]:
         diag.err("top", "beginning %d 字符 > 4000（§6；源码归一常量与 UI 计数器一致）。"
                  % utf16_len(doc["beginning"]))
-    if utf16_len(doc["statusbar"]) > HARD["statusbar"]:
-        diag.err("top", "statusbar %d 字符 > 200（§6）——超出被静默截断。" % utf16_len(doc["statusbar"]))
+    statusbar_chars = utf16_len(doc["statusbar"])
+    if statusbar_chars > HARD["statusbar"]:
+        diag.err("top", "statusbar %d/%d 字符，超出平台 §6 上限——超出的 {{token}} 规则不会挂载"
+                         "（当前 %d 条规则）。请缩短占位符名（每省 1 字符可多放 1 个），"
+                         "或让新规则由已有规则的 replaceString 链式触发。"
+                 % (statusbar_chars, HARD["statusbar"], len(doc["regex_scripts"])))
+    elif statusbar_chars >= HARD["statusbar"] - 10:
+        diag.warn("top", "statusbar %d/%d 字符，余量 %d；每新增 1 条规则至少再占 5 字符（最短 {{a}}）。"
+                 % (statusbar_chars, HARD["statusbar"], HARD["statusbar"] - statusbar_chars))
     # imageUrl 不是 6 键之一，但配置里若出现 URL 字段仍按 2048 硬限（§6）
     for m in re.finditer(r'"(?:imageUrl|avatarUrl)"\s*:\s*"([^"]*)"', json.dumps(doc, ensure_ascii=False)):
         if utf16_len(m.group(1)) > HARD["imageUrl"]:

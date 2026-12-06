@@ -117,7 +117,7 @@
 - `warnings`：合并后的运行时摘要告警列表（`{ source: "sbk"|"console", message }`），自动捕获经由 `sdk.debug.log` 输出的 `[SBK] WARN ...` 与浏览器 `console.warn`，防止配置静默失效被掩盖。
 - `consoleErrors` / `pageErrors` / `logErrors` / `network`：紧凑模式下仅在非空时返回，避免 0 错误时产生冗余重复字段。
 - `screenshots`：每张图的 `name`、绝对 `file`、字节数；失败图按步骤编号命名为 `failure-step-<N>.png`。
-- `outputDir` / `latestDir`：本次产物目录 `.mmd/test/<时间戳>/`，以及每次运行自动同步镜像的稳定别名目录 `.mmd/test/latest/`。
+- `outputDir` / `latestDir` / `latestFiles`：本次产物目录 `.mmd/test/<时间戳>/`；`latest` 是**累积镜像**（只覆盖同名文件，不清空历史），`latestFiles` 列出当前累积的相对路径。时间戳目录仍是每次运行的权威产物。
 - `preview`：预览 URL、是否缓存/重建、构建状态与字节数。
 
 `summary.total` 是实际执行步数；计划被 `stopOnFailure` 截断时，用结果里的 `plan.steps`（数字）看原计划总数。
@@ -132,7 +132,7 @@
 - `.mmd-preview-root`、`.mmd-preview-page`、`.mmd-preview-tabs`、`.mmd-preview-content`、`.mmd-preview-messages`、`.mmd-preview-composer`、`.mmd-preview-panel`。
 - 宿主弹窗预览：`preview-inner.html` 已内置 21 个 `[data-host]` 弹窗夹具，UI 测试可在 `unsafe: true` 下通过 `window.__sbxHostPreview.open('summary')`（或向窗口发 `{ type: 'mmd-preview-host', action: 'open', name: 'summary' }`）打开指定弹窗并断言计算样式。
 
-项目组件的 class（例如 `.sbk-*`、`.mycard-*`）由项目自己维护；先看当前项目源码与 `mmd_preview` 返回（默认紧凑，传 `verbose=true` 展开推荐选择器与明细），不要照抄旧卡的 class。
+项目组件的 class（例如 `.sbk-*`、`.mycard-*`）由项目自己维护；先看当前项目源码与 `mmd_preview` 返回（默认紧凑，传 `verbose=true` 展开推荐选择器与明细），不要照抄旧卡的 class。`mmd_preview` 与 `mmd_ui_test` 使用同一套工作台基址解析（`config.baseUrl` → 最近一次工作台 Host → `DSH_WEB_URL`）：能解析时 `url` 是可直接打开的绝对地址，`relativeUrl` 保留站内路径；无法解析时退回相对 `url`。
 
 预览可以正常加载公网外链图片，但远程图解码需要时间，`document.readyState` 可能停在 `interactive`。runner 在 body 可用后即放行，不等所有外链图解码完成。因此：
 

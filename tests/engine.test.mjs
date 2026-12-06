@@ -2017,9 +2017,65 @@ test('preview refuses a failed build and extracts the inner document from --inne
   assert.match(fs.readFileSync(innerPath, 'utf8'), /A & B <b>X<\/b>/)
 })
 
+test('innerHTML allowlist only exempts declared static tables', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const python = pythonCommand()
+  assert.ok(python, 'python command')
+  const slug = 'innerhtml-allow-card'
+  initProject(root, { slug, name: 'innerHTML 白名单' })
+  const built = await buildProject(root, slug, {})
+  assert.equal(built.ok, true, JSON.stringify(built.problems))
+  const base = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file, 'utf8'))
+  const validator = fileURLToPath(new URL('../lib/vendor/validate.py', import.meta.url))
+  const icon = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/></svg>'
+  const probe = (allow, rhs) => [
+    '<script>',
+    'var ICONS = { dot: ' + JSON.stringify(icon) + ' };',
+    'var el = document.createElement("span");',
+    'el.innerHTML = ' + rhs + ';',
+    allow ? '// mmd-allow: innerHTML static-literal' : '',
+    '</script>'
+  ].filter(Boolean).join('\n')
+  const run = (allow, rhs) => {
+    const doc = JSON.parse(JSON.stringify(base))
+    doc.regex_scripts[0].replaceString = probe(allow, rhs)
+    const file = path.join(root, 'innerhtml-' + (allow ? 'allow' : 'plain') + '-' + Math.random().toString(36).slice(2) + '.json')
+    fs.writeFileSync(file, JSON.stringify(doc))
+    const r = spawnSync(python.cmd, [...python.args, validator, file, '--type', 'regex', '--platform', 'mmdsandbox'], {
+      encoding: 'utf8',
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    })
+    return (r.stdout || '') + (r.stderr || '')
+  }
+  assert.doesNotMatch(run(true, 'ICONS.dot'), /用 innerHTML 赋值|白名单未生效/)
+  assert.doesNotMatch(run(true, 'ICONS[name] || ICONS.dot'), /用 innerHTML 赋值|白名单未生效/)
+  assert.match(run(false, 'ICONS.dot'), /用 innerHTML 赋值/)
+  assert.match(run(true, 'ICONS.dot + userInput'), /白名单未生效/)
+})
+
+test('mmd_preview resolves the workbench origin like mmd_ui_test', { skip: !PYTHON && 'python3 not available' }, async () => {
+  const slug = 'preview-origin-card'
+  initProject(root, { slug, name: '预览地址卡' })
+  const built = await buildProject(root, slug, {})
+  assert.equal(built.ok, true, JSON.stringify(built.problems))
+  const defs = new Map()
+  const ctx = {
+    tools: { register(def) { defs.set(def.name, def); return () => {} } },
+    effect(fn) { return fn() },
+    get() { return null }
+  }
+  const web = { getBaseUrl: () => 'http://127.0.0.1:41234' }
+  registerTools(ctx, { root }, { web })
+  const res = await defs.get('mmd_preview').execute({ slug }, { agent: { cwd: root } })
+  assert.equal(res.ok, true, JSON.stringify(res.problems || res.error || null))
+  assert.equal(res.url, 'http://127.0.0.1:41234/mmd/preview/' + slug + '/')
+  assert.equal(res.relativeUrl, '/mmd/preview/' + slug + '/')
+})
+
 test('checkProject enforces worldbook content size and optional publish thresholds', async () => {
   const slug = 'publish-check-card'
   initProject(root, { slug, name: '公开检验卡' })
+  const quietCheck = await checkProject(root, slug, {}, {})
+  assert.equal(quietCheck.publishMetrics, null, 'unconfigured publish must not expose inRange')
   const draftCheck = await checkProject(root, slug, {}, { publish: true })
   assert.ok(draftCheck.publishMetrics)
   assert.equal(draftCheck.publishMetrics.inRange, false)
@@ -2036,6 +2092,13 @@ test('checkProject enforces worldbook content size and optional publish threshol
   worldbookPut(root, slug, { comment: '超长条目', entry: { constant: false, key: ['超长'], content: '丁'.repeat(3001) } })
   const tooLong = await checkProject(root, slug, {}, {})
   assert.ok(tooLong.problems.some((p) => p.code === 'worldbook-content-size' && p.origin === 'project'))
+
+  writeProjectFile(root, slug, 'src/publish.json', JSON.stringify({
+    title: '公开检验卡', intro: '', partitions: [], tags: ['测试'], origin: 'original', openings: []
+  }, null, 2) + '\n')
+  const configured = await checkProject(root, slug, {}, {})
+  assert.ok(configured.publishMetrics, 'configured publish.json should expose metrics')
+  assert.equal(typeof configured.publishMetrics.inRange, 'boolean')
 })
 
 test('src/tests edits do not invalidate preview cache and missing project.build stays safe', () => {
@@ -3029,6 +3092,8 @@ test('ruleSizes 18k headroom, compact pruned count, and token/view/inject wiring
   cfg.statusbar = '{{hud}}{{user}}{{char}}{{random:晴::雨}}{{orphan-panel}}'
   const bigCss = '<style>.near-limit{content:"' + 'a'.repeat(15600) + '";}</style>'
   cfg.sceneRules.push({ scriptName: 'big-style', findRegex: '/big-style-marker/', replaceString: bigCss })
+  const bigJs = '<script>\n' + Array.from({ length: 25 }, (_, i) => 'function part' + i + '() {\n  var s = "' + 'x'.repeat(600) + '";\n  return s;\n}').join('\n') + '\n</script>'
+  cfg.sceneRules.push({ scriptName: 'big-js', findRegex: '/big-js-marker/', replaceString: bigJs })
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n')
 
   writeProjectFile(root, slug, 'src/views/used.mjs', 'export default () => \'<div class="sbk-snap sbk-card sbk-pre sbk-snap--raw">$1</div>\'\n')
@@ -3061,6 +3126,12 @@ test('ruleSizes 18k headroom, compact pruned count, and token/view/inject wiring
   assert.ok(bCompact.ruleSizes.nearLimit.some((r) => r.scriptName === 'big-style'))
   assert.ok(Array.isArray(bCompact.ruleSizes.top) && bCompact.ruleSizes.top.length <= 10)
   assert.equal('rules' in bCompact.ruleSizes, false)
+  assert.equal(bCompact.ruleSizes.statusbar.limit, 200)
+  assert.equal(bCompact.ruleSizes.statusbar.placeholders, 5)
+  assert.equal(bCompact.ruleSizes.statusbar.remaining, 200 - bCompact.ruleSizes.statusbar.chars)
+  const bigJsRule = bCompact.ruleSizes.nearLimit.find((r) => r.scriptName === 'big-js')
+  assert.ok(bigJsRule && Array.isArray(bigJsRule.topLevel) && bigJsRule.topLevel.length > 0, JSON.stringify(bCompact.ruleSizes.nearLimit))
+  assert.ok(bigJsRule.topLevel.every((item) => typeof item.name === 'string' && item.name.startsWith('part') && item.chars > 0))
   assert.equal(typeof bCompact.runtime.pruned, 'number')
   assert.ok(bCompact.problems.some((p) => p.code === 'statusbar-token-unmatched' && p.message.includes('{{orphan-panel}}')), JSON.stringify(bCompact.problems))
   assert.equal(bCompact.problems.some((p) => p.code === 'statusbar-token-unmatched' && /\{\{(user|char|hud|random:)/.test(p.message)), false)
@@ -3141,6 +3212,21 @@ test('mmd_ui_test tool wrapper uses compact output by default and syncs .mmd/tes
     assert.ok(full.console && full.console.counts)
     assert.ok(full.browser && full.browser.name)
     assert.ok(fs.existsSync(path.join(full.latestDir, 'smoke.png')))
+
+    // latest accumulates: a later no-screenshot run must not wipe earlier images.
+    const shotRun = await call('mmd_ui_test', {
+      slug, baseUrl,
+      plan: { steps: [{ waitFor: '.mmd-preview-root' }, { screenshot: 'latest-keep.png' }] }
+    })
+    assert.equal(shotRun.ok, true, JSON.stringify(shotRun.failures))
+    assert.ok(shotRun.latestFiles.includes('latest-keep.png'))
+    const noShotRun = await call('mmd_ui_test', {
+      slug, baseUrl,
+      plan: { steps: [{ waitFor: '.mmd-preview-root' }] }
+    })
+    assert.equal(noShotRun.ok, true, JSON.stringify(noShotRun.failures))
+    assert.ok(fs.existsSync(path.join(noShotRun.latestDir, 'latest-keep.png')), 'latest must keep images from earlier runs')
+    assert.ok(noShotRun.latestFiles.includes('latest-keep.png'))
   } finally {
     await new Promise((resolve) => server.close(resolve))
   }

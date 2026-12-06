@@ -22,7 +22,7 @@
   - 节点会被平台重渲染，不要长期缓存 DOM 元素引用，用时再查；
   - 读正文优先用事件载荷 `payload.content`，兜底读 DOM 必须过 `isReplyText`（[platform.md](platform.md) §3.3）；
   - 全屏层默认 `display:none`，靠打开类显示，绝不默认可见再靠 JS 藏；
-  - 静态 SVG 图标或装饰节点优先用 `document.createElementNS('http://www.w3.org/2000/svg', ...)` 或 `SBK.dom.h('svg', ...)` 构造，避免 `.innerHTML =` 触发 `validate.py` 的告警；
+  - 静态 SVG 图标或装饰节点优先用 `document.createElementNS('http://www.w3.org/2000/svg', ...)` 或 `SBK.dom.h('svg', ...)` 构造，避免 `.innerHTML =` 触发 `validate.py` 的告警；确需使用静态 SVG 表时，在规则内写 `// mmd-allow: innerHTML static-literal`。该白名单仅当本规则所有 `.innerHTML =` 右侧都是已声明常量表的成员访问（允许 `||` 兜底）时生效，拼接或外部输入仍会告警；
   - 交互事件统一走事件委托。
 
 ---

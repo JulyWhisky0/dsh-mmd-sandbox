@@ -97,7 +97,8 @@ replaceString: <script>(function(){ if(window.__MYCARD__) return; window.__MYCAR
 
 ## 4. 拆条与编辑工具
 
-- **单条 18000 余量与工具面**：`replaceString` 超过 18000 UTF-16 即按完整 IIFE 或完整 CSS 规则边界拆条，不从函数中间截断。`mmd_project(action="rules"|"rule"|"patch_rule"|"put_rule")` 直接返回 `limit: 18000` 与 `remaining`（UTF-16 余量）；`mmd_build` / `mmd_check` 默认返回 `ruleSizes`（含 `max`、`nearLimit` 列表及 Top 10 条大小与余量，传 `verbose=true` 返回全量明细；即使因超 18000 构建失败也会返回项目规则大小）。
+- **单条 18000 余量与工具面**：`replaceString` 超过 18000 UTF-16 即按完整 IIFE 或完整 CSS 规则边界拆条，不从函数中间截断。`mmd_project(action="rules"|"rule"|"patch_rule"|"put_rule")` 直接返回 `limit: 18000` 与 `remaining`（UTF-16 余量）；`mmd_build` / `mmd_check` 默认返回 `ruleSizes`（含 `max`、`nearLimit`、`statusbar` 容量及 Top 10 条大小与余量，传 `verbose=true` 返回全量明细；即使因超 18000 构建失败也会返回项目规则大小）。`nearLimit` 中 ≥15000 字符的项目规则会附 `topLevel`（顶层 `function` / `var` / `const` 名与各自字符数，按体积降序，最多 10 项），用于判断先外置哪一段。
+- **statusbar 200 字符容量**：`ruleSizes.statusbar` 与 `mmd_check` 的 `statusbar-capacity` 检查给出 `chars` / `limit` / `remaining` / `placeholders` / `ruleCount`；超限时构建失败并列出当前规则数。占位符名越短越省字符；statusbar 已满时，新规则可由已有规则的 `replaceString` 链式触发（官方认可的触发方式），不必再占 `{{token}}`。
 - **规则编辑工具**：优先用 `mmd_project`（避免手改 JSON 转义）：
   - `put_rule`：新增或更新规则；`external=true` 自动外置到 `src/rules/`；支持 `index` / `before` / `after` 确定性排序；写前执行 V8 语法编译校验（拒绝语法错误与 `<script type="module">`）。
   - `patch_rule` / `delete_rule`：局部修补或删除规则。
