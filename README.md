@@ -80,8 +80,8 @@ mmd_ui_test(slug="rainy-store")                    # 有可见交互时
 
 | 手册 | 内容 |
 | --- | --- |
-| `creation.md` | 题材策划、首页卖点与设定预算、标签人设格式、指代规范、开场白与开场选项（`openings`） |
-| `compliance.md` | 魅魔岛公开发布合规（v3.5）、NSFW 默认 / SFW 隔离机制、六大敏感分区与内容/素材红线 |
+| `creation.md` | 题材策划、首页卖点与设定预算、标签人设格式、指代规范、去小说化与符号边界、行为准则与关系档位、通用治 AI 腔清单、开场白与开场选项（`openings`） |
+| `compliance.md` | 魅魔岛公开发布合规（v3.5）、NSFW 默认 / SFW 隔离机制、六大敏感分区与内容/素材红线、有效设定字数口径 |
 | `worldbook.md` | 独立世界书结构、常驻/关键词触发与固定传输预算统计 |
 | `sbk.md` / `custom-ui.md` | SBK 3.0 36 模块基座与 `schema`/`choices`/13 大 `components.*` 精确字段契约，以及脱离模板的自研界面/全屏 AVG/音频/3D 配方 |
 | `platform.md` / `platform-ui.md` | 平台入口、脚本执行约束、事件时序、SDK 34 能力与存档；以及 DOM、62 净化白名单、协议剥壳、CSS 变量、21 `[data-host]` 换肤与 CSP |
