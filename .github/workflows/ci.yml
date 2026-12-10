@@ -19,6 +19,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check -q pillow
       - run: python -m py_compile lib/vendor/build_sbk.py lib/vendor/validate.py lib/vendor/build-preview.py lib/vendor/sandbox_host_css.py lib/vendor/sandbox_host_preview.py
       - run: npm test
       - run: npm run check:public
