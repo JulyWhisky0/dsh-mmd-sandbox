@@ -100,7 +100,7 @@ projects/<slug>/
 
 - `level` 只有 `error` / `warning`。
 - `origin` 固定枚举：`project`（人设 / 开场白 / 世界书 / 公开字数门槛）、`publish`（标题 / 简介 / 分区 / SFW 冲突 / 合规扫描）、`schema`（内容库结构）、`content`（内容数据与视图）、`assets`（资产表与资产组）、`rules`（场景规则、脚本语法与 `[data-host]` 宿主 CSS 校验）、`sbk`（SBK 配置与运行时装配）、`build`（构建器与产物）、`runtime`（卡内运行时版本）、`preview`（预览）。
-- `code` 至少覆盖 `rule-dead`、`rule-script-syntax`、`rule-size`、`statusbar-token-unmatched`、`host-css-root`、`host-css-url`、`host-css-nesting`、`host-css-has`、`host-css-bare-selector`、`publish-*`、`asset-problem`、`content-problem`、`content-view-unused`、`content-inject-duplicate`、`sbk-problem`、`build-problem`、`build-failed`、`asset-json-invalid`、`runtime-version`；自动化按 `origin + code` 分支，不匹配中文文案。
+- `code` 至少覆盖 `persona-equals-beginning`、`rule-dead`、`rule-script-syntax`、`rule-size`、`statusbar-token-unmatched`、`host-css-root`、`host-css-url`、`host-css-nesting`、`host-css-has`、`host-css-bare-selector`、`publish-*`、`asset-problem`、`content-problem`、`content-view-unused`、`content-inject-duplicate`、`sbk-problem`、`build-problem`、`build-failed`、`asset-json-invalid`、`runtime-version`；自动化按 `origin + code` 分支，不匹配中文文案。
 - `rule` / `line` 仅在能定位时出现；`message` 保留可读文案，用于展示。
 
 构建器日志里的 `WARNING` 与 `ERROR` 都会被解析；规则名、资产名等会被归到对应 `origin`。构建器只给了数量而没给逐条文案时，会出现一条 `build-problem`，message 为「构建器报告 N 条错误（见 build.log）」，不会静默。

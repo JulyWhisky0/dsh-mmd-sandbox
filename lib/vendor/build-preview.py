@@ -3944,16 +3944,26 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
     # 只对被测产物施加平台净化；测试脚手架随后拼入，避免被误当主题 script 剥离。
     tested_content = apply_platform_limits(chat_inner, platform)
     hooks = dict(_panorama_hooks(platform))
+    dedupe_cover = bool(sandbox and cover_url and cover_url.startswith("data:"))
     if sandbox and cover_url:
         # 真实 MMD 沙盒聊天页：背景即封面，全高居中且桌面宽屏沿 X 轴平铺，移动端自然铺满。
-        css_url = cover_url.replace("\\", "\\\\").replace("'", "\\'")
-        hooks["root"] = (
-            ' data-chat="root" data-theme="dark" data-composer="visible" data-chat-state="initial"'
-            ' style="--chat-viewport-height:100vh;'
-            'background-image:url(\'%s\');'
-            'background-position:center center;background-size:auto 100%%;background-repeat:repeat-x"'
-            % html_mod.escape(css_url, quote=True)
-        )
+        # 当封面是超大 base64 data URI 时，仅在 __MMD_SANDBOX_SIM_CONFIG__.roleAvatar 保留 1 份，
+        # 由内联脚本同步填到 root 背景与顶栏头像，避免整份 HTML 膨胀 3 倍。
+        if dedupe_cover:
+            hooks["root"] = (
+                ' data-chat="root" data-theme="dark" data-composer="visible" data-chat-state="initial"'
+                ' style="--chat-viewport-height:100vh;'
+                'background-position:center center;background-size:auto 100%;background-repeat:repeat-x"'
+            )
+        else:
+            css_url = cover_url.replace("\\", "\\\\").replace("'", "\\'")
+            hooks["root"] = (
+                ' data-chat="root" data-theme="dark" data-composer="visible" data-chat-state="initial"'
+                ' style="--chat-viewport-height:100vh;'
+                'background-image:url(\'%s\');'
+                'background-position:center center;background-size:auto 100%%;background-repeat:repeat-x"'
+                % html_mod.escape(css_url, quote=True)
+            )
     hoisted = ""
     hoisted_styles = ""
     hoisted_scripts = ""
@@ -3996,9 +4006,22 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
         runtime = PANORAMA_RUNTIME_SCAFFOLD
         send_scaffold = PANORAMA_SEND_SCAFFOLD
     header_title_inner = (
-        ('<span class="pano-title-avatar"><img src="%s" alt=""></span>' % html_mod.escape(cover_url, quote=True))
-        if cover_url else ""
+        '<span class="pano-title-avatar"><img data-preview-cover="1" alt=""></span>'
+        if dedupe_cover else (
+            ('<span class="pano-title-avatar"><img src="%s" alt=""></span>' % html_mod.escape(cover_url, quote=True))
+            if cover_url else ""
+        )
     ) + '<span class="pano-title-text">%s</span>' % html_mod.escape(title_text)
+    cover_hydrate_script = (
+        '<script>(function(){try{'
+        'var c=window.__MMD_SANDBOX_SIM_CONFIG__&&window.__MMD_SANDBOX_SIM_CONFIG__.roleAvatar;'
+        'if(!c)return;'
+        'var r=document.querySelector(\'[data-chat="root"]\');'
+        'if(r&&!r.style.backgroundImage)r.style.backgroundImage=\'url("\'+c.replace(/["\\\\]/g,\'\\\\$&\')+\'")\';'
+        'var img=document.querySelector(\'img[data-preview-cover="1"]\');'
+        'if(img&&!img.getAttribute(\'src\'))img.setAttribute(\'src\',c);'
+        '}catch(e){}})();</script>'
+    ) if dedupe_cover else ""
     if sandbox:
         page = (
             '%(runtime)s'
@@ -4106,12 +4129,14 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
             '%(shareshot)s'
             '%(hostpopups)s'
             '</div></div>'
+            '%(coverhydrate)s'
             '%(hoisted_scripts)s'
             '%(sendscaffold)s'
             '%(panelscaffold)s'
             '%(readyscaffold)s'
         ) % dict(hooks, runtime=runtime, tested=tested_content,
                  statusbar=statusbar_node, hoisted_styles=hoisted_styles,
+                 coverhydrate=cover_hydrate_script,
                  hoisted_scripts=hoisted_scripts,
                  headertitleinner=header_title_inner,
                  sendscaffold=send_scaffold,

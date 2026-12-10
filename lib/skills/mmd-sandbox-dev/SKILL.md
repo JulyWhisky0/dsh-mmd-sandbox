@@ -16,7 +16,7 @@ description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒
 | 策划题材、首页卖点、写人设、开场白与开场选项                           | `mmd_project(action="read")`            | `references/creation.md`（策划与预算 §1–§4；人设与开场白 §5–§6） |
 | 公开发布、选 53 官方分区、敏感分区与合规                           | `mmd_publish(action="catalog")`         | `references/compliance.md`                         |
 | 写世界书、控常驻固定传输预算                                   | `mmd_worldbook(action="summary")`       | `references/worldbook.md`                          |
-| 用 SBK 3.0 配状态栏、选项栏、主题与 11 组件                     | 先读 `sbk.config.json`                    | `references/sbk.md`（模块与协议 §1–§2；字段契约 §4–§5）        |
+| 用 SBK 3.0 配状态栏、选项栏、主题与 13 组件                     | 先读 `sbk.config.json`                    | `references/sbk.md`（模块与协议 §1–§2；字段契约 §4–§5）        |
 | 脱离 SBK 自研界面（全屏 AVG / 舞台 / 音频 / 3D）               | 切 `statusRenderer="custom"`             | `references/custom-ui.md`                          |
 | 查入口、脚本执行约束、事件时序、34 SDK、存档与状态变量                   | —                                       | `references/platform.md`                           |
 | 查 DOM、62 净化白名单、协议剥壳、CSS、21 `[data-host]` 换肤与 CSP | 换肤先跑 `mmd_host_style(action="catalog")` | `references/platform-ui.md`                        |

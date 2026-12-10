@@ -63,7 +63,7 @@ function main() {
   const pluginJson = {
     name: 'mmd-sandbox',
     displayName: 'MMD 沙盒工作台',
-    version: String(pkg.version || '0.1.4'),
+    version: String(pkg.version || '0.2.0'),
     description: 'MMD（魅魔岛）沙盒角色卡开发工具、内置开发指南 Skill 与 Antigravity 侧边栏可视化工作台。',
     logo: 'assets/logo.svg',
     homepage: 'https://github.com/JulyWhisky0/dsh-mmd-sandbox#readme',

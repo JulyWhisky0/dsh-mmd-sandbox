@@ -1,9 +1,12 @@
 {
   "name": "dsh-mmd-sandbox",
-  "version": "0.1.7",
-  "description": "MMD 沙盒角色卡工作台：脚手架、构建、静态门禁、预览、UI 测试，以及在浏览器里编辑人设、世界书、内容库、SBK 与资产。",
+  "version": "0.2.0",
+  "description": "MMD（魅魔岛）沙盒角色卡开发工作台与通用 MCP 服务：支持任意 MCP 客户端、Antigravity 与 DeepSeek Harness 三端接入，提供脚手架、构建、静态门禁、宿主换肤、隔离预览与 CDP UI 测试。",
   "type": "module",
   "main": "lib/index.js",
+  "bin": {
+    "mmd-sandbox-mcp": "./lib/mcp.mjs"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
@@ -19,6 +22,9 @@
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "THIRD_PARTY_NOTICES.md",
     "LICENSE",
     "!**/__pycache__/**",
@@ -44,11 +50,14 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test tests/engine.test.mjs tests/web.test.mjs tests/ui.test.mjs tests/mcp.test.mjs",
+    "test": "node --test tests/engine.test.mjs tests/web.test.mjs tests/ui.test.mjs tests/mcp.test.mjs tests/v020.test.mjs",
     "check:public": "node scripts/check-public-tree.mjs",
     "install:antigravity": "node scripts/install-antigravity.mjs"
   },
   "keywords": [
+    "mcp",
+    "mcp-server",
+    "antigravity",
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
@@ -70,6 +79,11 @@
   "homepage": "https://github.com/JulyWhisky0/dsh-mmd-sandbox#readme",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
   },
   "license": "MIT"
 }

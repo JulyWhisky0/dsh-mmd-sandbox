@@ -1,15 +1,37 @@
-/* MMD 宿主弹窗换肤脚手架 · 核心常用版（平铺 CSS）
+/* MMD 宿主弹窗换肤脚手架 · 核心常用版（平铺 CSS，适配实机内联 CSS 变量）
  * 挂载方式：在 src/sbk.config.json 添加 "hostStyles": ["styles/host.css"]
  * 规则约束：每条选择器必须以开放 [data-host="…"] 开头；禁止原生嵌套、url()、:has()。
+ * 实机说明：UniApp 会在宿主根元素写入内联 --*（常规根）与 --lo*（persona）变量，必须加 !important 覆盖；
+ *          model-setting 与 summary 实机硬编码 .theme-dark，根背景同步加 !important 确保浅色卡也能生效。
  */
 
-/* ===== 1. 会话与模型设置 ===== */
+/* ===== 1. 常规核心弹窗：统一覆盖 16 个内联 CSS 变量 ===== */
 [data-host="conversations"],
 [data-host="models"],
 [data-host="model-setting"],
-[data-host="style"] {
-  background: {{surface}};
-  color: {{text}};
+[data-host="style"],
+[data-host="extra"],
+[data-host="message-edit"],
+[data-host="summary"],
+[data-host="summary-confirm"] {
+  --background-color: {{surface}} !important;
+  --bg-primary: {{surface}} !important;
+  --bg-secondary: {{bg}} !important;
+  --bg-elevated: {{cardBg}} !important;
+  --bg-card: {{cardBg}} !important;
+  --card-bg: {{cardBg}} !important;
+  --card-border: {{border}} !important;
+  --bg-input: {{inputBg}} !important;
+  --input-bg: {{inputBg}} !important;
+  --text-color: {{text}} !important;
+  --text-primary: {{text}} !important;
+  --text-secondary: {{muted}} !important;
+  --text-muted: {{muted}} !important;
+  --border-color: {{border}} !important;
+  --btn-primary-bg: {{accent}} !important;
+  --btn-primary-text: {{accentText}} !important;
+  background-color: {{surface}} !important;
+  color: {{text}} !important;
   border-color: {{border}};
 }
 
@@ -21,50 +43,52 @@
   border-color: {{border}};
 }
 
-/* ===== 2. 人设与补充设定 ===== */
-[data-host="persona"],
-[data-host="extra"] {
-  background: {{surface}};
-  color: {{text}};
+[data-host="model-setting"] .model-setting-item,
+[data-host="style"] .style-card {
+  background: {{cardBg}};
+  border-color: {{border}};
+}
+
+/* ===== 2. 用户人设（persona 独立使用 15 个 --lo* 驼峰内联变量） ===== */
+[data-host="persona"] {
+  --loBackground-color: {{surface}} !important;
+  --loCardBg: {{cardBg}} !important;
+  --loInputBg: {{inputBg}} !important;
+  --loTextColor: {{text}} !important;
+  --loSubTextColor: {{muted}} !important;
+  --loHintColor: {{muted}} !important;
+  --loBorderColor: {{border}} !important;
+  --loDividerColor: {{border}} !important;
+  --loPrimaryColor: {{accent}} !important;
+  --loPrimaryText: {{accentText}} !important;
+  --loBtnBg: {{cardBg}} !important;
+  --loBtnText: {{text}} !important;
+  --loTagBg: {{bg}} !important;
+  --loTagText: {{text}} !important;
+  --loShadow: none !important;
+  background-color: {{surface}} !important;
+  color: {{text}} !important;
   border-color: {{border}};
 }
 
 [data-host="persona"] textarea,
-[data-host="extra"] textarea {
-  background: {{bg}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
-/* ===== 3. 消息编辑 ===== */
-[data-host="message-edit"] {
-  background: {{surface}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
+[data-host="extra"] textarea,
 [data-host="message-edit"] textarea {
-  background: {{bg}};
+  background: {{inputBg}};
   color: {{text}};
   border-color: {{border}};
 }
 
-/* ===== 4. 总结记忆主面板（根直接挂在 .summary-sheet 上）与树外确认层 ===== */
-[data-host="summary"] {
-  background: {{surface}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
+/* ===== 3. 总结记忆主面板（根直接挂在 .summary-sheet 上）与树外确认层 ===== */
 [data-host="summary"] .summary-card {
-  background: {{bg}};
+  background: {{cardBg}};
   border-color: {{border}};
 }
 
 [data-host="summary"] .summary-save-btn,
 [data-host="summary"] .summary-tgl.on {
   background: {{accent}};
-  color: #ffffff;
+  color: {{accentText}};
   border-color: {{accent}};
 }
 
@@ -80,8 +104,6 @@
 }
 
 [data-host="summary-confirm"] {
-  background: {{surface}};
-  color: {{text}};
   border-color: {{accent}};
 }
 

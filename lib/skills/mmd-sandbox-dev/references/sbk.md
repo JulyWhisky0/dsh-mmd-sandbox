@@ -156,7 +156,10 @@ SBK 3.0 推荐统一使用 **XML `<状态>…</状态>` + `[键=值]`**（模型
 | `tag` | `string` | `"选项"` | 选项块标签名（构建器自动生成 `<tag>…</tag>` / `[tag]…[/tag]` 匹配规则） |
 | `title` | `string` | `"可选行动"`（配了 `title` 或 `collapsible` 才显示顶栏） | 标题 |
 | `layout` | `"list" \| "grid"` | `"list"` | 单列列表或 2 列网格 |
-| `sendMode` | `"draft" \| "confirm"` | `"draft"` | `"draft"` 仅填草稿；`"confirm"` 弹确认表（含仅填草稿 / 确认发送） |
+| `sendMode` | `"draft" \| "append" \| "confirm"` | `"draft"` | `"draft"` 覆盖填草稿；`"append"` 通过 `sdk.input.add` 追加拼入草稿（适合玩家+NPC双行动组合）；`"confirm"` 弹确认表 |
+| `dock` | `boolean` | `false` | 启用列表底部吸底最新轮快捷行动坞站（自动跟随最新 AI 回复并在切换会话时清空） |
+| `groups` | `Array<string \| { tag, label?, tone? }>` | — | 多分组行动块列表（如 `["玩家行动", "NPC行动"]`），配合 `dock: true` 或 `SBK.ui.choices.parseGroups()` 使用；支持通用 `[短标题=完整行动文本]` 行语法 |
+| `appendSeparator` | `string` | `"\n"` | `sendMode: "append"` 时多条行动之间的连接符 |
 | `collapsible` / `collapsed` | `boolean` | `false` | 折叠开关与初始折叠态 |
 
 ### 4.3 顶层 `chrome` 与 `pinnedFields`
@@ -217,7 +220,7 @@ SBK 3.0 推荐统一使用 **XML `<状态>…</状态>` + `[键=值]`**（模型
 
 ### 5.3 `components.roster`（NPC 花名册 + 剧情自动收录 + 随机生成 + 立绘池召唤）
 
-- **默认导轨**：`icon:"users"`, `label:"花名册"`。支持开局预置角色、随机生成、自定义建档、召唤登场，以及开启 `autoCapture: true` 后**自动从模型每轮 `<状态>` 收录新登场角色并同步好感与立绘**（卡片均带「换立绘」按钮，且状态栏 `hero` 头像自动联动）。
+- **默认导轨**：`icon:"users"`, `label:"花名册"`。支持开局预置角色、随机生成、自定义建档、召唤登场、**多皮肤立绘自动分组与按会话持久化切换**（资产命名如 `苏晚_default` / `苏晚_pajamas` / `苏晚_swimsuit` 或显式 `skins[]`，支持 `skinsOf`/`getSkin`/`setSkin` 与 `SBK.ui.roster.indexPortraits()`），以及开启 `autoCapture: true` 后**自动从模型每轮 `<状态>` 收录新登场角色并同步好感与立绘**（卡片均带「换立绘」按钮，且状态栏 `hero` 头像自动联动）。
 - **顶层键**：`storeKey`（默认 `"_sbkRoster"`）, `portraits`（`string` 资产组展开串或 `[{ name?, src }]`）, `initial`（注意不是 `npcs`）, `pools`, `summonModes`（`string[]`）, `autoCapture?: bool`（默认 `false`）, `autoPortrait?: bool`（默认 `true`）, `autoPortraitType?: string`（限定仅某类角色自动分配立绘池，如 `"核心"`）, `tab`。
 - **`initial[]`**：`{ id?, name (必填), type?, age?, role?, trait?, favor? (默认 20), note?, portrait? }`
 - **`pools`**：`{ surnames?: string[], givenNames?: string[], names?: string[] (givenNames 别名), roles?: string[], traits?: string[], types?: string[] }`

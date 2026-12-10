@@ -1647,13 +1647,13 @@ def theme_envelope(cfg):
     return envelope
 
 
-def boot_script(cfg, diag, protocol_loaded=True):
+def boot_script(cfg, diag, protocol_loaded=True, theme_loaded=True):
     """启动调用。任何 DOM 写入必须在事件回调内：作者脚本早于 DOM 执行。
 
     冷启动挂 message:mount/done——ready 最后到且无补发。
     这里只做参数投喂 + SBK.boot()，真正的订阅在 core.js 里。
-    protocol_loaded=False 时不下发 protocolTag：按需装配裁掉 protocol.js 后，
-    boot 拿不到 SBK.parse，只会把一条启动 WARN 打进控制台。
+    protocol_loaded=False 时不下发 protocolTag；theme_loaded=False 时不下发 theme 信封，
+    避免按需裁剪 protocol.js / theme.js 后在运行期打印无害但刺眼的启动 WARN。
     """
     payload = {
         "hostId": cfg["hostId"],
@@ -1665,7 +1665,11 @@ def boot_script(cfg, diag, protocol_loaded=True):
     }
     if protocol_loaded and cfg["protocolTag"] is not None:
         payload["protocolTag"] = cfg["protocolTag"]
-    payload["theme"] = theme_envelope(cfg)
+    if theme_loaded:
+        payload["theme"] = theme_envelope(cfg)
+    elif cfg.get("theme") or cfg.get("presets") or cfg.get("preset"):
+        diag.warn("theme", "配置里声明了 theme/presets/preset，但 assets 未包含 theme.js——"
+                           "已跳过下发主题信封；如需主题层请将 theme.js 加入 assets，否则可移除冗余配置。")
     # chrome 入口形态（dock 默认 / bar 旧形态）。只在作者显式配了才下发，
     # 省 payload 且让「没配过」与「配成默认值」在产物里可区分。
     chrome_cfg = cfg.get("chrome")
@@ -1947,7 +1951,7 @@ UI_ICONS = (
     "prev", "skip", "shuffle", "repeat", "plus", "minus", "signal", "wifi", "battery",
 )
 
-CHOICES_KEYS = {"tag", "title", "layout", "sendMode", "collapsible", "collapsed"}
+CHOICES_KEYS = {"tag", "title", "layout", "sendMode", "collapsible", "collapsed", "dock", "groups", "appendSeparator"}
 COMPONENT_KEYS = ("splash", "wizard", "roster", "mods", "gallery", "ledger", "codex", "map", "inject", "phone", "feedback", "stage", "bubble")
 COMPONENT_FLAG_KEYS = ("feedback", "stage", "bubble")
 
@@ -2024,9 +2028,24 @@ def normalize_choices(raw, diag):
     _check_str(raw, "tag", "config.choices", diag, non_empty=True)
     _check_str(raw, "title", "config.choices", diag)
     _check_enum(raw, "layout", ("list", "grid"), "config.choices", diag)
-    _check_enum(raw, "sendMode", ("draft", "confirm"), "config.choices", diag)
+    _check_enum(raw, "sendMode", ("draft", "append", "confirm"), "config.choices", diag)
     _check_bool(raw, "collapsible", "config.choices", diag)
     _check_bool(raw, "collapsed", "config.choices", diag)
+    _check_bool(raw, "dock", "config.choices", diag)
+    _check_str(raw, "appendSeparator", "config.choices", diag)
+    if "groups" in raw and raw["groups"] is not None:
+        if not isinstance(raw["groups"], list) or not raw["groups"]:
+            diag.err("config.choices", "groups 必须是非空数组（标签字符串或 {tag, label?, tone?}）。")
+        else:
+            for idx, item in enumerate(raw["groups"]):
+                if isinstance(item, str):
+                    if not item.strip():
+                        diag.err("config.choices.groups[%d]" % idx, "分组标签不能为空。")
+                elif isinstance(item, dict):
+                    _check_str(item, "tag", "config.choices.groups[%d]" % idx, diag, non_empty=True)
+                    _check_str(item, "label", "config.choices.groups[%d]" % idx, diag)
+                else:
+                    diag.err("config.choices.groups[%d]" % idx, "分组项必须是字符串或对象。")
     return raw
 
 
@@ -2880,7 +2899,7 @@ def normalize_schema(schema, diag):
                          % (i, f["icon"], list(RATING_ICONS)))
         if t == "choices":
             _check_enum(f, "layout", ("list", "grid"), "schema.fields[%d]" % i, diag)
-            _check_enum(f, "sendMode", ("draft", "confirm"), "schema.fields[%d]" % i, diag)
+            _check_enum(f, "sendMode", ("draft", "append", "confirm"), "schema.fields[%d]" % i, diag)
         if t == "grid" and (not isinstance(f.get("keys"), list) or not f["keys"]):
             diag.err("schema", "fields[%d]（grid）需要非空 keys 数组。" % i)
     return out
@@ -3421,7 +3440,7 @@ def build(cfg, diag, strip=True):
 
     # ---- 5. sbk-boot：启动调用，排最后确保内核已定义 ----
     rules.append(_rule(rid, "sbk-boot", mk["boot"], "<script>\n%s\n</script>"
-                  % boot_script(cfg, diag, "protocol.js" in plan["bundled"])))
+                  % boot_script(cfg, diag, "protocol.js" in plan["bundled"], "theme.js" in plan["bundled"])))
     rid -= 1
 
     # ---- 5b. 声明式 choices 壳规则（modes.choices 开启且作者未手写 .sbk-choices--raw 规则时自动补齐）----

@@ -1,7 +1,7 @@
 {
-  "version": "2026-09-19",
-  "accuracy": "documented; local preview is conservative",
-  "source": "用户提供《角色卡制作手册-1.pdf》37页，第7、36–37页；SHA256 7470295e60d272a982a5904ef30e8342e5771cb9638e44a8f19c3e91c7181ea6",
+  "version": "2026-12-10",
+  "accuracy": "live-verified on sexyai.ai (7 primary popups) + documented 21-root contract; local preview mirrors inline CSS variables",
+  "source": "《角色卡制作手册-1.pdf》37页（SHA256 7470295e60d272a982a5904ef30e8342e5771cb9638e44a8f19c3e91c7181ea6）+ 2026-12-10 sexyai.ai 真站 DOM/CSS 变量实测",
   "scope": "chatVersion:1 的静态作者<style>经宿主抽取过滤通道；不是跨源DOM或新增SDK能力",
   "roots": {
     "conversations": "会话列表",
@@ -27,9 +27,57 @@
     "summary-confirm": "总结确认（树外：删除/还原/档位/超限/提示词介绍/执行确认）"
   },
   "excluded": ["recharge", "sdk-prompt", "sandbox-lost", "boot-loading", "login"],
+  "inlineVars": {
+    "standard": [
+      "--background-color",
+      "--primary-font-color",
+      "--primary-color",
+      "--item-background-color",
+      "--item-tip-color",
+      "--item-tip2-color",
+      "--tip-font-color",
+      "--card-background-color",
+      "--input-background-color",
+      "--input-font-color",
+      "--border-color",
+      "--modify-item-bottom-color",
+      "--nickname-font-color",
+      "--cancel-btn-background-color",
+      "--modal-content-background-color",
+      "--modal-content-border-color"
+    ],
+    "persona": [
+      "--loBackground-color",
+      "--loPrimary-font-color",
+      "--loPrimary-color",
+      "--loItem-background-color",
+      "--loItem-tip-color",
+      "--loTip-font-color",
+      "--loCard-background-color",
+      "--loInput-background-color",
+      "--loInput-font-color",
+      "--loModify-item-bottom-color",
+      "--loBorder-color",
+      "--loNickname-font-color",
+      "--loCancel-btn-background-color",
+      "--loModal-content-background-color",
+      "--loModal-content-border-color"
+    ],
+    "note": "真站 UniApp 将上述变量以内联 style 写入 [data-host] 根元素，作者覆写必须带 !important 才能压过内联优先级"
+  },
+  "themeDarkRoots": ["model-setting", "summary"],
+  "outOfTreeWrappers": [".u-popup", ".u-mask", ".u-popup__content"],
   "documentedFilters": ["最左开放data-host根", "平铺CSS", "丢弃含url(的声明", "原生嵌套丢弃"],
-  "observedFilters": {"has": "2026-09-15 h5.testai1.com 测试站丢弃:has选择器；非本轮正式站实测"},
-  "previewSubset": "支持精确根、后代选择器和@media；复杂或转义语法保守拒绝并报告；不模拟宿主权限或保存",
+  "observedFilters": {"has": "2026-09-15 h5.testai1.com 测试站丢弃:has选择器"},
+  "previewSubset": "支持精确根、后代选择器、--* 自定义属性覆写与 @media；复杂或转义语法保守拒绝并报告；不模拟宿主权限或保存",
   "dynamicForwarding": "未验证：iframe运行时新增style、--sbk-*继承、preset/停用联动",
-  "structures": {"summary": "2026-09-15/16资料内DOM观察与用户反馈；类名非稳定API", "summary-confirm": "仅根和树外关系有文档，内部结构待验证"}
+  "structures": {
+    "summary": "根直接挂在 .summary-sheet.theme-dark 上；正文编辑与锚点在根内；summary-confirm 为树外确认层",
+    "model-setting": "根挂在 .model-setting-scope.theme-dark 上，内含 .model-setting-item 卡片；浅色卡需覆写变量与卡片背景",
+    "persona": "根挂在 .role-profile-modal 上，独占 16 个 --lo* 驼峰内联变量",
+    "conversations": "根挂在 .conversation-list-scope 上，挂 15 个短横线内联变量",
+    "style": "根挂在 .conv-style-modal 上",
+    "share-role": "根挂在 .share-popup 上",
+    "background": "根挂在 .modify-scope 上"
+  }
 }

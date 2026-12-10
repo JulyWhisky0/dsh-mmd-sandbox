@@ -1,19 +1,54 @@
-/* MMD 宿主弹窗换肤脚手架 · 全部 21 开放根分组版（平铺 CSS）
+/* MMD 宿主弹窗换肤脚手架 · 全部 21 开放根分组版（平铺 CSS，适配实机内联 CSS 变量）
  * 挂载方式：在 src/sbk.config.json 添加 "hostStyles": ["styles/host.css"]
  * 规则约束：每条选择器必须以开放 [data-host="…"] 开头；禁止原生嵌套、url()、:has()。
+ * 实机说明：UniApp 会在常规宿主根写入内联 --* 变量、在 persona 写入 --lo* 驼峰变量，必须加 !important 覆盖；
+ *          model-setting 与 summary 实机硬编码 .theme-dark，根背景同步加 !important 确保浅色卡也能生效。
  * 未开放区域（请勿写入）：recharge / sdk-prompt / sandbox-lost / boot-loading / login。
  */
 
-/* ===== 1. 会话管理（conversations / conv-delete / conv-rename / conv-limit） ===== */
+/* ===== 0. 全局基调：20 个常规开放根统一覆盖 16 个实机内联 CSS 变量 ===== */
 [data-host="conversations"],
 [data-host="conv-delete"],
 [data-host="conv-rename"],
-[data-host="conv-limit"] {
-  background: {{surface}};
-  color: {{text}};
+[data-host="conv-limit"],
+[data-host="models"],
+[data-host="model-setting"],
+[data-host="style"],
+[data-host="instructions"],
+[data-host="background"],
+[data-host="assistant-intro"],
+[data-host="persona-confirm"],
+[data-host="extra"],
+[data-host="message-edit"],
+[data-host="message-delete"],
+[data-host="message-backtrack"],
+[data-host="reset"],
+[data-host="share-role"],
+[data-host="share-records"],
+[data-host="summary"],
+[data-host="summary-confirm"] {
+  --background-color: {{surface}} !important;
+  --bg-primary: {{surface}} !important;
+  --bg-secondary: {{bg}} !important;
+  --bg-elevated: {{cardBg}} !important;
+  --bg-card: {{cardBg}} !important;
+  --card-bg: {{cardBg}} !important;
+  --card-border: {{border}} !important;
+  --bg-input: {{inputBg}} !important;
+  --input-bg: {{inputBg}} !important;
+  --text-color: {{text}} !important;
+  --text-primary: {{text}} !important;
+  --text-secondary: {{muted}} !important;
+  --text-muted: {{muted}} !important;
+  --border-color: {{border}} !important;
+  --btn-primary-bg: {{accent}} !important;
+  --btn-primary-text: {{accentText}} !important;
+  background-color: {{surface}} !important;
+  color: {{text}} !important;
   border-color: {{border}};
 }
 
+/* ===== 1. 会话管理（conversations / conv-delete / conv-rename / conv-limit） ===== */
 [data-host="conversations"] button,
 [data-host="conv-delete"] button,
 [data-host="conv-rename"] button,
@@ -23,23 +58,12 @@
 }
 
 [data-host="conv-rename"] input {
-  background: {{bg}};
+  background: {{inputBg}};
   color: {{text}};
   border-color: {{border}};
 }
 
 /* ===== 2. 模型与对话设置（models / model-setting / style / instructions / background / assistant-intro） ===== */
-[data-host="models"],
-[data-host="model-setting"],
-[data-host="style"],
-[data-host="instructions"],
-[data-host="background"],
-[data-host="assistant-intro"] {
-  background: {{surface}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
 [data-host="models"] button,
 [data-host="model-setting"] button,
 [data-host="style"] button,
@@ -50,24 +74,43 @@
   border-color: {{border}};
 }
 
+[data-host="model-setting"] .model-setting-item,
+[data-host="style"] .style-card {
+  background: {{cardBg}};
+  border-color: {{border}};
+}
+
 [data-host="instructions"] textarea {
-  background: {{bg}};
+  background: {{inputBg}};
   color: {{text}};
   border-color: {{border}};
 }
 
-/* ===== 3. 用户人设与设定补充（persona / persona-confirm / extra） ===== */
-[data-host="persona"],
-[data-host="persona-confirm"],
-[data-host="extra"] {
-  background: {{surface}};
-  color: {{text}};
+/* ===== 3. 用户人设与设定补充（persona 使用 15 个 --lo* 驼峰内联变量） ===== */
+[data-host="persona"] {
+  --loBackground-color: {{surface}} !important;
+  --loCardBg: {{cardBg}} !important;
+  --loInputBg: {{inputBg}} !important;
+  --loTextColor: {{text}} !important;
+  --loSubTextColor: {{muted}} !important;
+  --loHintColor: {{muted}} !important;
+  --loBorderColor: {{border}} !important;
+  --loDividerColor: {{border}} !important;
+  --loPrimaryColor: {{accent}} !important;
+  --loPrimaryText: {{accentText}} !important;
+  --loBtnBg: {{cardBg}} !important;
+  --loBtnText: {{text}} !important;
+  --loTagBg: {{bg}} !important;
+  --loTagText: {{text}} !important;
+  --loShadow: none !important;
+  background-color: {{surface}} !important;
+  color: {{text}} !important;
   border-color: {{border}};
 }
 
 [data-host="persona"] textarea,
 [data-host="extra"] textarea {
-  background: {{bg}};
+  background: {{inputBg}};
   color: {{text}};
   border-color: {{border}};
 }
@@ -77,17 +120,8 @@
 }
 
 /* ===== 4. 消息与重置操作（message-edit / message-delete / message-backtrack / reset） ===== */
-[data-host="message-edit"],
-[data-host="message-delete"],
-[data-host="message-backtrack"],
-[data-host="reset"] {
-  background: {{surface}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
 [data-host="message-edit"] textarea {
-  background: {{bg}};
+  background: {{inputBg}};
   color: {{text}};
   border-color: {{border}};
 }
@@ -100,13 +134,6 @@
 }
 
 /* ===== 5. 分享（share-role / share-records） ===== */
-[data-host="share-role"],
-[data-host="share-records"] {
-  background: {{surface}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
 [data-host="share-role"] button,
 [data-host="share-records"] button {
   color: {{text}};
@@ -114,21 +141,15 @@
 }
 
 /* ===== 6. 总结记忆（summary 根挂在 .summary-sheet 上；summary-confirm 为树外确认层） ===== */
-[data-host="summary"] {
-  background: {{surface}};
-  color: {{text}};
-  border-color: {{border}};
-}
-
 [data-host="summary"] .summary-card {
-  background: {{bg}};
+  background: {{cardBg}};
   border-color: {{border}};
 }
 
 [data-host="summary"] .summary-save-btn,
 [data-host="summary"] .summary-tgl.on {
   background: {{accent}};
-  color: #ffffff;
+  color: {{accentText}};
   border-color: {{accent}};
 }
 
@@ -144,14 +165,12 @@
 }
 
 [data-host="summary"] textarea {
-  background: {{bg}};
+  background: {{inputBg}};
   color: {{text}};
   border-color: {{border}};
 }
 
 [data-host="summary-confirm"] {
-  background: {{surface}};
-  color: {{text}};
   border-color: {{accent}};
 }
 
