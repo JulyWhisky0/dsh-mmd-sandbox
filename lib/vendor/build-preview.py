@@ -3544,14 +3544,14 @@ def _host_popup(name, title, note, body=""):
 
 _PH_MODEL_BODY = (
     '<div class="ph-body">'
-    '<div class="ph-row"><span class="ph-model">gemini-3.1-pro（防截断）</span>'
-    '<span class="ph-pill">45<i>/次</i></span></div>'
-    '<div class="ph-card"><div class="ph-card-head"><b>输出Token上限</b>'
-    '<span class="ph-hint">回复不全时可提高</span></div>'
-    '<div class="ph-chips"><span class="ph-chip is-sel">10000</span>'
-    '<span class="ph-chip">20000</span></div></div>'
-    '<div class="ph-card ph-sw-row"><div><b>流式输出</b>'
-    '<span class="ph-desc">内容过长时开启，避免超时</span></div>'
+    '<div class="ph-row"><span class="ph-model mp-model-name">gemini-3.1-pro（防截断）</span>'
+    '<span class="ph-pill mp-ev">45<i>/次</i></span></div>'
+    '<div class="ph-card mp-card"><div class="ph-card-head"><b>输出Token上限</b>'
+    '<span class="ph-hint mp-card-hint">回复不全时可提高</span></div>'
+    '<div class="ph-chips"><span class="ph-chip is-sel mp-token-btn selected">10000</span>'
+    '<span class="ph-chip mp-token-btn">20000</span></div></div>'
+    '<div class="ph-card ph-sw-row mp-switch-row"><div><b>流式输出</b>'
+    '<span class="ph-desc mp-sw-desc">内容过长时开启，避免超时</span></div>'
     '<span class="ph-sw is-sel"></span></div>'
     '<div class="ph-btn">确定</div></div>'
 )

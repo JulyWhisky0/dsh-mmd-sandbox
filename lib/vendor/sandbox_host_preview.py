@@ -1,5 +1,6 @@
 """Outer-document host fixtures. No platform settings or save operations run."""
 import html
+import json
 import re
 from html.parser import HTMLParser
 from sandbox_host_css import extract_host_css, load_host_contract
@@ -61,9 +62,12 @@ HOST_FIXTURE_CSS = r'''.pano-host-popup[data-host-popup="model"],
   padding:6px 0 10px;border-bottom:1px solid var(--border-color,var(--loBorder-color,#333));margin-bottom:8px}
 .pano-host-popup .ph-ok{color:var(--primary-color,var(--loPrimary-color,#ff6d97));font-weight:600}
 .pano-host-popup .ph-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-.pano-host-popup .ph-model{color:var(--primary-font-color,#fff)}
+.pano-host-popup .model-setting-scope .ph-model,.pano-host-popup .model-setting-scope .ph-hint,
+.pano-host-popup .model-setting-scope .ph-desc,.pano-host-popup .model-setting-scope .ph-pill i,
+.pano-host-popup .model-setting-scope .pano-host-close{color:var(--model-setting-remark-color,#c5c5c5)}
+.pano-host-popup .model-setting-scope .pano-host-close{background:transparent;border:0}
 .pano-host-popup .ph-pill{background:var(--card-background-color,#3a2d33);color:var(--primary-color,#ff6d97);border-radius:11px;padding:2px 9px;font-weight:600}
-.pano-host-popup .ph-pill i{font-style:normal;font-size:9px;opacity:.75}
+.pano-host-popup .ph-pill i{font-style:normal;font-size:9px}
 .pano-host-popup .ph-card{background:var(--card-background-color,var(--loCard-background-color,var(--item-background-color,#2c2e32)));border-radius:8px;padding:9px 10px;margin-bottom:8px}
 .pano-host-popup .ph-card-head{display:flex;justify-content:space-between;align-items:center}
 .pano-host-popup .ph-caret{color:var(--tip-font-color,#8d949d)}
@@ -103,11 +107,11 @@ HOST_FIXTURE_CSS = r'''.pano-host-popup[data-host-popup="model"],
 .pano-host-popup .ph-item>span:nth-child(2){flex:1;color:var(--nickname-font-color,var(--primary-font-color,inherit))}
 .pano-host-popup .ph-cur{color:var(--primary-color,#ff6d97);font-size:10px}
 .pano-host-popup .ph-radios{display:flex;gap:6px;justify-content:space-between}
-.pano-host-popup .ph-rd{font-size:10px;color:var(--tip-font-color,#c5c5c5);display:flex;align-items:center;gap:4px}
-.pano-host-popup .ph-rd::before{content:'';width:12px;height:12px;border-radius:50%;border:1px solid var(--tip-font-color,#8d949d)}
-.pano-host-popup .ph-rd.is-sel{color:var(--primary-font-color,#fff)}
-.pano-host-popup .ph-rd.is-sel::before{border-color:var(--primary-color,#ff6d97);background:var(--primary-color,#ff6d97)}
-.pano-host-popup .ph-note-inline{margin:8px 0 6px;color:#d29922;font-size:10px}
+.pano-host-popup .ph-rd{font-size:10px;color:var(--loTip-font-color,var(--tip-font-color,#c5c5c5));display:flex;align-items:center;gap:4px}
+.pano-host-popup .ph-rd::before{content:'';width:12px;height:12px;border-radius:50%;border:1px solid var(--loTip-font-color,var(--tip-font-color,#8d949d))}
+.pano-host-popup .ph-rd.is-sel{color:var(--loPrimary-font-color,var(--primary-font-color,inherit))}
+.pano-host-popup .ph-rd.is-sel::before{border-color:var(--loPrimary-color,var(--primary-color,#ff6d97));background:var(--loPrimary-color,var(--primary-color,#ff6d97))}
+.pano-host-popup .ph-note-inline{margin:8px 0 6px;color:var(--loTip-font-color,var(--tip-font-color,inherit));font-size:10px}
 .pano-host-popup .ph-center{text-align:center}
 .pano-host-popup .ph-alert-title{font-size:14px;font-weight:600;color:var(--primary-font-color,#fff);margin-bottom:9px}
 .pano-host-popup .ph-alert-text{font-size:11px;line-height:1.65;color:var(--primary-font-color,#e6e6e6);text-align:left}
@@ -149,7 +153,20 @@ function closeAll(){all().forEach(function(el){el.setAttribute('data-open','off'
 function open2(name){var el=node(name);if(!el)return false;lastFocus=D.activeElement;el.setAttribute('data-open','on');var b=el.querySelector('button,textarea');if(b)b.focus();return true;}
 function open(name){closeAll();return open2(name);}
 function roots(){var out=[];D.querySelectorAll('.pano-host-popup [data-host]').forEach(function(el){var n=el.getAttribute('data-host');if(n&&out.indexOf(n)<0)out.push(n);});return out;}
-window.__sbxHostPreview={open:open,open2:open2,closeOne:closeOne,closeAll:closeAll,roots:roots};
+var palettes=__PREVIEW_PALETTES__;
+function theme(mode){
+  if(mode!=='light'&&mode!=='dark')return false;
+  D.querySelectorAll('.pano-host-popup [data-host]').forEach(function(el){
+    var vars=palettes[mode][el.getAttribute('data-host')==='persona'?'persona':'standard'];
+    Object.keys(vars).forEach(function(k){el.style.setProperty(k,vars[k]);});
+    if(el.classList.contains('model-setting-scope')||el.classList.contains('summary-sheet')){
+      el.classList.toggle('theme-light',mode==='light');
+      el.classList.toggle('theme-dark',mode==='dark');
+    }
+  });
+  return true;
+}
+window.__sbxHostPreview={theme:theme,open:open,open2:open2,closeOne:closeOne,closeAll:closeAll,roots:roots};
 D.querySelectorAll('[data-host-close]').forEach(function(b){b.onclick=function(){closeOne(b.getAttribute('data-host-close'));};});
 D.querySelectorAll('[data-host-open2]').forEach(function(b){b.onclick=function(){open2(b.getAttribute('data-host-open2'));};});
 D.querySelectorAll('[data-summary-open]').forEach(function(b){b.onclick=function(){var root=b.closest('[data-host="summary"]');root.querySelector('.summary-ov-'+b.getAttribute('data-summary-open')).hidden=false;};});
@@ -164,7 +181,6 @@ window.addEventListener('message',function(e){var fromChild=frame&&e.source===fr
 
 def inner_host_markup(legacy_markup, host_css, host_diagnostics=None):
     """Host popup fixtures + filtered [data-host] CSS for standalone inner preview."""
-    import json
     diag_json = json.dumps(list(host_diagnostics or []), ensure_ascii=False).replace('</', '<\\/')
     return (
         '<style data-preview-host-fixture="1">' + HOST_CSS + '</style>' +
@@ -243,7 +259,8 @@ _STD_INLINE_VARS = (
     '--input-background-color:#1e1f24;--input-font-color:#e8e8e8;'
     '--border-color:#51565f;--modify-item-bottom-color:#33353b;'
     '--nickname-font-color:#ffffff;--cancel-btn-background-color:#2c2e32;'
-    '--modal-content-background-color:#1e1f24;--modal-content-border-color:#51565f'
+    '--modal-content-background-color:#1e1f24;--modal-content-border-color:#51565f;'
+    '--model-setting-remark-color:#c5c5c5;--history-remark-font-color:#c5c5c5'
 )
 
 _PERSONA_INLINE_VARS = (
@@ -255,6 +272,18 @@ _PERSONA_INLINE_VARS = (
     '--loCancel-btn-background-color:#2c2e32;--loModal-content-background-color:#1e1f24;'
     '--loModal-content-border-color:#51565f'
 )
+
+
+# Light values approximate a host theme, independently of the iframe and OS.
+_LIGHT_COLORS = {
+    '#17181a': '#ffffff', '#e8e8e8': '#222733', '#ff6d97': '#c82e62',
+    '#2c2e32': '#f5f6fa', '#8d949d': '#606875', '#c5c5c5': '#5a6779',
+    '#1e1f24': '#f2f3f7', '#51565f': '#d4d8df', '#33353b': '#e5e7eb', '#ffffff': '#12141a',
+}
+_DARK = {name: dict(pair.split(':') for pair in text.split(';'))
+         for name, text in [('standard', _STD_INLINE_VARS), ('persona', _PERSONA_INLINE_VARS)]}
+_LIGHT = {name: {k: _LIGHT_COLORS[v] for k, v in palette.items()} for name, palette in _DARK.items()}
+HOST_SCRIPT = HOST_SCRIPT.replace('__PREVIEW_PALETTES__', json.dumps({'light': _LIGHT, 'dark': _DARK}))
 
 
 def popup(name, title, note, body=''):
@@ -283,6 +312,8 @@ def complete_popups(legacy_markup):
 
 def root_tools():
     return ('<span class="preview-tools-label">宿主开放根（内部结构分级模拟）</span>' +
+            '<button class="preview-tool" type="button" onclick="window.__sbxHostPreview.theme(\'light\')">宿主浅色</button>'
+            '<button class="preview-tool" type="button" onclick="window.__sbxHostPreview.theme(\'dark\')">宿主深色</button>' +
             ''.join('<button class="preview-tool" type="button" onclick="window.__sbxHostPreview.open(\'%s\')">%s</button>' %
                     (next((alias for alias, root in ALIASES.items() if root == name and not alias.endswith('-intro')), name), html.escape(title))
                     for name, title in load_host_contract()['roots'].items()))

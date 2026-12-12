@@ -19,6 +19,7 @@ import {
   hostStyleCatalog, hostStyleGet, hostStyleSet, hostStyleScaffold, validateHostStyleCss
 } from '../lib/engine/project.mjs'
 import { validateSchema, validateData, fieldsOf, renderViews, viewPath } from '../lib/engine/content-schema.mjs'
+import { loadHostContract, renderHostStyleTemplate } from '../lib/engine/host-styles.mjs'
 import { scriptSyntaxErrors, hostCssProblems } from '../lib/engine/rules.mjs'
 import { writeAtomic, writeAtomicMany } from '../lib/engine/fs-safe.mjs'
 import { toJsonSchema, toLosslessJson, registerTools } from '../lib/tools.mjs'
@@ -2525,6 +2526,23 @@ test('local cover upload validates magic bytes, feeds v2 PNG export and renders 
 })
 
 
+test('hostStyles presets cover host and persona variable names including auxiliary text', () => {
+  const { standard, persona, remarks } = loadHostContract().inlineVars
+  for (const preset of ['core', 'all']) {
+    const css = renderHostStyleTemplate(preset)
+    const validation = validateHostStyleCss(css, { strictHostOnly: true })
+    assert.equal(validation.ok, true, JSON.stringify(validation.problems))
+    for (const [name, keys] of [['model-setting', [...standard, ...remarks]], ['persona', persona]]) {
+      const rule = css.split('}').find(block => block.split('{')[0].includes('[data-host="' + name + '"]') && block.includes('--'))
+      for (const key of keys) {
+        assert.match(rule, new RegExp(key + ': #[0-9a-f]+ !important;', 'i'), preset + ' ' + key)
+        assert.ok(rule.includes(key + ':'), 'CSS custom properties are case sensitive')
+      }
+    }
+    assert.doesNotMatch(css, /\{\{/)
+  }
+})
+
 test('hostStyles scaffold (21 open roots), check gate, build sbk-host-css & inner preview popups', { skip: !PYTHON && 'python3 not available' }, async () => {
   const slug = 'host-skin-card'
   initProject(root, { slug, name: '宿主换肤测试卡', accent: '#ff5588' })
@@ -2565,6 +2583,10 @@ test('hostStyles scaffold (21 open roots), check gate, build sbk-host-css & inne
   const inner = fs.readFileSync(path.join(root, 'projects', slug, '.mmd', 'preview-inner.html'), 'utf8')
   assert.match(inner, /data-preview-host-style="1"/)
   assert.match(inner, /__sbxHostPreview/)
+  assert.match(inner, /__sbxHostPreview=\{theme:theme,/)
+  assert.doesNotMatch(inner, /__PREVIEW_PALETTES__/)
+  assert.match(inner, /--model-setting-remark-color:#c5c5c5/)
+  assert.match(inner, /"--model-setting-remark-color": "#5a6779"/)
   for (const r of cat.roots) {
     assert.ok(inner.includes('data-host="' + r.name + '"'), 'preview-inner.html missing data-host="' + r.name + '"')
   }

@@ -121,12 +121,12 @@ MMD 沙盒模式（`chatVersion: 1`）的**渲染层、净化白名单、样式�
 2. **受控 `[data-host="…"]` 静态 CSS 通道**（规则 `<style>` 由平台抽取过滤后注入宿主）：共开放 **21 个根**——`conversations`、`conv-delete`、`conv-rename`、`conv-limit`、`models`、`model-setting`、`persona`、`persona-confirm`、`extra`、`style`、`instructions`、`reset`、`background`、`assistant-intro`、`message-edit`、`message-delete`、`message-backtrack`、`share-role`、`share-records`、`summary`、`summary-confirm`。
    - 明确**未开放**：`recharge`、`sdk-prompt`、`sandbox-lost`、`boot-loading`、登录页。
    - **过滤硬边界**：每条选择器必须直接从精确的开放 `[data-host="…"]` 开始，写**平铺 CSS**；**原生嵌套、含 `url(` 的声明以及 `:has()` 会被丢弃**。不能改平台文案、图标、价格、权限或覆盖宿主 `transform` 动画。
-   - **实机内联 CSS 变量机制（关键）**：UniApp 宿主会在常规 `[data-host]` 根元素上写入 16 个内联 `--*` 变量（`--background-color`、`--bg-primary`、`--bg-secondary`、`--bg-elevated`、`--bg-card`、`--card-bg`、`--card-border`、`--bg-input`、`--input-bg`、`--text-color`、`--text-primary`、`--text-secondary`、`--text-muted`、`--border-color`、`--btn-primary-bg`、`--btn-primary-text`），并在 `[data-host="persona"]` 上独立写入 15 个 `--lo*` 驼峰变量（`--loBackground-color`、`--loCardBg`、`--loInputBg`、`--loTextColor`、`--loSubTextColor`、`--loHintColor`、`--loBorderColor`、`--loDividerColor`、`--loPrimaryColor`、`--loPrimaryText`、`--loBtnBg`、`--loBtnText`、`--loTagBg`、`--loTagText`、`--loShadow`）。**覆盖内联自定义属性必须加 `!important`**，否则会被元素内联 `style` 压过。
-   - **`.theme-dark` 与树外外框边界**：实机 `model-setting`（`.model-setting-scope.theme-dark`）与 `summary`（`.summary-sheet.theme-dark`）硬编码了 `.theme-dark`，浅色主题卡除了覆盖上述 `--*` 变量，还应对根元素 `background-color` / `color` 加 `!important`（注意**不要**写 `[data-host="summary"].theme-dark`，根后紧接无空格类选择器会被宿主过滤器判为越界）。此外 `.u-popup` / `.u-mask` / `.u-popup__content` 位于 `[data-host]` 外层，无法通过 `[data-host]` 通道修改。
+   - **宿主主题变量**。常规根使用 `--background-color`、`--primary-font-color`、`--primary-color` 等 16 个变量。用户人设的 15 个变量保留混合大小写，例如 `--loBackground-color` 和 `--loPrimary-font-color`。完整名称见 `lib/vendor/fixtures/mmdsandbox/host-contract.json`。模型名、关闭键和提示另读 `--model-setting-remark-color`，会话备注可用 `--history-remark-font-color`。覆盖内联值时加 `!important`。
+   - **外观与范围**。实机模型设置根可带 `.theme-light` 或 `.theme-dark`，设备偏好可能与平台相反。可用保留的宿主底色和正文色派生配色。避免在根后紧接类选择器。树外的 `.u-popup`、`.u-mask`、`.u-popup__content` 不在开放范围。用 `window.__sbxHostPreview.theme('light')` 和 `theme('dark')` 分别验证两套模拟宿主变量。
    - `summary` 根直接挂在 `.summary-sheet` 上（写 `[data-host="summary"]`，不要写 `[data-host="summary"] .summary-sheet`），正文编辑与锚点层在其内部；`summary-confirm` 与 `persona-confirm` 属独立树。
 3. **插件工作流（`mmd_host_style`）**：
    - `mmd_host_style(action="catalog")` 查全部 21 开放根分组；
-   - `mmd_host_style(action="scaffold", slug=..., preset="core"|"all")` 生成 `src/styles/host.css`（已内置 16 个 `--*` 与 15 个 `--lo*` `!important` 覆盖，自动推导明暗/次级色）并自动挂入 `sbk.config.json` 的 `hostStyles`；
+   - `mmd_host_style(action="scaffold", slug=..., preset="core"|"all")` 生成 `src/styles/host.css`（已内置 16 个基础变量、2 个辅助文字变量和 15 个 `--lo*` `!important` 覆盖，自动推导明暗/次级色）并自动挂入 `sbk.config.json` 的 `hostStyles`；
    - `mmd_host_style(action="set" | "validate", slug=...)` 读写与门禁校验，构建期自动生成独立 `sbk-host-css` 规则，预览页可直接调用 `window.__sbxHostPreview.open('<根名>')` 验收。
 
 ---

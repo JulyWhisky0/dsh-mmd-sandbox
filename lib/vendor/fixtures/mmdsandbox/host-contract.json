@@ -1,7 +1,7 @@
 {
-  "version": "2026-12-10",
+  "version": "2026-12-12",
   "accuracy": "live-verified on sexyai.ai (7 primary popups) + documented 21-root contract; local preview mirrors inline CSS variables",
-  "source": "《角色卡制作手册-1.pdf》37页（SHA256 7470295e60d272a982a5904ef30e8342e5771cb9638e44a8f19c3e91c7181ea6）+ 2026-12-10 sexyai.ai 真站 DOM/CSS 变量实测",
+  "source": "《角色卡制作手册-1.pdf》37页（SHA256 7470295e60d272a982a5904ef30e8342e5771cb9638e44a8f19c3e91c7181ea6）+ 2026-12-10、2026-12-12 sexyai.ai 真站 DOM/CSS 变量实测",
   "scope": "chatVersion:1 的静态作者<style>经宿主抽取过滤通道；不是跨源DOM或新增SDK能力",
   "roots": {
     "conversations": "会话列表",
@@ -63,7 +63,8 @@
       "--loModal-content-background-color",
       "--loModal-content-border-color"
     ],
-    "note": "真站 UniApp 将上述变量以内联 style 写入 [data-host] 根元素，作者覆写必须带 !important 才能压过内联优先级"
+    "remarks": ["--model-setting-remark-color", "--history-remark-font-color"],
+    "note": "宿主变量可能来自祖先或根节点。预览用内联声明模拟较高优先级，作者覆盖时需用 !important。remarks 是额外观察到的辅助文字变量。"
   },
   "themeDarkRoots": ["model-setting", "summary"],
   "outOfTreeWrappers": [".u-popup", ".u-mask", ".u-popup__content"],
@@ -73,9 +74,9 @@
   "dynamicForwarding": "未验证：iframe运行时新增style、--sbk-*继承、preset/停用联动",
   "structures": {
     "summary": "根直接挂在 .summary-sheet.theme-dark 上；正文编辑与锚点在根内；summary-confirm 为树外确认层",
-    "model-setting": "根挂在 .model-setting-scope.theme-dark 上，内含 .model-setting-item 卡片；浅色卡需覆写变量与卡片背景",
-    "persona": "根挂在 .role-profile-modal 上，独占 16 个 --lo* 驼峰内联变量",
-    "conversations": "根挂在 .conversation-list-scope 上，挂 15 个短横线内联变量",
+    "model-setting": "根为 .model-setting-scope，已观察到 theme-light 和 theme-dark。模型名称、关闭键及提示使用 --model-setting-remark-color，卡片包含 .mp-card 和 .mp-switch-row",
+    "persona": "根挂在 .role-profile-modal 上，使用 15 个 --lo* 混合大小写变量",
+    "conversations": "根挂在 .conversation-list-scope 上，使用常规短横线变量",
     "style": "根挂在 .conv-style-modal 上",
     "share-role": "根挂在 .share-popup 上",
     "background": "根挂在 .modify-scope 上"

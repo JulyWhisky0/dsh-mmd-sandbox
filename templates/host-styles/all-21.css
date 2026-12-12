@@ -1,12 +1,10 @@
 /* MMD 宿主弹窗换肤脚手架 · 全部 21 开放根分组版（平铺 CSS，适配实机内联 CSS 变量）
  * 挂载方式：在 src/sbk.config.json 添加 "hostStyles": ["styles/host.css"]
  * 规则约束：每条选择器必须以开放 [data-host="…"] 开头；禁止原生嵌套、url()、:has()。
- * 实机说明：UniApp 会在常规宿主根写入内联 --* 变量、在 persona 写入 --lo* 驼峰变量，必须加 !important 覆盖；
- *          model-setting 与 summary 实机硬编码 .theme-dark，根背景同步加 !important 确保浅色卡也能生效。
- * 未开放区域（请勿写入）：recharge / sdk-prompt / sandbox-lost / boot-loading / login。
+ * 宿主主题变量可能由根节点或祖先提供，预览按内联优先级验证。保留 !important。
  */
 
-/* ===== 0. 全局基调：20 个常规开放根统一覆盖 16 个实机内联 CSS 变量 ===== */
+/* ===== 0. 全局基调：20 个常规开放根统一覆盖 16 个基础变量和 2 个辅助文字变量 ===== */
 [data-host="conversations"],
 [data-host="conv-delete"],
 [data-host="conv-rename"],
@@ -28,19 +26,24 @@
 [data-host="summary"],
 [data-host="summary-confirm"] {
   --background-color: {{surface}} !important;
-  --bg-primary: {{surface}} !important;
-  --bg-secondary: {{bg}} !important;
-  --bg-elevated: {{cardBg}} !important;
-  --bg-card: {{cardBg}} !important;
-  --card-bg: {{cardBg}} !important;
-  --card-border: {{border}} !important;
-  --bg-input: {{inputBg}} !important;
-  --input-bg: {{inputBg}} !important;
-  --text-color: {{text}} !important;
-  --text-primary: {{text}} !important;
-  --text-secondary: {{muted}} !important;
-  --text-muted: {{muted}} !important;
+  --primary-font-color: {{text}} !important;
+  --primary-color: {{accent}} !important;
+  --item-background-color: {{cardBg}} !important;
+  --item-tip-color: {{muted}} !important;
+  --item-tip2-color: {{muted}} !important;
+  --tip-font-color: {{muted}} !important;
+  --card-background-color: {{cardBg}} !important;
+  --input-background-color: {{inputBg}} !important;
+  --input-font-color: {{text}} !important;
   --border-color: {{border}} !important;
+  --modify-item-bottom-color: {{border}} !important;
+  --nickname-font-color: {{text}} !important;
+  --cancel-btn-background-color: {{bg}} !important;
+  --modal-content-background-color: {{cardBg}} !important;
+  --modal-content-border-color: {{border}} !important;
+  --model-setting-remark-color: {{muted}} !important;
+  --history-remark-font-color: {{muted}} !important;
+  /* 保留旧模板的主按钮变量，供已有自定义样式引用。 */
   --btn-primary-bg: {{accent}} !important;
   --btn-primary-text: {{accentText}} !important;
   background-color: {{surface}} !important;
@@ -74,6 +77,8 @@
   border-color: {{border}};
 }
 
+[data-host="model-setting"] .mp-card,
+[data-host="model-setting"] .mp-switch-row,
 [data-host="model-setting"] .model-setting-item,
 [data-host="style"] .style-card {
   background: {{cardBg}};
@@ -86,23 +91,23 @@
   border-color: {{border}};
 }
 
-/* ===== 3. 用户人设与设定补充（persona 使用 15 个 --lo* 驼峰内联变量） ===== */
+/* ===== 3. 用户人设与设定补充（persona 使用 15 个 --lo* 混合大小写变量） ===== */
 [data-host="persona"] {
   --loBackground-color: {{surface}} !important;
-  --loCardBg: {{cardBg}} !important;
-  --loInputBg: {{inputBg}} !important;
-  --loTextColor: {{text}} !important;
-  --loSubTextColor: {{muted}} !important;
-  --loHintColor: {{muted}} !important;
-  --loBorderColor: {{border}} !important;
-  --loDividerColor: {{border}} !important;
-  --loPrimaryColor: {{accent}} !important;
-  --loPrimaryText: {{accentText}} !important;
-  --loBtnBg: {{cardBg}} !important;
-  --loBtnText: {{text}} !important;
-  --loTagBg: {{bg}} !important;
-  --loTagText: {{text}} !important;
-  --loShadow: none !important;
+  --loPrimary-font-color: {{text}} !important;
+  --loPrimary-color: {{accent}} !important;
+  --loItem-background-color: {{cardBg}} !important;
+  --loItem-tip-color: {{muted}} !important;
+  --loTip-font-color: {{muted}} !important;
+  --loCard-background-color: {{cardBg}} !important;
+  --loInput-background-color: {{inputBg}} !important;
+  --loInput-font-color: {{text}} !important;
+  --loModify-item-bottom-color: {{border}} !important;
+  --loBorder-color: {{border}} !important;
+  --loNickname-font-color: {{text}} !important;
+  --loCancel-btn-background-color: {{bg}} !important;
+  --loModal-content-background-color: {{cardBg}} !important;
+  --loModal-content-border-color: {{border}} !important;
   background-color: {{surface}} !important;
   color: {{text}} !important;
   border-color: {{border}};
