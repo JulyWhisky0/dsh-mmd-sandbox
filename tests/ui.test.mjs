@@ -7,6 +7,7 @@ import path from 'node:path'
 import { DEFAULT_SMOKE_PLAN, normalizePlan, runUiPlan } from '../lib/test/runner.mjs'
 import { findBrowser } from '../lib/test/browser.mjs'
 import { initProject } from '../lib/engine/project.mjs'
+import { hostStyleCatalog } from '../lib/engine/host-styles.mjs'
 import { registerWeb } from '../lib/web/server.mjs'
 
 test('normalizePlan validates the data-only step language', () => {
@@ -34,6 +35,11 @@ test('normalizePlan validates the data-only step language', () => {
 
   assert.throws(() => normalizePlan({ steps: [{ waitFor: '.a', click: '.b' }] }), /恰好有一个 action/)
   assert.throws(() => normalizePlan({ steps: [{ evaluate: '1 + 1' }] }), /unsafe=true/)
+  assert.throws(() => normalizePlan({ steps: [{ hostTheme: 'system' }] }), /light.*dark/)
+  for (const value of ['login', 'unknown', 'constructor']) {
+    assert.throws(() => normalizePlan({ steps: [{ hostPopup: value }] }), /hostPopup/)
+  }
+  assert.throws(() => normalizePlan({ steps: [{ expectStyle: '.x' }] }), /expectStyle 需要 name/)
   assert.throws(() => normalizePlan({ steps: [{ waitFor: '.a', nope: 1 }] }), /未知字段/)
   assert.throws(() => normalizePlan({ steps: [{ open: 'file:///etc/passwd' }] }), /只支持 http/)
   assert.throws(() => normalizePlan({ steps: [{ expectCount: -1 }] }), /非负整数/)
@@ -206,7 +212,7 @@ test('workbench publish tab renders live MMD homepage card preview with 0 consol
 })
 
 
-test('host-styles interactive preview applies [data-host] CSS on opened popups with 0 console errors', async (t) => {
+test('host-styles interactive preview applies [data-host] CSS on opened popups without unsafe steps', async (t) => {
   if (!findBrowser() || typeof WebSocket !== 'function') { t.skip('Chromium/Edge or Node >=22 WebSocket not available'); return }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-host-'))
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-host-out-'))
@@ -238,24 +244,35 @@ test('host-styles interactive preview applies [data-host] CSS on opened popups w
       outputDir,
       plan: {
         viewport: { width: 1280, height: 800 },
-        unsafe: true,
         steps: [
           { waitFor: '.mmd-preview-root', timeout: 30000 },
-          { evaluate: 'window.__sbxHostPreview.roots().length' },
-          { evaluate: 'window.__sbxHostPreview.open("summary")' },
+          { hostTheme: 'light' },
+          { hostPopup: 'summary' },
           { expectVisible: '[data-host="summary"]' },
-          { evaluate: 'getComputedStyle(document.querySelector(\'[data-host="summary"]\')).backgroundColor' },
+          { expectStyle: '[data-host="summary"]', name: 'background-color', eq: 'rgb(18, 34, 56)' },
           { screenshot: 'host-summary.png' },
-          { evaluate: 'window.__sbxHostPreview.open("model-setting")' },
+          { hostPopup: 'model-setting' },
           { expectVisible: '[data-host="model-setting"]' },
-          { evaluate: 'getComputedStyle(document.querySelector(\'[data-host="model-setting"]\')).backgroundColor' },
-          { evaluate: 'window.__sbxHostPreview.closeAll(); true' }
+          { expectStyle: '[data-host="model-setting"]', name: 'background-color', eq: 'rgb(30, 20, 40)' },
+          { expectStyle: '[data-host="model-setting"]', name: '--model-setting-remark-color', eq: '#5a6779' },
+          { expectAttr: '[data-host="model-setting"]', name: 'class', contains: 'theme-light' },
+          { hostTheme: 'dark' },
+          { expectStyle: '[data-host="model-setting"] .mp-sw-desc', name: 'color', eq: 'rgb(197, 197, 197)' },
+          { expectAttr: '[data-host="model-setting"]', name: 'class', contains: 'theme-dark' },
+          { hostPopup: 'close' },
+          { waitForGone: '[data-host="model-setting"]' },
+          ...hostStyleCatalog().roots.flatMap(({ name }) => [
+            { hostPopup: name },
+            { expectVisible: '[data-open="on"] [data-host="' + name + '"]' }
+          ]),
+          { hostPopup: 'close' }
         ]
       }
     })
     assert.equal(result.ok, true, JSON.stringify(result.failures))
     assert.equal(result.console.counts.error, 0)
-    assert.equal(Number(result.steps[1].value), 21)
+    assert.equal(result.steps[1].value, 'light')
+    assert.equal(hostStyleCatalog().roots.length, 21)
     assert.equal(result.steps[4].value, 'rgb(18, 34, 56)')
     assert.equal(result.steps[8].value, 'rgb(30, 20, 40)')
   } finally {

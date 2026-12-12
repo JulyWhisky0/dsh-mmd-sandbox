@@ -82,6 +82,9 @@
 | `tap` | CSS selector | `index`、`timeout` | 触屏轻点，等待中心可命中目标或其子元素。遮挡超时报告命中的元素，不回退到鼠标点击。配合 `viewport.mobile: true` 启用移动设备布局模拟。 |
 | `type` | 要输入的文本 | `selector`、`index`、`clear` | 先等可见并点击，再插入文本；`clear` 先清空 |
 | `press` | 按键名 | `selector`、`index` | 支持 Enter / Tab / Escape / Backspace / Delete / Arrow* / Space |
+| `hostTheme` | `light` 或 `dark` | — | 切换 MMD 模拟宿主的主题，保持卡内主题与系统偏好不变 |
+| `hostPopup` | 21 个开放根名之一或 `close` | — | 打开指定预览弹窗并关闭其他弹窗，`close` 关闭全部。仅影响预览 |
+| `expectStyle` | CSS selector | `name`、`index`、`eq` / `contains` / `regex` | 读取浏览器计算样式并去除首尾空格。属性名使用 CSS 写法，如 `background-color` 或 `--primary-color` |
 | `expectCount` | 数量 | `selector`、`eq` / `gte` / `lte` | 默认与 action 值比较；给了比较器则按比较器 |
 | `expectText` | 期望文本（传了 `eq`/`contains`/`regex` 时可留空 `""`） | `selector`、`eq` / `contains` / `regex` | 默认包含匹配；省略 selector 读 body（用于 `<span>`/`<div>`/`<p>` 等展示节点） |
 | `expectAttr` | CSS selector | `name`、`eq` / `contains` / `regex` | 读属性；`name` 必填 |
@@ -90,6 +93,23 @@
 | `reload` | 空字符串 | — | 忽略缓存重载，等待文档可用 |
 | `screenshot` | 文件名 | `fullPage` | 相对路径写入本次输出目录，可用子目录 |
 | `evaluate` | JS 表达式 | — | 仅在 `plan.unsafe=true` 时可用；返回值截断 4000 字符 |
+
+在 MMD 预览里验证宿主弹窗的浅色和深色，无需开启 `unsafe`。普通 CSS 颜色会按浏览器的计算结果序列化，自定义属性保留其文本形式。下例适用于没有自定义辅助文字颜色的默认模板。
+
+```json
+{
+  "steps": [
+    { "waitFor": ".mmd-preview-root" },
+    { "hostTheme": "light" },
+    { "hostPopup": "model-setting" },
+    { "expectVisible": "[data-host='model-setting']" },
+    { "expectStyle": "[data-host='model-setting']", "name": "--model-setting-remark-color", "eq": "#5a6779" },
+    { "hostTheme": "dark" },
+    { "expectStyle": "[data-host='model-setting'] .mp-sw-desc", "name": "color", "eq": "rgb(197, 197, 197)" },
+    { "hostPopup": "close" }
+  ]
+}
+```
 
 **`expectText` vs `expectValue` 与常见断言对照（注意 action 值放什么）**：
 
