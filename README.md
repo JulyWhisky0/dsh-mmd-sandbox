@@ -24,7 +24,7 @@
 - **发布信息与分区管理（`mmd_publish`）**：管理 `src/publish.json`（标题与简介各 ≤140 字符、53 个官方 v3.5 分区与六大敏感分区高亮、NSFW 默认 / SFW 隔离提醒、自定义标签、原创属性、本地封面上传 `src/cover.<ext>` 与最多 5 条「开场选项」），支持合规检查与一键生成可粘贴的发布清单。
 - **v2 整卡导出（`mmd_export`）**：零外部依赖将已构建产物打包为标准 Character Card V2 `.mmd/card-v2.json` 与嵌入 `chara` tEXt 块的 `.mmd/card-v2.png`（写入 `alternate_greetings`，自动将本地 JPEG / WebP / GIF 首帧转码为静态 PNG 写入整卡，内置 PNG 往返解码自检）。
 - **沙盒隔离预览（`mmd_preview`）**：生成顶层预览页并在工作台全屏打开（支持「桌面 / 手机 390」视口与 21 个 `[data-host]` 宿主弹窗切换），以 CSP `sandbox`（不含 `allow-same-origin`）与内存 storage shim 隔离；大封面 base64 仅内联 1 份并通过运行时同步复用，避免预览 HTML 膨胀；源码变更自动重建，构建失败返回 `409` 不复用旧预览。
-- **内置 CDP UI 测试（`mmd_ui_test`）**：零第三方依赖，直连本机 Edge / Chrome / Chromium（支持 Windows 系统及用户目录、macOS、Linux PATH / Snap / Flatpak 自动探测）执行 `src/tests/ui.json` 数据驱动测试计划，收集控制台/页面/网络异常并落盘截图到 `.mmd/test/`（自动镜像至 `.mmd/test/latest/`）。
+- **内置 CDP UI 测试（`mmd_ui_test`）**：通过内置 CDP 客户端直连本机 Edge / Chrome / Chromium（支持 Windows 系统及用户目录、macOS、Linux PATH / Snap / Flatpak 自动探测）执行 `src/tests/ui.json` 数据驱动测试计划，收集控制台/页面/网络异常并落盘截图到 `.mmd/test/`（自动镜像至 `.mmd/test/latest/`）。
 - **Schema 内容库（`mmd_content`）与外链资产表（`mmd_asset`）**：支持强类型集合/单例/视图注入、分页投影过滤、自由 `tags` 与有序 `groups`、单源 URL 展开。
 - **可视化浏览器工作台（`/mmd/` & `mmd_workbench`）**：支持在浏览器、Antigravity 侧边栏 MCP App 或 DSH 会话页可视化编辑发布信息、人设、开场白、世界书、内容库、场景规则 / 宿主换肤 / SBK 配置、白名单文件与资产，并一键构建、检查、预览、导出 v2 整卡。
 
@@ -78,7 +78,7 @@ mmd_export(slug="rainy-store", format="all")       # 导出 card-v2.json 与 car
 | `mmd_build` | 构建三产物，返回指纹、`ruleSizes`（18k 余量）、`ruleDiff` 与 SBK 装配清单 |
 | `mmd_check` | 静态门禁检查（可选 `build=true` 与 `publish=true`） |
 | `mmd_preview` | 生成并返回沙盒隔离预览地址与稳定选择器 |
-| `mmd_ui_test` | 通过本机 Chromium CDP 运行数据驱动 UI 测试与截图（输出同步至 `.mmd/test/latest/`） |
+| `mmd_ui_test` | 支持[偏好刷新、点击区域检查和截图比较](lib/skills/mmd-sandbox-dev/references/testing.md)，输出同步至 `.mmd/test/latest/` |
 | `mmd_content` | Schema 内容库结构、记录集合、单例补丁与校验 |
 | `mmd_worldbook` | 世界书条目摘要、读写、关键词设置与死触发词检查 |
 | `mmd_asset` | 资产过滤、分组、单条增删改、有序组设置与按需生成 `{{art:名}}` 规则 |
@@ -114,7 +114,7 @@ mmd_export(slug="rainy-store", format="all")       # 导出 card-v2.json 与 car
 ## 环境依赖
 
 - **Node.js ≥ 20**（使用 `mmd_ui_test` 需要 **Node.js ≥ 22** 的全局 `WebSocket`）
-- **Python 3**（自动探测 `py -3` / `python3` / `python`，供构建、校验与预览脚本使用）
+- **Python 3**（自动探测 `py -3` / `python3` / `python`，供构建、校验与预览脚本使用）。截图比较需要 Pillow（`python -m pip install Pillow`）
 - **Edge / Chrome / Chromium**（仅 `mmd_ui_test` 需要，可用 `MMD_BROWSER_PATH` 指定）
 - **可选宿主**：DeepSeek Harness（`>=0.2.2-rc.1`，`@deepseek-ai/cordis` 为可选 peer 依赖）或 Antigravity / 任意 MCP 客户端
 

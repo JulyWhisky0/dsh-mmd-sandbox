@@ -82,7 +82,7 @@
 - 表示最近一次构建失败（`.mmd/build.json` 的 `ok === false`）。系统会直接返回 `problems`，不会复用旧的预览页面；先修复构建错误。
 
 ### 预览里 `localStorage` 刷新即清空
-- 预期行为：预览页以无 `allow-same-origin` 的 CSP `sandbox` 隔离，服务端注入内存 storage shim。跨会话/跨设备存档必须在真实 MMD 聊天页验证。
+- 预期行为：预览页以无 `allow-same-origin` 的 CSP `sandbox` 隔离，服务端注入内存 storage shim。用“保留偏好刷新”或测试步骤 `{"reload":"keep"}` 可以模拟单次重载，限当前预览的 localStorage，序列化后最多 262144 字符。跨会话/跨设备存档必须在真实 MMD 聊天页验证。
 
 ### `mmd_ui_test` 运行失败
 - `phase: "browser"`：本机未探测到 Edge / Chrome / Chromium，请安装或通过 `browserPath` / `MMD_BROWSER_PATH` 指定路径。

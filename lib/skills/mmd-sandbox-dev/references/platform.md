@@ -37,7 +37,7 @@ MMD 沙盒模式（`chatVersion: 1`）的**入口、脚本执行、事件时序�
 
 沙盒是部署在 c<卡片ID>.sbx.<站点域> 的独立 Vue 应用，以跨源 iframe 嵌入宿主。作者节点 getRootNode() === document，不是 Shadow DOM。
 
-这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上。工作台预览是 CSP `sandbox` 的 opaque origin，`localStorage` / `sessionStorage` 是内存 shim，刷新即清空；跨设备或重开持久化只能在真实聊天页验证。
+这里的 iframe 指线上沙盒运行容器。插件工作台的预览是另一条路径：`/mmd/preview/<slug>/` 直接把 `preview-inner.html` 作为顶层文档提供，自动化等 `mmd:ready` 即可，不要把这里的 iframe 套到预览上。工作台预览是 CSP `sandbox` 的 opaque origin，`localStorage` / `sessionStorage` 是内存 shim，默认刷新即清空。用“保留偏好刷新”或 `{"reload":"keep"}` 可以模拟一次本地偏好恢复。跨设备或重开持久化仍需在真实聊天页验证。
 
 - Shadow DOM 在沙盒是纯负债：iframe 已经完成隔离，再套一层只会和平台的 querySelector 收窄、变量继承打架。
 - localStorage 可用，且按卡天然隔离（每张卡一个独立源），可放单卡本地偏好；不跨卡、不跨设备。

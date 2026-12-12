@@ -90,9 +90,38 @@
 | `expectAttr` | CSS selector | `name`、`eq` / `contains` / `regex` | 读属性；`name` 必填 |
 | `expectVisible` | CSS selector | `index` | 检查自身及所有祖先的 display / visibility / opacity / 尺寸均可见 |
 | `expectValue` | CSS selector | `eq` / `contains` / `regex` | 仅用于 `<input>`/`<textarea>`/`<select>` 等表单控件的 `value` |
-| `reload` | 空字符串 | — | 忽略缓存重载，等待文档可用 |
+| `expectTargets` | CSS selector | `fontScale`、`minSize`、`singleLine` | 检查全部匹配控件的点击范围和排版 |
+| `reload` | 空字符串或 `"keep"` | — | 默认重置预览。keep 仅在当前 MMD 预览恢复模拟 localStorage |
+| `expectScreenshot` | 相对 PNG 文件名 | `tolerance`、`maxDiffRatio`、`fullPage` | 对照已保存的截图，返回 comparisons |
 | `screenshot` | 文件名 | `fullPage` | 相对路径写入本次输出目录，可用子目录 |
 | `evaluate` | JS 表达式 | — | 仅在 `plan.unsafe=true` 时可用；返回值截断 4000 字符 |
+
+### 复测窄屏、偏好和视觉变化
+
+以下示例使用宿主模型设置弹窗。验证卡内偏好时，在 `reload` 前操作卡内设置，重载后重新打开设置并断言选中项。宿主模拟的 `hostTheme` 应在刷新后重新指定。
+
+```json
+{
+  "viewport": { "width": 320, "height": 568, "mobile": true },
+  "steps": [
+    { "waitFor": ".mmd-preview-root" },
+    { "reload": "keep" },
+    { "waitFor": ".mmd-preview-root" },
+    { "hostTheme": "dark" },
+    { "hostPopup": "model-setting" },
+    { "waitForStable": "[data-host='model-setting']" },
+    { "expectScreenshot": "dark/model.png", "tolerance": 4, "maxDiffRatio": 0.001 }
+  ]
+}
+```
+
+- 要检查单行按钮，在它们出现后加 `{"expectTargets":".my-choice","minSize":32,"fontScale":1.5,"singleLine":true}`，替换为项目选择器。默认最小宽高 32 CSS 像素、字号倍率 1、允许换行。倍率 1–4 临时放大目标及子节点字号，结束时还原样式和滚动位置。它模拟大字排版，真机系统缩放仍需实测。
+- 检测会滚动到控件，抽查中心和四周共五点，不触发点击。失败时查看 `failures[].audit.issues` 的零起始索引和原因，包括隐藏、禁用、尺寸过小、溢出、换行、重叠、遮挡和超出视口。最多报告 40 项。验证实际事件处理仍需 `tap` 和结果断言。
+- 把示例存为 `src/tests/visual.json`，首次调用 `mmd_ui_test(slug="my-card", planFile="src/tests/visual.json", baselineMode="create")`。后续版本省略 `baselineMode` 即只读比较。create 遇到已有图也会比较。确认变更后用 update 替换本次涉及的图。模式只能作为工具参数传入。
+- 基准保存在 `.mmd/baselines/320x568-mobile/dark/model.png`。不同尺寸和桌面模式各自运行，主题使用不同文件夹。同一次计划中请使用唯一的 PNG 名称，路径段可用英文字母、数字、下划线、点和短横线。跨版本复测请保留基准目录，使用相同浏览器和字体，避开动画、时钟及随机文本。
+- 比较需要 Python Pillow。任一 RGB 通道差异超过 `tolerance`（0–255）的像素计为变化，占比超过 `maxDiffRatio`（0–1）即失败。两项默认均为 0。尺寸不同直接失败，比较画布上限为 2500 万像素。查看 `comparisons` 中的实际图路径、变化比例和边界框，出现变化时另存 `.diff.png`，粉红色标记差异。
+
+### 宿主弹窗
 
 在 MMD 预览里验证宿主弹窗的浅色和深色，无需开启 `unsafe`。普通 CSS 颜色会按浏览器的计算结果序列化，自定义属性保留其文本形式。下例适用于没有自定义辅助文字颜色的默认模板。
 
@@ -194,5 +223,5 @@
 - 不做视觉回归、不比较像素、不做跨浏览器矩阵；只跑一个本机 Chromium。
 - 不支持嵌套 iframe / OOPIF 内的元素；工作台预览本身是顶层文档，正常情况下用不到。
 - `open` 能打开任意 http(s) / data URL，`evaluate` 能在该页面执行 JS。只运行本项目自己的 plan，不要把外部来源的 plan 直接喂进来。
-- 预览的 `localStorage` 是响应时注入的内存 shim，每次打开都是空的；刷新保持、跨设备存档、二次进入必须回真实聊天页验证。
+- 预览每次打开从空存储开始。`reload: "keep"` 只带回本页模拟 localStorage（序列化上限 262144 字符），sessionStorage 清空。真实平台的持久化、跨设备存档与二次进入仍需回聊天页验证。
 - 浏览器临时 profile 在正常结束时删除；进程被强杀时可能残留 `mmd-ui-*` 目录，按系统临时目录清理。

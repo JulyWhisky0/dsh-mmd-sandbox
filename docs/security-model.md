@@ -54,7 +54,7 @@
   - `X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`Cache-Control: no-store`
 - `sandbox` 不含 `allow-same-origin`：预览处于 opaque origin，读不到工作台的 Cookie、DOM 与 storage；也未授予 `allow-top-navigation`、`allow-popups`，不能做顶层导航或开新窗口。
 - 工作台内嵌的 `iframe` 同样写 `sandbox="allow-scripts allow-forms allow-modals allow-downloads"`，同样不含 `allow-same-origin`。
-- 响应时注入内存版 `localStorage` / `sessionStorage` shim（`data-mmd-storage-shim`），替代 opaque origin 下会抛 `SecurityError` 的原生实现；磁盘上的预览 HTML 不被修改。**预览里的 storage 不持久**，刷新或重开即清空。
+- 响应时注入内存版 `localStorage` / `sessionStorage` shim（`data-mmd-storage-shim`），替代 opaque origin 下会抛 `SecurityError` 的原生实现；磁盘上的预览 HTML 不被修改。预览默认刷新或重开即清空。显式“保留偏好刷新”仅将本次模拟 localStorage 传回同路径、同工作区的预览。工作台通过临时 iframe 名传递，初始化时恢复原名，自动测试通过一次性 CDP 脚本传递。不会写入工作台存储。测试数据请勿包含密钥。
 - 预览仍可主动发起 `http(s)` 请求（图片、媒体、`connect-src`）：恶意卡片的预览可以把自身渲染内容外发。这是内容层的风险，CSP 不阻止出站请求。
 - 最近一次构建失败（`.mmd/build.json` 的 `ok === false`）时，无论是 `POST /mmd/api/project/<slug>/preview` 还是直接访问 `GET /mmd/preview/<slug>/`，都会返回 `409` 与 `problems`，不会继续返回旧的 `.mmd/preview-inner.html`。
 - 工作台自身作为宿主面板嵌入时按**可信 UI**处理，不套 iframe `sandbox`（否则它的 API 与 storage 会失效），并保留 `clipboard-write` 供「复制」按钮使用。sandbox 只用在预览内容上。工作台在第三方 iframe 里通过注入 token 与 `x-mmd-token` 工作，不依赖 `SameSite=Strict` Cookie。

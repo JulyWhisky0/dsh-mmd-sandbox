@@ -62,6 +62,103 @@ function dataUrl(html) {
   return 'data:text/html;charset=utf-8,' + encodeURIComponent(html)
 }
 
+test('preview QA plan rejects invalid thresholds and in-plan baseline updates', () => {
+  for (const step of [
+    { expectTargets: 'button', fontScale: 0 }, { expectTargets: 'button', minSize: -1 },
+    { expectScreenshot: '../evil.png' }, { expectScreenshot: 'c:/bad.png' },
+    { expectScreenshot: 'a.png', tolerance: 256 }, { expectScreenshot: 'a.png', maxDiffRatio: 1.01 }
+  ]) assert.throws(() => normalizePlan({ steps: [step] }))
+  assert.throws(() => normalizePlan({ steps: [{ expectScreenshot: 'a.png' }], baselineMode: 'update' }), /baselineMode/)
+})
+
+test('preview QA detects unreachable, small, wrapped and overlapping targets without clicking', { skip: !browser }, async t => {
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-hits-'))
+  t.after(() => fs.rmSync(outputDir, { recursive: true, force: true }))
+  const url = dataUrl(`<style>
+    button{font:12px monospace;width:90px;height:44px;padding:0}
+    #b{margin-left:-30px} #c{width:22px} i{position:fixed;left:10px;top:9px;width:45px;height:35px;background:red}
+    </style><button id="a">A</button><button id="b">B</button><button id="c">C</button><i></i>
+    <p><button id="long">hello world</button></p>
+    <output>untouched</output><script>document.onclick=()=>document.querySelector("output").textContent="clicked"</script>`)
+  const result = await runUiPlan({ url, outputDir, plan: {
+    stopOnFailure: false, screenshotOnFailure: false,
+    steps: [
+      { expectTargets: '#long', singleLine: true },
+      { expectTargets: 'button', singleLine: true, fontScale: 2 },
+      { expectStyle: '#long', name: 'font-size', eq: '12px' },
+      { expectText: 'untouched', selector: 'output' }
+    ]
+  } })
+  assert.equal(result.failures.length, 1, JSON.stringify(result.failures))
+  const reasons = result.failures[0].audit.issues.map(i => i.reason)
+  for (const reason of ['overlap', 'blocked', 'small', 'wrapped']) assert.ok(reasons.includes(reason), JSON.stringify(reasons))
+})
+
+test('preview QA compares pixels, retains old baselines, separates viewports and writes a diff', { skip: !browser }, async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-pixels-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const run = (color, baselineMode, tolerance = 0, width = 320) => runUiPlan({
+    url: dataUrl('<style>body{background:' + color + '}</style><body></body>'),
+    baselineDir: path.join(dir, 'baselines'), baselineMode, outputDir: fs.mkdtempSync(path.join(dir, 'shots-')),
+    plan: { viewport: { width, height: 420, mobile: true }, screenshotOnFailure: false,
+      steps: [{ expectScreenshot: 'day/test.png', tolerance }] }
+  })
+  const created = await run('#222222', 'create')
+  assert.equal(created.comparisons[0].recorded, true)
+  const same = await run('#222222')
+  assert.equal(same.ok, true, JSON.stringify(same.failures))
+  assert.equal(same.comparisons[0].ratio, 0)
+  const changed = await run('#ffffff', 'create')
+  assert.equal(changed.ok, false)
+  assert.equal(changed.comparisons[0].ratio, 1)
+  assert.ok(fs.existsSync(changed.comparisons[0].diff))
+  assert.equal((await run('#232323', 'compare', 1)).ok, true)
+  assert.equal((await run('#222222', 'compare', 0, 390)).ok, false)
+})
+
+test('preview QA restores only simulated local preferences for explicit reload and iframe refresh', { skip: !browser }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-reload-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  initProject(root, { slug: 'prefs', name: '偏好' })
+  const dir = path.join(root, 'projects', 'prefs', '.mmd')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'preview-inner.html'), `<body><output></output><script>
+    document.querySelector("output").textContent=(localStorage.getItem("choice")||"empty")+"/"+(sessionStorage.getItem("temp")||"empty");
+    localStorage.setItem("choice","night");sessionStorage.setItem("temp","live");
+    if(parent!==window)parent.postMessage(document.querySelector("output").textContent,"*")
+    </script></body>`)
+  let handler
+  registerWeb({ webServer: { register(r) { handler = r.handler; return () => {} } }, effect(fn) { return fn() }, get() { return null } }, { root })
+  const server = http.createServer((req, res) => {
+    // Treat our minimal fixture as a fresh preview so the workbench won't regenerate it.
+    if (req.method === 'GET' && req.url.split('?')[0] === '/mmd/api/project/prefs/preview') {
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(JSON.stringify({ exists: true, stale: false, url: '/mmd/preview/prefs/' }))
+    }
+    return handler(req, res)
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const warmupUrl = 'http://127.0.0.1:' + server.address().port + '/mmd/'
+  const result = await runUiPlan({ warmupUrl, url: warmupUrl + 'preview/prefs/', outputDir: dir,
+    plan: { steps: [
+      { expectText: 'empty/empty', selector: 'output' }, { reload: 'keep' },
+      { expectText: 'night/empty', selector: 'output' }, { reload: '' },
+      { expectText: 'empty/empty', selector: 'output' }
+    ] }
+  })
+  assert.equal(result.ok, true, JSON.stringify(result.failures))
+  const frame = await runUiPlan({ url: warmupUrl, outputDir: dir, plan: { unsafe: true, steps: [
+    { waitForText: '偏好', selector: '#title' },
+    { evaluate: `const f=document.querySelector('#pv-frame');addEventListener('message', e=>{if(e.source===f.contentWindow)document.body.dataset.reading=e.data});true` },
+    { click: '#btn-preview' },
+    { waitFor: 'body[data-reading="empty/empty"]' },
+    { click: '#pv-keep:enabled' },
+    { waitFor: 'body[data-reading="night/empty"]', timeout: 3000 }
+  ] } })
+  assert.equal(frame.ok, true, JSON.stringify(frame.failures))
+})
+
 test('ui runner clicks, asserts and screenshots a real page', { skip: !browser }, async () => {
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-test-case-'))
   const html = `<!doctype html><html><head><title>ui-test</title></head><body>

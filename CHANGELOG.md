@@ -4,6 +4,14 @@ All notable changes to `dsh-mmd-sandbox` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- 工作台“保留偏好刷新”和 UI 测试 `reload: "keep"` 可在当前预览模拟一次 localStorage 恢复。
+- `expectTargets` 支持放大字号并检查控件尺寸、换行、重叠、溢出和点击遮挡。
+- `expectScreenshot` 按视口和设备模式比较 PNG 截图，返回变化比例、差异区域和标记图。默认只读比较。
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

@@ -107,4 +107,4 @@ MMD 标签是全屏视图：普通输入框会隐藏，需要聊天时切回「�
 
 `preview.html` 是带外层 iframe 的整页下载包装，不是工作台预览的作用域；排查工作台自动化时不要按 `.pano-frame` 找内容。
 
-预览按不可信内容隔离：`/mmd/preview/<slug>/` 响应带 CSP `sandbox allow-scripts allow-forms allow-modals allow-downloads`（没有 `allow-same-origin`），工作台内嵌 iframe 也用同一组 sandbox。预览里的 `localStorage` / `sessionStorage` 是响应时注入的内存 shim，刷新或重开即清空，读写不到工作台存储。CSP 仍允许预览发起 `http(s)` 图片、媒体与连接请求，外链内容要自己确认来源。最近一次构建失败（`.mmd/build.json` 的 `ok=false`）时，预览接口不会拿旧 `preview-inner.html` 冒充成功，而是返回 409 与 `problems`，工作台显示失败详情。
+预览按不可信内容隔离：`/mmd/preview/<slug>/` 响应带 CSP `sandbox allow-scripts allow-forms allow-modals allow-downloads`（没有 `allow-same-origin`），工作台内嵌 iframe 也用同一组 sandbox。预览里的 `localStorage` / `sessionStorage` 是响应时注入的内存 shim，默认刷新或重开即清空，读写不到工作台存储。要验证主题等设置，先操作预览，再点“保留偏好刷新”。仅本次模拟 localStorage 会带入下一次加载，sessionStorage 仍会清空。要从空数据开始，点“重新生成”。CSP 仍允许预览发起 `http(s)` 图片、媒体与连接请求，外链内容要自己确认来源。最近一次构建失败（`.mmd/build.json` 的 `ok=false`）时，预览接口不会拿旧 `preview-inner.html` 冒充成功，而是返回 409 与 `problems`，工作台显示失败详情。
