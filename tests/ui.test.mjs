@@ -42,6 +42,7 @@ test('normalizePlan validates the data-only step language', () => {
   assert.throws(() => normalizePlan({ steps: [{ waitForVisible: '.a', selector: '.b' }] }), /直接写在 waitForVisible 值里/)
   assert.throws(() => normalizePlan({ steps: [{ waitForStable: '.a', selector: '.b' }] }), /直接写在 waitForStable 值里/)
 
+  assert.throws(() => normalizePlan({ viewport: { mobile: 1 }, steps: [{ tap: 'button' }] }), /mobile/)
   const smoke = normalizePlan(DEFAULT_SMOKE_PLAN)
   assert.equal(smoke.steps.length, 4)
   assert.deepEqual(smoke.steps[2], { expectCount: 1, selector: '.mmd-preview-root', action: 'expectCount' })
@@ -1140,6 +1141,38 @@ test('Phase 2 SBK phone suite: all 6 sub-apps (chat/music/shop/wallet/news/galle
   } finally {
     await new Promise((resolve) => server.close(resolve))
     fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(outputDir, { recursive: true, force: true })
+  }
+})
+
+test('hover moves the mouse over the selected control without clicking', { skip: !browser }, async () => {
+  const html = '<button>one</button><button onclick="this.title=1">two</button>'
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-test-hover-'))
+  try {
+    const result = await runUiPlan({ url: dataUrl(html), outputDir, plan: {
+      steps: [{ hover: 'button', index: 1 }, { waitFor: 'button:nth-of-type(2):hover:not([title])' }]
+    } })
+    assert.equal(result.summary.passed, 2, JSON.stringify(result.failures))
+  } finally {
+    fs.rmSync(outputDir, { recursive: true, force: true })
+  }
+})
+
+test('tap dispatches a touch to a scrolled button and reports a blocked center', { skip: !browser }, async () => {
+  const html = `<meta name="viewport" content="width=device-width,initial-scale=1">
+    <div style="display:flex;overflow:auto;width:180px"><div style="min-width:400px"></div>
+    <button style="min-width:100px;height:44px" onpointerdown="this.textContent=event.pointerType" onclick="this.title=this.textContent">ok</button></div>
+    <div style="position:relative"><button id="blocked">no</button><div class="cover" style="position:absolute;inset:0"></div></div>`
+  const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-ui-test-tap-'))
+  try {
+    const result = await runUiPlan({ url: dataUrl(html), outputDir, plan: {
+      viewport: { width: 320, height: 568, mobile: true }, screenshotOnFailure: false,
+      steps: [{ tap: 'button' }, { expectAttr: 'button', name: 'title', eq: 'touch' }, { tap: '#blocked', timeout: 300 }]
+    } })
+    assert.equal(result.summary.passed, 2, JSON.stringify(result.failures))
+    assert.equal(result.failures.length, 1)
+    assert.match(result.failures[0].error, /触点被遮挡.*cover/)
+  } finally {
     fs.rmSync(outputDir, { recursive: true, force: true })
   }
 })

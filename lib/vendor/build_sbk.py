@@ -22,7 +22,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 # ---------------------------------------------------------------- 常量
@@ -438,11 +437,11 @@ def node_check(js, diag, where):
     if not exe:
         diag.note("未找到 node，跳过 %s 的语法校验（建议装 node 后复跑）" % where)
         return None
-    fd, path = tempfile.mkstemp(suffix=".js")
+    # 通过 stdin 校验，避免临时目录的 package.json、权限或模块类型影响结果。
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(js)
-        r = subprocess.run([exe, "--check", path], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([exe, "--check", "--input-type=commonjs"],
+                           input=js, capture_output=True, encoding="utf-8",
+                           errors="replace", timeout=60)
         if r.returncode != 0:
             out = (r.stderr or r.stdout or "").strip()
             # node --check 把版本号打在最后一行，取 tail[-1] 只会拿到 "Node.js vXX"。
@@ -450,17 +449,13 @@ def node_check(js, diag, where):
             lines = [ln for ln in out.splitlines() if ln.strip()]
             pick = [ln.strip() for ln in lines if "Error" in ln]
             detail = pick[0] if pick else (lines[0] if lines else "unknown")
-            diag.err(where, "剥注释后语法无效（node --check）：%s" % detail)
+            reason = "剥注释后语法无效" if "SyntaxError" in out else "语法检查执行失败"
+            diag.err(where, "%s（node --check）：%s" % (reason, detail))
             return False
         return True
     except (OSError, subprocess.SubprocessError) as exc:
         diag.note("node --check 执行失败（%s），跳过 %s 语法校验" % (exc, where))
         return None
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
 
 
 # ---------------------------------------------------------------- 单项校验器

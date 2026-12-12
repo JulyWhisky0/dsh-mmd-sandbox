@@ -432,7 +432,8 @@ test('preview reuses its cache and goes stale after a rebuild', { skip: !PYTHON 
   assert.match(innerHtml, /__MMD_PREVIEW_READY__/)
   assert.match(innerHtml, /CustomEvent\('mmd:ready'/)
   const ready = previewInfo(root, 'demo-card')
-  assert.equal(ready.previewVersion, 6)
+  assert.equal(ready.previewVersion, 7)
+  assert.match(innerHtml, /<meta name="viewport" content="width=device-width,initial-scale=1">/)
   assert.equal(ready.readyEvent, 'mmd:ready')
   assert.deepEqual(ready.recommendedSelectors, {
     root: '.mmd-preview-root', page: '.mmd-preview-page', tabs: '.mmd-preview-tabs',
@@ -2346,6 +2347,27 @@ test('sdk.chrome.* contract (34 capabilities) and state-variable defensive check
   await chatSim.sdk.chrome.comments()
   await chatSim.sdk.chrome.back()
 
+  const { save } = chatSim.sdk
+  const { control } = chatSim.sim
+  const state = { cart: [{ qty: 1 }] }
+  await save.set('phone', state)
+  state.cart[0].qty = 2
+  assert.equal(save.get('phone').cart[0].qty, 1)
+  save.get('phone').cart.pop()
+  assert.equal(save.get('phone').cart.length, 1)
+  const cyclic = {}
+  cyclic.self = cyclic
+  await assert.rejects(save.set('phone', cyclic), { code: 'INVALID_ARGS' })
+  const switches = []
+  chatSim.sdk.on('conversation:switch', (event) => switches.push([event, save.get('phone')?.cart[0].qty]))
+  control.switchConversation('other')
+  assert.equal(save.keys().length, 0)
+  await save.set('phone', state)
+  control.switchConversation('default')
+  control.switchConversation('other')
+  control.switchConversation()
+  assert.deepEqual(switches, [[undefined, undefined], [undefined, 1], [undefined, 2], [undefined, undefined]])
+
   const thinSim = makeSim('thin-preview')
   await assert.rejects(() => thinSim.sdk.chrome.favorite(), (e) => e && e.code === 'NOT_SUPPORTED')
   await assert.rejects(() => thinSim.sdk.chrome.share(), (e) => e && e.code === 'NOT_SUPPORTED')
@@ -2456,6 +2478,19 @@ test('local cover upload validates magic bytes, feeds v2 PNG export and renders 
 
   const pv1 = await previewProject(root, slug, {})
   assert.equal(pv1.cached, false)
+  const reads = []
+  const read = fs.readFileSync
+  try {
+    fs.readFileSync = function (file, ...args) {
+      if (['cover.png', 'preview-inner.html'].includes(path.basename(String(file)))) reads.push(file)
+      return read(file, ...args)
+    }
+    assert.equal(previewInfo(root, slug).stale, false)
+    assert.equal((await previewProject(root, slug, {})).cached, true)
+  } finally {
+    fs.readFileSync = read
+  }
+  assert.deepEqual(reads, [], 'cache hits must not load the cover or entire HTML')
   const innerHtml = fs.readFileSync(path.join(root, 'projects', slug, '.mmd', 'preview-inner.html'), 'utf8')
   assert.match(innerHtml, /background-repeat:repeat-x/)
   assert.match(innerHtml, /data:image\/png;base64,/)

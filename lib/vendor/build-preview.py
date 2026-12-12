@@ -4200,6 +4200,9 @@ def assemble_panorama(obj, platform, src_name, sandbox_profile="chat", inner_out
         chrome_css = ""
     frame_doc = "<style>%s</style><style>%s</style><style>%s</style>%s" % (
         MARKER_CSS, shell_css, chrome_css, page)
+    # 移动浏览器直接打开内层预览时也要按设备宽度排版，避免默认 980px 布局视口。
+    if sandbox:
+        frame_doc = '<meta name="viewport" content="width=device-width,initial-scale=1">\n' + frame_doc
     if inner_out:
         inner_doc = frame_doc
         if sandbox and profile == 'chat':

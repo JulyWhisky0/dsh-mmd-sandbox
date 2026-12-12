@@ -78,6 +78,8 @@
 | `waitForGone` | CSS selector | `index`、`timeout` | 等到匹配元素全部从 DOM 移除或（自身/祖先）不可见，适用于开屏/弹窗/toast 淡出 |
 | `waitForText` | 文本 | `selector`、`timeout` | 等元素（省略则 body）包含该文本 |
 | `click` | CSS selector | `index`、`timeout` | 先等元素可见（`waitForVisible`），再滚动居中用 CDP 鼠标事件点击中心 |
+| `hover` | CSS selector | `index`、`timeout` | 将鼠标移至元素中心，检查遮挡且不按下按键。可接 `waitForStable` 检查过渡结束后的布局。 |
+| `tap` | CSS selector | `index`、`timeout` | 触屏轻点，等待中心可命中目标或其子元素。遮挡超时报告命中的元素，不回退到鼠标点击。配合 `viewport.mobile: true` 启用移动设备布局模拟。 |
 | `type` | 要输入的文本 | `selector`、`index`、`clear` | 先等可见并点击，再插入文本；`clear` 先清空 |
 | `press` | 按键名 | `selector`、`index` | 支持 Enter / Tab / Escape / Backspace / Delete / Arrow* / Space |
 | `expectCount` | 数量 | `selector`、`eq` / `gte` / `lte` | 默认与 action 值比较；给了比较器则按比较器 |
