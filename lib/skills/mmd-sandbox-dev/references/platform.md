@@ -59,11 +59,12 @@ ready 最后到，而且不会为已挂载的消息补发。**首屏不要只靠
 
 message:new / mount / done 三者形状一致：
 
-    { content: string, id: string, role: 'ai' | 'user', serverId: string | null }
+    { content: string, id: string, role: 'ai' | 'user', serverId: number | string | null }
 
 - 正文字段名就是 content，不用猜 text / message / body。
-- id 是字符串，跨重载不稳定；持久化只能用 serverId。
-- serverId === null 表示服务端还不认得这条，**不可 message.edit**。
+- `id` 是当前页 SDK 消息键（字符串，历史消息形如 `h<serverId>`，本轮新发消息形如 `l<n>`，开场白为 `greeting` 或 `h-1`），跨重载不稳定；**`sdk.message.edit(id, text)` 必须传这个 `id`**。
+- `serverId` 才是跨重载稳定的服务端消息 ID（线上实测常为数字，匹配 DOM `[data-msg-id]` 或做字符串比较前先 `String(serverId)`）；`serverId === null` 或 `-1` 表示服务端尚未落库或是开场白，**不可 `message.edit`**。
+- 注意当轮新发的用户消息：`message:new` / `message:mount` / `message:done` 派发早于服务端回填 `serverId`，因此回调里 `serverId` 仍可能为 `null`；服务端回填后平台只更新气泡 DOM 的 `data-msg-id` 属性，不重派 `mount`/`done`，而其 `id`（`l<n>`）在落库后已可直接用于 `message.edit`。
 - SDK 回调只传 1 个实参；ready 的载荷是 undefined。
 
 ### 3.3 「消息生成中」占位陷阱
@@ -148,7 +149,7 @@ sdk 顶层键恰好 12 个：cache, chrome, composer, debug, input, message, on,
 - **input.set / setCursor**：set 走 Vue 响应式，同一 tick 内 DOM 的 textarea.value 还是旧值，setCursor 会被 clamp 到错误位置。要定位光标，等一个 tick（requestAnimationFrame / queueMicrotask）再 setCursor。
 - **input.insert**：取不到光标时落到**开头**（位置 0），不是末尾。
 - **message.send**：必须在用户点击的当帧调用，不能先 await 再 send；并发调用立刻 BUSY，不排队，不要自动重试。别在 message:done 里无条件再 send，那是自问自答死循环。
-- **message.edit**：用 serverId，判空后再调。
+- **message.edit**：第一个参数必须是字符串形式的 SDK 消息 `id`（`message.id`，**不要传 `serverId`**），第二个参数 `text` 必须为非空字符串。线上传数字 `serverId` 会直接报 `INVALID_ARGS`（编辑参数无效），传字符串化 `serverId` 会报 `INVALID_ARGS`（找不到可编辑的消息）且仍消耗限频配额；开场白（`serverId === null` 或 `-1`）及尚未落库的消息同样会被 `INVALID_ARGS` 拒绝。
 - **stage**：content 盖消息区，full 盖整屏；自己调 close() 不触发 stage:close；切会话平台会关。长期面板必须挂舞台，不能挂气泡（气泡滚出屏幕就销毁）。
 - **role.get / user.get**：字段封闭，只有 name/avatarUrl 与 nickname/avatarUrl；读不到人设、世界书、开场白。user.get 游客也有占位值，不能判断登录。
 - **chrome.favorite / share / comments / back**：调用平台壳层顶栏操作（切换收藏、拉起分享、打开评论区、退出返回），全为异步 Promise 且**必须在瘦预览 / 分享页做好 catch（`NOT_SUPPORTED`）**；隐藏或自绘顶栏时可用它们接回宿主功能。

@@ -34,7 +34,7 @@ MMD 沙盒模式（`chatVersion: 1`）的**渲染层、净化白名单、样式�
 
 - `statusbar` 是 `root` 的直接子节点；`root` 不是 `body` 的直接子节点，别写 `body > root`。
 - 可安全挂浮层的是 `[data-slot="left"]` / `"right"`：`root` 直接子节点，祖先链没有 `opacity`/`transform`/`overflow` 陷阱。
-- `message` 上有 `data-from`（`user`/`ai`）、`data-state`、`data-msg-id`（服务端认得才有；开场白为 `-1`）。
+- `message` 上有 `data-from`（`user`/`ai`）、`data-state`、`data-msg-id`（服务端认得才有，值为 `String(serverId)`；本地开场白无此属性，历史回放开场白为 `-1`；当轮新发用户消息在服务端回填 `serverId` 后会就地补上此属性）。
 - 只改 AI 气泡：`[data-chat="message"][data-from="ai"] [data-chat="message-body"]`。
 
 ---

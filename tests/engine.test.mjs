@@ -2348,8 +2348,17 @@ test('sdk.chrome.* contract (34 capabilities) and state-variable defensive check
   await chatSim.sdk.chrome.comments()
   await chatSim.sdk.chrome.back()
 
-  const { save } = chatSim.sdk
+  const { save, message } = chatSim.sdk
   const { control } = chatSim.sim
+  control.boot()
+  const uMsg = control.addUser('hello')
+  const aMsg = control.addAI('reply')
+  await assert.rejects(message.edit('greeting', 'nope'), { code: 'INVALID_ARGS' })
+  await assert.rejects(message.edit(uMsg.serverId, 'nope'), { code: 'INVALID_ARGS' })
+  await assert.rejects(message.edit(123, 'nope'), { code: 'INVALID_ARGS' })
+  await assert.rejects(message.edit(uMsg.id, ''), { code: 'INVALID_ARGS' })
+  await message.edit(uMsg.id, 'edited user')
+  await message.edit(aMsg.id, 'edited ai')
   const state = { cart: [{ qty: 1 }] }
   await save.set('phone', state)
   state.cart[0].qty = 2
@@ -2362,6 +2371,7 @@ test('sdk.chrome.* contract (34 capabilities) and state-variable defensive check
   const switches = []
   chatSim.sdk.on('conversation:switch', (event) => switches.push([event, save.get('phone')?.cart[0].qty]))
   control.switchConversation('other')
+  await assert.rejects(message.edit(uMsg.id, 'stale'), { code: 'INVALID_ARGS' })
   assert.equal(save.keys().length, 0)
   await save.set('phone', state)
   control.switchConversation('default')
@@ -2370,6 +2380,7 @@ test('sdk.chrome.* contract (34 capabilities) and state-variable defensive check
   assert.deepEqual(switches, [[undefined, undefined], [undefined, 1], [undefined, 2], [undefined, undefined]])
 
   const thinSim = makeSim('thin-preview')
+  await assert.rejects(() => thinSim.sdk.message.edit('sim-1', 'x'), (e) => e && e.code === 'NOT_SUPPORTED')
   await assert.rejects(() => thinSim.sdk.chrome.favorite(), (e) => e && e.code === 'NOT_SUPPORTED')
   await assert.rejects(() => thinSim.sdk.chrome.share(), (e) => e && e.code === 'NOT_SUPPORTED')
   await assert.rejects(() => thinSim.sdk.chrome.comments(), (e) => e && e.code === 'NOT_SUPPORTED')

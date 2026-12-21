@@ -147,7 +147,7 @@
     },
     "message.edit": {
       "accuracy": "conservative",
-      "note": "serverId===null 时拒绝"
+      "note": "第一个参数必须是字符串形式的 SDK 消息 id（message.id，平台内部按 key 如 h<serverId>/l<n> 查找），第二个参数为非空字符串；传数字或字符串化 serverId 均报 INVALID_ARGS（且传字符串仍耗限频）。平台内部同时校验该消息已有有效 serverId（非 null 且 > -1），开场白与未落库消息不可编辑。2026-12-21 真站实测核实。"
     },
     "cache.get": {
       "accuracy": "exact",
@@ -330,7 +330,7 @@
         "content": "string",
         "id": "string",
         "role": "ai|user",
-        "serverId": "string|null"
+        "serverId": "number|string|null"
       },
       "keys": [
         "content",
@@ -347,7 +347,7 @@
       ],
       "greetingId": "greeting",
       "greetingServerId": null,
-      "editableRule": "serverId != null 才可 message.edit",
+      "editableRule": "传非空 string 形式的 message.id 调用 message.edit，且该消息已有有效 serverId（!= null 且 > -1）才可编辑；传 serverId 会被 INVALID_ARGS 拒绝",
       "readyPayload": "undefined"
     }
   },
