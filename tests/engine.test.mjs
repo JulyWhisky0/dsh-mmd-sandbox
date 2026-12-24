@@ -22,6 +22,7 @@ import { validateSchema, validateData, fieldsOf, renderViews, viewPath } from '.
 import { loadHostContract, renderHostStyleTemplate } from '../lib/engine/host-styles.mjs'
 import { scriptSyntaxErrors, hostCssProblems } from '../lib/engine/rules.mjs'
 import { writeAtomic, writeAtomicMany } from '../lib/engine/fs-safe.mjs'
+import { pythonCandidates } from '../lib/engine/helpers.mjs'
 import { toJsonSchema, toLosslessJson, registerTools } from '../lib/tools.mjs'
 
 function hasPython() {
@@ -54,6 +55,12 @@ test('mmd_init refuses an existing slug', () => {
 test('mmd_init refuses traversal slugs', () => {
   assert.throws(() => initProject(root, { slug: '../escape', name: 'x' }), /slug/)
   assert.throws(() => initProject(root, { slug: 'A-Bad', name: 'x' }), /slug/)
+})
+
+test('python discovery prefers PATH interpreters before the Windows py launcher', () => {
+  const names = platform => pythonCandidates(platform).map(({ cmd, args }) => [cmd, ...args].join(' '))
+  assert.deepEqual(names('win32'), ['python3', 'python', 'py -3'])
+  assert.deepEqual(names('linux'), ['python3', 'python'])
 })
 
 test('file access stays inside the project', () => {

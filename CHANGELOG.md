@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - 纯文字配置在自动装配时跳过 SBK 基础规则。裁剪未使用模块时保留本地修改，工作台保存时保留选项分组、追加模式和吸底设置。
 - 允许空世界书并按 0 字计算常驻预算。缺失或无效的 `entries` 和非对象条目会收到结构错误提示。
+- Windows 下优先使用 PATH 上的 Python，避免截图比较误用未安装 Pillow 的 `py` 启动器。
 
 ## [0.2.0] - 2026-12-10
 
