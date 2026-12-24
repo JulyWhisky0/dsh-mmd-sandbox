@@ -17,7 +17,7 @@
 ## 核心能力
 
 - **项目脚手架（`mmd_init`）**：在 `<workspace>/projects/<slug>/` 生成标准项目骨架、默认 SBK 3.0 配置与运行时。
-- **确定性构建（`mmd_build`）**：注入人设与开场白、按 schema 校验并渲染内容视图、展开 `@资产名` 与 `{{asset:名}}`、按需装配 SBK 3.0 36 模块运行时（支持 `"auto"` 按 `modes` 与声明式 `components` 推导并补齐依赖闭包；未打包 `theme.js` 时不注入无效 `theme` 载荷），产出 `.mmd/persona.txt`、`.mmd/worldbook.json`、`.mmd/regex.json` 及 SHA-256 指纹、规则 18k 字节余量统计（`ruleSizes`）与规则变更摘要。
+- **确定性构建（`mmd_build`）**：注入人设与开场白、按 schema 校验并渲染内容视图、展开 `@资产名` 与 `{{asset:名}}`、按需装配 SBK 3.0 36 模块运行时（支持 `"auto"` 按 `modes` 与声明式 `components` 推导并补齐依赖闭包；未打包 `theme.js` 时不注入无效 `theme` 载荷），产出 `.mmd/persona.txt`、`.mmd/worldbook.json`、`.mmd/regex.json` 及 SHA-256 指纹、规则 18k UTF-16 代码单元余量统计（`ruleSizes`）与规则变更摘要。
 - **静态门禁（`mmd_check`）**：校验平台字段上限、人设与开场白误覆盖（`persona-equals-beginning`）、世界书结构、资产与内容库、V8 脚本语法编译、`[data-host]` 宿主 CSS 过滤约束以及官方校验器 `validate.py`；支持 `publish=true` 核算公开发布固定传输字数（2000–15000）、开场白下限（≥200）及 v3.5 发布合规扫描，输出统一结构化 `problems`（`origin` + `code`）。
 - **宿主弹窗换肤（`mmd_host_style`）**：内置 21 个开放 `[data-host]` 根分组目录与 9 根 / 21 根平铺 CSS 脚手架（`templates/host-styles/`），完整适配实机 16 个常规 `--*` 与 15 个 `persona` `--lo*` 内联 CSS 变量（`!important` 覆盖）及 `model-setting`/`summary` 的 `.theme-dark` 浅色兼容，自动推导明暗/次级色板，工作台提供可视化编辑器与预览顶栏 21 根弹窗切换器。
 - **SBK 3.0+ 交互组件基座**：36 模块按需裁剪，覆盖 6 套状态卡皮肤、7 套 WCAG 主题包、13 大声明式 `components.*`；选项栏（`ui-choices.js`）原生支持多分组行动块 `parseGroups`、通用 `[短标题=正文]` 行语法、`sendMode: "append"` 与吸底最新轮行动坞站 `choices.dock`；花名册（`ui-roster.js`）原生支持多皮肤立绘自动分组与按会话持久化切换。
@@ -44,6 +44,12 @@ mmd_preview(slug="rainy-store")
 mmd_ui_test(slug="rainy-store")                    # 有可见交互时
 mmd_export(slug="rainy-store", format="all")       # 导出 card-v2.json 与 card-v2.png
 ```
+
+### 纯文字卡和完全自研界面
+
+新卡用 `mmd_init(slug="story", name="故事", sbk=false)`，从零规则、空世界书开始。工作台新建项目也可选择「纯文字 / 自研界面」。
+
+已有卡先确认脚本不依赖 `SBK.*`，再用 `mmd_project(action="set_sbk", slug="story", assets=false)` 或在 `src/sbk.config.json` 设置 `"assets": false`。人设、开场白、自定义场景规则和宿主换肤保留。运行 `mmd_check(slug="story", build=true)`，核对 `runtimeModules=[]` 和实际规则数。无需世界书时保留 `{"entries":{}}` 即可。
 
 ## 项目结构
 
@@ -74,7 +80,7 @@ mmd_export(slug="rainy-store", format="all")       # 导出 card-v2.json 与 car
 | 工具 | 职责 |
 | --- | --- |
 | `mmd_init` | 创建新角色卡项目骨架 |
-| `mmd_project` | 项目列表、摘要、正文分页读取、规则列表/读取/试跑/修改 |
+| `mmd_project` | 项目列表、摘要、正文分页读取、SBK 装配切换、规则列表/读取/试跑/修改 |
 | `mmd_build` | 构建三产物，返回指纹、`ruleSizes`（18k 余量）、`ruleDiff` 与 SBK 装配清单 |
 | `mmd_check` | 静态门禁检查（可选 `build=true` 与 `publish=true`） |
 | `mmd_preview` | 生成并返回沙盒隔离预览地址与稳定选择器 |

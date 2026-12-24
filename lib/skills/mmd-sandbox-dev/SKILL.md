@@ -17,7 +17,7 @@ description: 开发、修改、构建、校验和验收 MMD（魅魔岛）沙盒
 | 公开发布、选 53 官方分区、敏感分区与合规                           | `mmd_publish(action="catalog")`         | `references/compliance.md`                         |
 | 写世界书、控常驻固定传输预算                                   | `mmd_worldbook(action="summary")`       | `references/worldbook.md`                          |
 | 用 SBK 3.0 配状态栏、选项栏、主题与 13 组件                     | 先读 `sbk.config.json`                    | `references/sbk.md`（模块与协议 §1–§2；字段契约 §4–§5）        |
-| 脱离 SBK 自研界面（全屏 AVG / 舞台 / 音频 / 3D）               | 切 `statusRenderer="custom"`             | `references/custom-ui.md`                          |
+| 脱离 SBK 自研界面（全屏 AVG / 舞台 / 音频 / 3D）               | 新卡用 `mmd_init(..., sbk=false)`             | `references/custom-ui.md`                          |
 | 查入口、脚本执行约束、事件时序、34 SDK、存档与状态变量                   | —                                       | `references/platform.md`                           |
 | 查 DOM、62 净化白名单、协议剥壳、CSS、21 `[data-host]` 换肤与 CSP | 换肤先跑 `mmd_host_style(action="catalog")` | `references/platform-ui.md`                        |
 | 写/改场景规则、查 6 键上限与正则引擎、外置 `@file:`、试跑              | `mmd_project(action="rules")`           | `references/regex.md`                              |
@@ -41,7 +41,7 @@ projects/<slug>/
   src/publish.json           发布信息：标题、简介、官方分区、标签、封面、开场选项
   src/cover.<ext>            可选：本地封面（png/jpg/webp/gif/avif，≤12 MB）
   src/sbk.config.json        SBK 3.0 配置（modes/schema/choices/components/theme/hostStyles/sceneRules/assets）
-  src/sbk/                   SBK 3.0 运行时（36 模块，构建自动补缺并按需裁剪）
+  src/sbk/                   可选的 SBK 3.0 运行时（36 模块，启用时补缺并按需裁剪）
   src/styles/*.css           可选：21 开放根 `[data-host]` 宿主弹窗换肤平铺 CSS
   src/rules/                 可选：大规则的 @file: 源文件（.js/.css/.html/.txt）
   src/artwork.json           外链 / data URL 资产登记簿（items + 可选 groups）
@@ -55,11 +55,11 @@ projects/<slug>/
 
 ## 2. 从零建卡流程
 
-1. **脚手架**：`mmd_init(slug="...", name="...", title="...", summary="...", accent="...")`（slug 仅小写字母/数字/连字符，已存在不覆盖）。
+1. **脚手架**：纯文字、零规则或完全自研卡用 `mmd_init(slug="...", name="...", sbk=false)`。需要 SBK 的卡省略 `sbk`。slug 仅小写字母/数字/连字符，已存在不覆盖。
 2. **选界面路线**：
-   - **纯文字卡**：`modes.status=false`、`modes.chrome=false`、`statusbar=""`，设 `"protocolTag": null` 并删 `mmd-snap` 规则及状态示例块（0 警告构建）。
+   - **纯文字卡**：`sbk=false` 已设置 `"assets": false`、空状态栏和零规则。无需世界书时保留 `{"entries":{}}`，不要为校验添加占位条目。
    - **SBK 3.0 声明式**（推荐首选）：保持 `"assets": "auto"`，直接按 `references/sbk.md` 配置 `schema`/`choices`/`components`/`presets` 及可选 `mmd_host_style`。
-   - **脱离模板自研**：`statusRenderer="custom"` + `modes.status=false`，按 `references/custom-ui.md` 编写独立规则。
+   - **自研界面**：独立规则可直接用 `"assets": false`。需要复用 SBK API 时按 `references/custom-ui.md` 选模块，用 `statusRenderer="custom"` + `modes.status=false` 接管状态渲染。
 3. **策划与合规**：先定发布形态、NSFW/SFW、官方分区与敏感分区、首页卖点与字数预算（`references/creation.md` §1–§4、`references/compliance.md`）。
 4. **写正文与设定**：`mmd_project(action="write")` 写人设与开场白，`mmd_worldbook(action="put_many")` 批量写世界书并看 `constantChars`；带状态栏/选项栏时在 `<输出格式>` 与开场白首条示例块中和规则对齐（`references/creation.md` §5–§6、`references/worldbook.md`）。
 5. **按需资产与内容库**：外链/内联素材用 `mmd_asset`（支持 `put_many` 批量建组）登记在 `src/artwork.json`；确有重复展示的结构化数据时再建 `content.schema.json`（`references/artwork.md`、`references/content.md`）。
@@ -79,6 +79,7 @@ projects/<slug>/
 
 1. `mmd_project(action="inspect", slug)` 核对字数、`ruleCounts`、`assetCount`、`runtimeModules` 与 `built`。
 2. 先读再改（`read` / `rules` / `rule` / `mmd_worldbook` / `mmd_content` / `mmd_host_style`），保留用户原结构、文风与无关配置。
+   - 确认不依赖 SBK 时，用 `mmd_project(action="set_sbk", slug="...", assets=false)` 关闭。保留原正文，检查是否需移除状态示例。重新构建后核对 `runtimeModules=[]`。自定义规则与显式挂载的宿主 CSS 仍会输出。要恢复时传原来的 `config.assets`。
 3. 改规则优先用 `mmd_project(action="put_rule")`（支持 `external=true` 外置与 V8 语法检查）或 `patch_rule` / `delete_rule`；修改前可用 `test_rule` 试跑。
 4. 改完跑 `mmd_build` → `mmd_check(build=true)`；涉 UI / 样式 / 交互再跑 `mmd_preview` 与 `mmd_ui_test`。
 
@@ -91,8 +92,8 @@ projects/<slug>/
 | 工具               | 动作（`action`）                                                                                                                                                                                 | 核心职责                                                                                                                 |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `mmd_workbench`  | —（MCP 侧边栏入口）                                                                                                                                                                                 | 打开 Antigravity 侧边栏 / 辅助面板可视化工作台（支持可选 `root` / `slug` / `tab` 参数，默认无参直接开启）                                            |
-| `mmd_init`       | —                                                                                                                                                                                            | 创建标准项目骨架（已存在不覆盖）                                                                                                     |
-| `mmd_project`    | `list` / `inspect` / `read` / `write` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule`                                                                           | 项目摘要、分页读（`persona`/`beginning`/`worldbook`/`publish`/`sbk_config`/`content`）、写正文、规则读写试跑与排序（`index`/`before`/`after`） |
+| `mmd_init`       | —                                                                                                                                                                                            | 创建项目骨架，`sbk=false` 生成零规则模板（已存在不覆盖）                                                                                                     |
+| `mmd_project`    | `list` / `inspect` / `read` / `write` / `set_sbk` / `rules` / `rule` / `test_rule` / `patch_rule` / `put_rule` / `delete_rule`                                                                           | 项目摘要、分页读（`persona`/`beginning`/`worldbook`/`publish`/`sbk_config`/`content`）、写正文、规则读写试跑与排序（`index`/`before`/`after`） |
 | `mmd_build`      | —                                                                                                                                                                                            | 构建三产物，返回 `ok`/`problems`/`ruleCounts`/`ruleSizes`（18k 余量）/`ruleDiff`（`diff=true` 展明细）                                |
 | `mmd_check`      | —                                                                                                                                                                                            | 静态门禁（`build=true` 先重建；`publish=true` 验公开合规；含 `ruleSizes` 与一致性告警）                                                     |
 | `mmd_preview`    | —                                                                                                                                                                                            | 生成隔离预览页（构建失败回 409 不复用旧预览；内置 21 `[data-host]` 夹具）                                                                     |

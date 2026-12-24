@@ -30,7 +30,7 @@ projects/<slug>/
 | --- | --- |
 | 人设 | `src/persona.txt` |
 | 开场白 | `src/beginning.txt` |
-| 世界书 | `src/worldbook.json` |
+| 世界书 | `src/worldbook.json`，无条目时保留 `{"entries":{}}`，也接受 `{"entries":[]}` |
 | 发布信息（标题/简介/分区/标签/封面） | `src/publish.json` 与可选本地图 `src/cover.<ext>` |
 | 状态栏、场景规则、主题与宿主换肤 | `src/sbk.config.json`、`src/sbk/` 与 `src/styles/*.css` |
 | 图片、音频、视频等资产 | `src/artwork.json`（纯外链 / data URL） |
@@ -141,15 +141,27 @@ projects/<slug>/
 - 单条规则 replaceString ≤ 20000 字符（构建默认按 18000 留余量）
 - 规则总数 ≤ 130
 
-规则数报告拆成两段：项目规则（`sceneRules` 条数）与 SBK 运行时规则（css/core/ui/hud/boot 等），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则（含 `limit: 18000` 与 `remaining` 余量）；`mmd_build` 与 `mmd_check` 返回 `ruleSizes`（含 `limit`、`max`、`nearLimit`、`statusbar` 及 Top 10 / 全量 `rules`）；`nearLimit` 中 ≥15000 字符的项目规则附 `topLevel`（顶层 `function` / `var` / `const` 名与字符数，按体积降序）。
+规则数报告拆成两段：项目规则（实际输出的 `sceneRules` 条数）与自动生成规则（含独立宿主 CSS），例如 42 = 33 + 9。build / check / `mmd_project action=inspect` 都返回同一口径的 `ruleCounts {total, project, runtime}` 与 `assetCount`：已构建项目优先读 `.mmd/build.json` 的记录，没有构建记录时回退到「当前 regex + 当前配置」计算；未构建时 inspect 的 `ruleCounts` 为 `null`，不伪造 0。`mmd_project action=rules` 仍只列项目规则（含 `limit: 18000` 与 `remaining` 余量）；`mmd_build` 与 `mmd_check` 返回 `ruleSizes`（含 `limit`、`max`、`nearLimit`、`statusbar` 及 Top 10 / 全量 `rules`）；`nearLimit` 中 ≥15000 字符的项目规则附 `topLevel`（顶层 `function` / `var` / `const` 名与字符数，按体积降序）。
 
 sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它只告诉构建 / 检查这条规则由模型在运行时产出触发串，因此跳过该规则的 dead-rule WARN；不进入 regex.json，不跳过 error，也不改变任何产物字节。只给确实由运行时触发的规则加；误标会掩盖真正的死规则。错误码说明见 [troubleshooting.md](troubleshooting.md#如何阅读-problems)。
 
 ## SBK 运行时
 
-`src/sbk/` 在建卡时从插件复制，之后由卡自己保存；构建只补缺失文件，不覆盖已有文件。`src/sbk.config.json` 顶层有两个可选字段控制装配与状态面板：
+默认模板复制 `src/sbk/`。纯文字或完全自研卡可用 `mmd_init(slug="story", name="故事", sbk=false)`，得到空世界书、无状态示例的人设和开场白，以及零规则配置。构建不创建 `src/sbk/`。
 
-- `assets`：模块文件名数组，或字符串 `"auto"`。数组的装配结果 = 列出的模块 ∪ 依赖闭包 ∪ `core-boot.js`；`"auto"` 按 `modes`（`status` / `chrome` / `pinned` / `choices`）、`statusRenderer` 与声明式 `components`（`codex` / `map` / `inject` / `feedback` / `stage` / `bubble`）自动推导入口模块再补闭包（status → protocol/hud/hud-render，pinned → protocol，chrome → theme-panel/ui-dock，choices → ui-choices/ui-feedback，components.* → 对应模块）。仍按固定顺序输出；省略时全量 21 个模块。新项目模板默认 `"assets": "auto"`，写错模块名或运行时缺文件会在构建期报 ERROR。
+已有卡可用 `mmd_project(action="inspect", slug="story")` 查看 `config.assets`。先记下原值，再用 `mmd_project(action="set_sbk", slug="story", assets=false)` 切换，重建后查看 `runtimeModules` 和 `ruleCounts`。恢复时传回原值。
+
+| `src/sbk.config.json` 的 `assets` | 装配结果 |
+| --- | --- |
+| `false` | 不加载 SBK 基础 CSS、模块、HUD、启动脚本或自动选项栏。跳过模板原样的 `mmd-snap` 和无自定义规则消费的默认 `{{hud}}`。保留独立场景规则与显式挂载的宿主 CSS。 |
+| `"auto"`（新卡默认） | 按 `modes`、`statusRenderer`、`components` 自动推导入口并补齐依赖。模式全关、`protocolTag: null`、空状态栏且无场景规则、启用组件或预设的纯文字卡自动跳过运行时。 |
+| 非空模块文件名数组 | 按固定顺序打包指定模块、依赖和 `core-boot.js`。模块名拼写错误会在构建时报错。 |
+| 省略字段 | 全量装配 36 个模块。工具传 `assets="all"` 会删除该字段。 |
+
+关闭时保留原文件里的模式、主题和组件配置，跳过模块补缺和裁剪。已有项目的正文不会自动改写，切换后应检查人设里的输出约定和开场白示例。若脚本仍调用 `SBK.*`，请使用自动装配或白名单。
+
+相关配置还有两项。
+
 - `statusRenderer`：`"sbk"`（默认）或 `"custom"`。`custom` 表示状态面板由项目自己渲染，要求 `modes.status` 为 `false`，并建议至少一条场景规则的 `findRegex` 命中 `protocolTag`；没有命中会报 WARN。若自研卡或纯文字卡完全不使用文本状态协议块，可在 `modes.status=false` 且 `modes.pinned=false` 时显式设 `"protocolTag": null` 跳过该检查并省略 `SBK.boot` 的 `protocolTag` 字段。
 - `hostStyles`：相对 `src/` 的 `[data-host]` 平铺 CSS 路径数组（如 `["styles/host.css"]`），由 `mmd_host_style` 管理并在构建期独立编译为 `sbk-host-css`。
 
@@ -158,8 +170,8 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```json
 {
   "schemaVersion": 1,
-  "pluginVersion": "0.1.0",
-  "total": 21,
+  "pluginVersion": "0.2.1",
+  "total": 36,
   "explicit": false,
   "bundled": ["core.js", "…"],
   "auto": [],
@@ -171,7 +183,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```
 
 - 构建开始时，`lib/vendor/sbk` 中缺失的文件会补进 `src/sbk/`，已有文件不覆盖；`restored` 记录本次补入、且构建成功后仍在 `src/sbk/` 的文件名。若补入的模块随后被 `assets` 裁剪，不会留在 `restored` 里。
-- 构建成功后，只保留本次 `assets` 闭包内的 `.js`；`base.css` 与自定义文件保留，`pruned` 记录本次删掉的模块（完整清单，不受 `restored` 过滤影响）。构建失败不裁剪，`restored` 保留本次补入的全部文件名，`pruned` 为 `[]`。
+- 运行时启用且构建成功后，只裁剪未被选中且内容与插件内置版本相同的 JS 模块。保留改过的模块、`base.css` 和自定义文件。`pruned` 记录本次删掉的模块（完整清单，不受 `restored` 过滤影响）。构建失败不裁剪，`restored` 保留本次补入的全部文件名，`pruned` 为 `[]`。
 - `hashes` 是本次 `bundled` 模块在磁盘上的 sha256；`pluginVersion` 是写出这份清单时的插件版本（来自 `package.json`）。
 - 它与 `ruleCounts.runtime`（运行时规则条数）不是一个东西。`mmd_project action=inspect`、`mmd_build`、`mmd_check` 顶层都返回 `pluginVersion` 与 `runtimeModules`（即清单里的 `bundled`，没有清单时为 `[]`），便于核对卡内运行时是否与当前插件一致。
 - `mmd_check` 发现 `.mmd/sbk-runtime.json` 的 `pluginVersion` 与当前插件版本不同时，加一条 `runtime-version` 警告（`origin=runtime`）：「卡内运行时由插件 X 构建，当前插件 Y；重新构建可对齐」。只提示，不自动改卡；没有清单不报；重新构建后消失。

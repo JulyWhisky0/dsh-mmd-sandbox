@@ -10,11 +10,13 @@
 | --- | --- | --- |
 | **第 1 层：SBK 3.0 声明式**（首选） | 状态卡、选项栏、主题包、11 类常见侧栏组件与 `[data-host]` 换肤 | 配 `src/sbk.config.json`，保持 `"assets": "auto"` |
 | **第 2 层：SBK 原语扩展** | 在 SBK 基座上补专属控件、定制计算逻辑或挂自定义舞台面板 | 保留 SBK 基座，在 `src/rules/<name>.js` 调用 `SBK.ui.hud.type`、`SBK.ui.toast`/`sheet`、`SBK.ui.dock.setBadge`、`SBK.chrome.*`、`SBK.store.*` 或 `sdk.stage` |
-| **第 3 层：完全自研** | 全屏 AVG 演出壳、深度定制状态卡/工作台、小游戏、音频播放器、3D / MUV 展示 | 设 `statusRenderer: "custom"` + `modes.status: false`（不需要侧边导轨时同步关 `modes.chrome`），按本文编写独立规则 |
+| **第 3 层：完全自研** | 全屏 AVG 演出壳、深度定制状态卡/工作台、小游戏、音频播放器、3D / MUV 展示 | 设 `"assets": false`，按本文编写独立规则 |
 
 ---
 
 ## 1. 自研起手架构
+
+- **完全独立**可用 `mmd_init(..., sbk=false)` 或 `mmd_project(action="set_sbk", slug="...", assets=false)`。直接使用平台 SDK 和自定义场景规则，不调用下文的 `SBK.*` API。若自管文本状态块，可另设 `statusRenderer: "custom"` 和对应的 `protocolTag`。
 
 - **可选最小 SBK 底座**：从 SBK 过渡到自研时，推荐保留 `assets: ["core.js", "core-store.js", "protocol.js", "theme.js"]`（复用事件桥、版本化存档、XML `<状态>` 解析器与深浅色主题联动），将 `statusRenderer` 切为 `"custom"`、`modes.status` / `modes.chrome` 设为 `false`，再将视觉壳替换为自研规则；若该卡完全不使用 `<状态>` 文本协议块（例如纯图形/全屏交互状态），显式设置 `"protocolTag": null`（需同时保证 `modes.status=false` 且 `modes.pinned=false`）即可直接跳过协议块未消费告警。
 - **规则拆分**：`statusbar` 当接线板（仅放 `{{hud}}`）；`卡名-style` 只放 CSS，`卡名-kit` 只放 JS，每块可见 UI 独立成条；大规则外置到 `src/rules/` 并用 `"@file:rules/<name>.js"` 引用；跨规则共享状态统一挂 `window.__CARD__` 总线。

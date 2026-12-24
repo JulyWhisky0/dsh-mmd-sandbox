@@ -523,6 +523,22 @@ test('sbk-config API：读写 modes.choices、collapsible 与 assets 模式', as
   assert.equal(p1.json.config.schema.collapsible, true)
   assert.equal(p1.json.config.choices.layout, 'grid')
   assert.equal(p1.json.config.choices.sendMode, 'confirm')
+  const url = '/mmd/api/project/' + slug + '/sbk-config'
+  const configPath = path.join(root, 'projects', slug, 'src/sbk.config.json')
+  const cfg = p1.json.config
+  Object.assign(cfg.choices, { groups: ['分组'], dock: true, appendSeparator: '/' })
+  fs.writeFileSync(configPath, JSON.stringify(cfg))
+  const off = await request(url, { method: 'POST', headers, body: { assets: false } })
+  assert.deepEqual(off.json.config, { ...cfg, assets: false })
+  const on = await request(url, {
+    method: 'POST', headers, body: { assets: 'auto', choices: { sendMode: 'append' } }
+  })
+  assert.equal(on.json.config.assets, 'auto')
+  assert.equal(on.json.config.choices.sendMode, 'append')
+  assert.equal(on.json.config.choices.layout, 'grid')
+  assert.equal(on.json.config.choices.dock, true)
+  assert.deepEqual(on.json.config.choices.groups, ['分组'])
+  assert.equal(on.json.config.choices.appendSeparator, '/')
 })
 
 test('DSH WebServer auth 策略：回环返回 anonymous，非回环返回 required', () => {

@@ -1,5 +1,5 @@
 {
-  "_comment": "{{name}} · SBK 3.0 配置（沙盒模式 / 新聊天页）。构建：mmd_build 或工作台；运行时资产在 src/sbk/；内置 6 套精选主题包在 src/presets/。",
+  "_comment": "{{name}} · SBK 3.0 配置（沙盒模式 / 新聊天页）。构建：mmd_build 或工作台；运行时资产在 src/sbk/；内置 7 套精选主题包在 src/presets/。",
   "chatVersion": 1,
   "pageDepth": 2,
   "assetDir": "sbk",

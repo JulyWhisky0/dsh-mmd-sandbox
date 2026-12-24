@@ -15,7 +15,9 @@ SBK 3.0（SandBox Kit）是 MMD 沙盒模式（`chatVersion: 1`）的声明式�
 
 ## 1. 36 模块能力与 `"assets": "auto"` 按需裁剪
 
-新卡默认 `"assets": "auto"`，构建器按配置自动打包入口模块并补齐依赖闭包：
+纯文字或不调用 SBK 的自研卡用 `mmd_init(..., sbk=false)`。已有项目用 `mmd_project(action="set_sbk", slug="...", assets=false)`，对应配置 `"assets": false`。关闭后跳过基础 CSS、所有 JS 模块、HUD、启动脚本和自动选项规则，保留自定义规则与显式挂载的宿主 CSS。切换前记录原装配值，恢复时可传回 `"auto"`、`"all"` 或原白名单。
+
+新卡默认 `"assets": "auto"`。纯文字配置（所有模式关闭、`protocolTag: null`、空状态栏、无场景规则、无启用组件和预设）自动跳过运行时。其余配置按下表装配并补齐依赖。自研规则可能依赖基础模块，只设置 `statusRenderer: "custom"` 仍会装载 SBK。
 
 | 分层 | 模块文件 | 核心作用 | `"assets": "auto"` 触发条件 |
 | --- | --- | --- | --- |

@@ -182,7 +182,7 @@ ASSET_DEPS = {
     # ui-bubble 不收：surface=bubble 时有 warn + 退回抽屉的明示降级，且只有作者显式配置才用。
     "ui-dock.js": ("core.js", "ui.js", "ui-panel.js", "ui-nav.js", "ui-icon.js", "ui-fan.js"),
 }
-# 卡自己的启动依赖：sbk-boot 规则【无条件】产出，而它只做一件事——调 SBK.boot(...)。
+# 启用运行时时，sbk-boot 规则只做一件事——调 SBK.boot(...)。
 # 所以任何显式白名单都会自动并入 core-boot.js（记进 auto），否则 boot 会 console.warn 后空转。
 BOOT_ASSET = "core-boot.js"
 
@@ -853,6 +853,7 @@ def auto_asset_plan(cfg):
 def resolve_assets(cfg, diag):
     """把可选的 assets 配置展开成「本次真正打包的模块清单」。
 
+    · assets 为 false → 不装载运行时。
     · 省略 assets（None）→ 全量 ASSET_ORDER，explicit=False（全量打包 36 个内置模块）。
     · assets 是 "auto" → 按 modes 推导内置模块，再补依赖闭包；
       等价于自动写出一份与实际装配一致的白名单。
@@ -860,10 +861,13 @@ def resolve_assets(cfg, diag):
 
     返回 {"explicit", "requested", "bundled", "auto", "skipped"}：
       requested 作者显式列出或 auto 推导出的入口（去重保序）；auto 闭包自动补齐（装载顺序）；
-      skipped 19 个里没进本次打包的。配置错误一律 diag.err("config", …)：中文、带模块名、
+      skipped 内置模块中没进本次打包的。配置错误一律 diag.err("config", …)：中文、带模块名、
       不抛异常——让同一轮把其余问题一起报出来。
     """
     raw = cfg.get("assets")
+    if raw is False:
+        return {"explicit": True, "requested": [], "bundled": [],
+                "auto": [], "skipped": list(ASSET_ORDER)}
     if raw is None:
         return {"explicit": False, "requested": [],
                 "bundled": list(ASSET_ORDER), "auto": [], "skipped": []}
@@ -873,16 +877,16 @@ def resolve_assets(cfg, diag):
         requested = auto_asset_plan(cfg)
     elif isinstance(raw, str):
         diag.err("config", "assets 必须是模块文件名数组（即使只有一个也要写成 [%r]）"
-                 "或字符串 \"auto\"；当前是其他字符串。省略该字段即全量打包；"
+                 "、false 或字符串 \"auto\"；当前是其他字符串。省略该字段即全量打包；"
                  "\"auto\" 会按 modes 自动推导本次启用的模块。" % raw)
     elif not isinstance(raw, list):
         diag.err("config", "assets 必须是模块文件名数组（例如 "
-                 "[\"core.js\",\"ui.js\",\"ui-panel.js\"]）或 \"auto\"；当前是 %s。"
+                 "[\"core.js\",\"ui.js\",\"ui-panel.js\"]）、false 或 \"auto\"；当前是 %s。"
                  "省略该字段即全量打包。"
                  % type(raw).__name__)
     elif not raw:
         diag.err("config", "assets 是空数组——没有任何模块可打包。要全量请删掉该字段；"
-                 "要裁剪请至少列出 core.js（sbk-css / sbk-boot 恒在，不随 assets 变化）。")
+                 "要裁剪请至少列出 core.js；要完全关闭 SBK 请设 assets: false。")
     else:
         asset_base = Path(cfg.get("assetDir") or ".").resolve()
         for index, item in enumerate(raw):
@@ -2996,6 +3000,14 @@ def normalize_config(raw, config_path, diag):
     if not isinstance(raw, dict):
         raise BuildError("配置顶层必须是 JSON 对象。")
     cfg = {k: v for k, v in raw.items() if not k.startswith("_")}
+    # 关闭运行时只影响本次构建。保留源配置供重新开启，独立规则与宿主 CSS 仍走完整校验。
+    if cfg.get("assets") is False:
+        cfg["modes"] = dict.fromkeys(DEFAULT_MODES, False)
+        for key in ("theme", "presets", "preset", "components", "choices", "chrome",
+                    "pinnedFields", "schema", "hostId"):
+            cfg.pop(key, None)
+        cfg.setdefault("protocolTag", None)
+        cfg.setdefault("statusbar", "")
 
     cv = cfg.get("chatVersion", 1)
     if cv != 1:
@@ -3321,7 +3333,10 @@ def check_dual_mode(cfg, diag, asset_dir=None, bundled=None):
     if not snap_on and not scenes:
         return {"cls": None, "base": None, "shells": [], "baseOnly": []}
 
-    cls, _ = hydrate_class(asset_dir if asset_dir is not None else cfg["assetDir"], diag)
+    if cfg.get("assets") is False:
+        cls = HYDRATE_CLASS_FALLBACK
+    else:
+        cls, _ = hydrate_class(asset_dir if asset_dir is not None else cfg["assetDir"], diag)
     # 基类由升级类名推导（sbk-snap--raw → sbk-snap），同样不写死：
     # hud.js snapshot() 的根元素必须带基类，base.css 靠它重置 message-body 的
     # opacity/.white-space（硬约束 11），少了它排版必烂。
@@ -3349,12 +3364,10 @@ def check_dual_mode(cfg, diag, asset_dir=None, bundled=None):
             "shells": [n for n, _ in shells], "baseOnly": [n for n, _ in base_only]}
 
 
-def build(cfg, diag, strip=True):
+def build_runtime(cfg, diag, strip):
     adir, mk = cfg["assetDir"], cfg["markers"]
-    if not Path(adir).is_dir():
-        diag.err("assets", "资源目录不存在：%s" % adir)
 
-    # ---- 0. 运行时装配计划：assets 白名单 / auto 推导 ∪ 依赖闭包（省略 assets = 全量 19 个）----
+    # ---- 0. 运行时装配计划：assets 白名单 / auto 推导 ∪ 依赖闭包（省略 assets = 全量）----
     # 只决定「打包哪些模块」，不改变规则顺序、拆条边界或 18000 门禁：模块仍按 ASSET_ORDER
     # 装载、仍按完整 IIFE 边界装箱。
     plan = resolve_assets(cfg, diag)
@@ -3372,10 +3385,13 @@ def build(cfg, diag, strip=True):
     #    动态 <style>，静态覆写还在 → 「关闭美化＝完全跟随平台」不成立。
     #    作者基线现在走 boot 信封（theme_envelope）交给 theme.js，与 preset/overrides
     #    合成同一个 #sbk-theme-vars。动态阅读主题【只有一个写入者】，独立 hostStyles 由制作期配置管理。
-    css_src, loaded, _ = load_assets(adir, ("base.css",), diag, strip, project_root=cfg.get("srcDir"))
-    assets_report["sbk-css"] = loaded
-    rules.append(_rule(rid, "sbk-css", mk["css"], "<style>\n%s\n</style>" % css_src))
-    rid -= 1
+    if plan["bundled"]:
+        if not Path(adir).is_dir():
+            diag.err("assets", "资源目录不存在：%s" % adir)
+        css_src, loaded, _ = load_assets(adir, ("base.css",), diag, strip, project_root=cfg.get("srcDir"))
+        assets_report["sbk-css"] = loaded
+        rules.append(_rule(rid, "sbk-css", mk["css"], "<style>\n%s\n</style>" % css_src))
+        rid -= 1
 
     # 制作期宿主皮肤独立成条，阅读主题的动态节点不拥有它。
     host_styles = cfg.get("hostStyleRules") or []
@@ -3383,6 +3399,12 @@ def build(cfg, diag, strip=True):
         host_rules, rid = emit_host_style_rules(rid, host_styles, cfg["splitThreshold"], diag)
         rules.extend(host_rules)
         assets_report["sbk-host-css"] = host_styles
+
+    if not plan["bundled"]:
+        diag.runtime = {"total": len(ASSET_ORDER), "explicit": True, "bundled": [],
+                        "auto": [], "skipped": plan["skipped"]}
+        diag.note("已关闭 SBK 运行时，仅输出项目场景规则和显式挂载的宿主 CSS。")
+        return rules, assets_report, [], rid
 
     # ---- 1b. 风格包编译（进 boot 信封，不进 CSS）----
     cfg["presets"] = build_presets(cfg, diag)
@@ -3456,27 +3478,7 @@ def build(cfg, diag, strip=True):
             })
             rid -= 1
 
-    # ---- 6+. 场景规则 ----
-    for i, sc in enumerate(cfg["sceneRules"]):
-        label = "sceneRules[%d]" % i
-        if not isinstance(sc, dict):
-            diag.err(label, "必须是对象。")
-            continue
-        name = sc.get("scriptName")
-        fr = sc.get("findRegex")
-        rs = sc.get("replaceString")
-        if not isinstance(name, str) or not name.strip():
-            diag.err(label, "scriptName 必须是非空字符串。")
-            continue
-        if not isinstance(fr, str) or not isinstance(rs, str):
-            diag.err(label, "findRegex 与 replaceString 必须是字符串。")
-            continue
-        if name.startswith("__"):
-            diag.err(label, "scriptName 以 __ 开头——worker 会整条丢弃（§5.6）。")
-        rules.append({"id": rid, "scriptName": name, "findRegex": fr, "replaceString": rs})
-        rid -= 1
-
-    # ---- 7. 运行时装配记录：bundled / auto / skipped 进 diag，供报告与 --runtime-out ----
+    # ---- 运行时装配记录：bundled / auto / skipped 进 diag，供报告与 --runtime-out ----
     # 只统计【真正打包进正则】的模块（文件缺失的已在上面报过 ERROR）。
     # 报告里是「说明」而不是 WARN：按需装配是正常配置，不是问题。
     loaded_names = [e["name"] for e in assets_report["sbk-core"]] + \
@@ -3498,11 +3500,37 @@ def build(cfg, diag, strip=True):
         diag.note("按需装配：bundled %d/%d（未配置 assets，默认全量）"
                   % (len(loaded_names), len(ASSET_ORDER)))
 
+    return rules, assets_report, layouts, rid
+
+
+def build(cfg, diag, strip=True):
+    rules, assets_report, layouts, rid = build_runtime(cfg, diag, strip)
+
+    # ---- 6+. 场景规则 ----
+    for i, sc in enumerate(cfg["sceneRules"]):
+        label = "sceneRules[%d]" % i
+        if not isinstance(sc, dict):
+            diag.err(label, "必须是对象。")
+            continue
+        name = sc.get("scriptName")
+        fr = sc.get("findRegex")
+        rs = sc.get("replaceString")
+        if not isinstance(name, str) or not name.strip():
+            diag.err(label, "scriptName 必须是非空字符串。")
+            continue
+        if not isinstance(fr, str) or not isinstance(rs, str):
+            diag.err(label, "findRegex 与 replaceString 必须是字符串。")
+            continue
+        if name.startswith("__"):
+            diag.err(label, "scriptName 以 __ 开头——worker 会整条丢弃（§5.6）。")
+        rules.append({"id": rid, "scriptName": name, "findRegex": fr, "replaceString": rs})
+        rid -= 1
+
     # ---- 8. 气泡面板接缝：modes.status 与外壳场景规则必须同时在/同时不在 ----
     # 放在场景规则装配之后：需要看全 cfg["sceneRules"] 才能判断外壳规则是否存在。
     # 结果只经 diag 上报，不塞进 assets_report——那个 dict 被 render_report 当
     # {规则名: [资源条目]} 遍历，塞异形值会让报告渲染崩。
-    check_dual_mode(cfg, diag, adir, bundled=loaded_names)
+    check_dual_mode(cfg, diag, cfg["assetDir"], bundled=diag.runtime["bundled"])
 
     return rules, assets_report, layouts
 

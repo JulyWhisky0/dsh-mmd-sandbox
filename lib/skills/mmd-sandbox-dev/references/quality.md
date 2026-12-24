@@ -15,7 +15,7 @@ mmd_check(slug, build=true, publish=true)   # 公开发布卡
 - **构建（`mmd_build`）**：产物输出在 `.mmd/`（`persona.txt`、`worldbook.json`、`regex.json`）。先读 `ok`（不要用 exit code 或文件 mtime 代替 `ok`），再看 `problems`（按 `origin` + `code` 分支）、`scriptErrors`、`ruleCounts`、`ruleSizes`（18,000 上限余量与 `nearLimit`）与 `ruleDiff`。`ok=false` 时 fail-closed 不写入新产物、旧产物原样保留，完整日志见 `.mmd/build.log`。
 - **静态门禁（`mmd_check`）**：要求 **0 error**，统一检验平台长度与 6 键白名单、世界书与内容库、资产地址、`validate.py`、V8 脚本编译、`[data-host]` 平铺 CSS、`statusbar` token 与 `views`/`inject` 一致性，以及（`publish=true` 时）公开发布门槛与合规红线。
 - **WARN 核查**：`build` 与 `check` 的 WARN 数量应一致，逐条核对死规则（`rule-dead`）、裸字面量匹配式与世界书标题超 20 字。仅当触发串确由模型运行时产出时才在 `sceneRules` 标注 `dynamicTrigger`，切勿误标掩盖真死规则。
-- **规则数报告口径**：统一写成「`规则数 N / 130（项目 P / SBK 运行时 R）`」（取 `ruleCounts { total, project, runtime }`；`mmd_project(action="rules")` 只列项目 P 条）。
+- **规则数报告口径**：取重建后的 `ruleCounts { total, project, runtime }`。项目数按实际输出的场景规则计，自动生成的规则数含独立宿主 CSS。用 `runtimeModules` 核对装载模块。纯文字卡允许 0 条规则和 0 条世界书，人设需非空。
 
 ---
 

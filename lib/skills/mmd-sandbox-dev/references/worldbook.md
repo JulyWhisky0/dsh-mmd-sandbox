@@ -6,7 +6,7 @@
 
 ## 1. 顶层结构
 
-独立文件根对象**只保留 `entries`**（官方校验要求顶层恰好 1 键）。新项目统一写连续数字字符串键的对象映射（与 `uid` 对齐）；校验器也兼容数组导出，但模板与工具均以对象映射为准。空 `entries` 判 ERROR。
+独立文件根对象**只保留 `entries`**。无需世界书时写 `{"entries":{}}`，也可以删除最后一条，固定传输计 0 字。不要添加占位条目。新项目用数字字符串键的对象映射（与 `uid` 对齐），校验器也兼容 `{"entries":[]}` 等数组导出。
 
 ```json
 {
@@ -90,4 +90,4 @@ mmd_worldbook(action="lint", slug=...)
 - `summary` / `put_many` 均返回 `total`、`enabledCount`、`constantCount` 与 `constantChars`（及每条 `countsTowardFixedTransmission`），便于直接核对常驻固定传输预算。
 - `put` / `put_many` 自动按官方默认值补齐省略字段（`disable=false`、`constant=false`、`position=4`、`depth=4`、`role=0`、`probability="100.00"`、`key="[]"`、`keysecondary="[]"`、`content=""`），自动分配 `uid = max + 1`，并将 `keys` / `secondary_keys` / `secondaryKeys`（数组或英文逗号分隔串）归一到 `key` / `keysecondary` JSON 字符串。
 - `lint` 为启发式检查：绿灯 `key` 未出现在人设/开场白/世界书/内容/规则文本时给 WARN（无法预知未来对话，不作为硬错误）。
-- 静态门禁统一跑 `mmd_check(slug, build=true, publish=true)`（`content` 空、`entries` 空、超 3000 字、字段类型错均判 ERROR）。
+- 运行 `mmd_check(slug, build=true)`，公开发布时加 `publish=true`。缺失或类型错误的 `entries`、非对象条目、空白或超过 3000 字符的条目正文均判 ERROR。

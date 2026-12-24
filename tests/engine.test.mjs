@@ -1443,8 +1443,10 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.deepEqual(nine.runtime.bundled, NINE)
   assert.deepEqual(nine.runtime.auto, [])
   assert.equal(nine.runtime.skipped.length, 27)
-  assert.equal(nine.runtime.pruned.length, 27)
-  assert.deepEqual(fs.readdirSync(sbkDir).filter((name) => name.endsWith('.js')).sort(), NINE.slice().sort())
+  // Every stub differs from the shipped runtime. Exclude it from the bundle
+  // without deleting the project's source when the whitelist changes.
+  assert.deepEqual(nine.runtime.pruned, [])
+  assert.deepEqual(fs.readdirSync(sbkDir).filter((name) => name.endsWith('.js')).sort(), MODULES.slice().sort())
   assert.ok(nineBytes.length < fullBytes.length)
   const nineText = nineBytes.toString('utf8')
   for (const gone of ['protocol.js', 'hud.js', 'hud-render.js', 'hud-rich.js', 'ui-dock.js', 'ui-stage.js']) {
@@ -1456,6 +1458,10 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.deepEqual(projectSummary(root, slug).runtime.bundled, NINE)
   assert.equal(projectSummary(root, slug).runtime.explicit, true)
 
+  // Switch back to stock files to exercise pruning and missing-module repair.
+  fs.cpSync(fileURLToPath(new URL('../lib/vendor/sbk/', import.meta.url)), sbkDir, { recursive: true })
+  fs.unlinkSync(path.join(sbkDir, 'ui-dock.js'))
+  fs.unlinkSync(path.join(sbkDir, 'ui-stage.js'))
   // 只列 ui-dock.js：依赖闭包自动补齐，并在日志里记账。
   setCfg((cfg) => { cfg.assets = ['ui-dock.js'] })
   const dock = await buildProject(root, slug, {})
@@ -1474,8 +1480,9 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.ok(dockAgain.runtime.pruned.includes('ui-stage.js'))
   // 裁掉 protocol.js 时不下发 protocolTag：boot 拿不到 SBK.parse，否则每条消息
   // 都会在控制台打一条 "protocol layer not loaded" WARN。
-  assert.ok(!bytes().toString('utf8').includes('protocolTag'), 'dock 构建不应下发 protocolTag')
-  assert.ok(fullBytes.toString('utf8').includes('protocolTag'), '全量构建仍下发 protocolTag')
+  const bootPayload = data => JSON.parse(data).regex_scripts.find(rule => rule.scriptName === 'sbk-boot').replaceString
+  assert.ok(!bootPayload(bytes()).includes('protocolTag'), 'dock 构建不应下发 protocolTag')
+  assert.ok(bootPayload(fullBytes).includes('protocolTag'), '全量构建仍下发 protocolTag')
 
   // auto：按 modes 推导内置模块，再补依赖闭包；关掉界面后运行时规则随之缩。
   setCfg((cfg) => { cfg.assets = 'auto' })
@@ -1500,7 +1507,7 @@ test('SBK runtime assembles only the whitelisted modules plus their closure', { 
   assert.deepEqual(bareAuto.runtime.bundled, ['core.js', 'core-store.js', 'core-boot.js', 'theme.js'])
   assert.ok(bareAuto.ruleCounts.runtime > 0)
   assert.ok(bareAuto.ruleCounts.runtime < auto.ruleCounts.runtime)
-  assert.ok(!bytes().toString('utf8').includes('protocolTag'))
+  assert.ok(!bootPayload(bytes()).includes('protocolTag'))
 
   // 非法形态与缺文件都不静默跳过。
   setCfg((cfg) => { cfg.assets = 'ui.js' })
@@ -3366,6 +3373,103 @@ test('helpers.import loads shared view helpers with live cache busting and enfor
   }
 })
 
+test('SBK-free tool scaffold builds, checks, previews and exports zero rules and an empty worldbook', { skip: !PYTHON }, async () => {
+  const slug = 'no-sbk-card'
+  const defs = new Map()
+  registerTools({ tools: { register(def) { defs.set(def.name, def); return () => {} } }, effect() {} }, {})
+  const call = (name, args) => defs.get(name).execute({ slug, ...args }, { agent: { cwd: root } })
+  const init = await call('mmd_init', { name: '纯文字', sbk: false })
+  assert.equal(init.ok, true)
+  const src = path.join(root, 'projects', slug, 'src')
+  const summary = projectSummary(root, slug)
+  assert.doesNotMatch(summary.persona + summary.beginning, /<状态>|<输出格式>/)
+  assert.equal(summary.config.assets, false)
+  assert.equal(worldbookOverview(root, slug).constantChars, 0)
+  const checked = await call('mmd_check', { build: true })
+  assert.deepEqual(checked.problems, [])
+  assert.deepEqual(checked.ruleCounts, { total: 0, project: 0, runtime: 0 })
+  assert.deepEqual(checked.runtimeModules, [])
+  assert.equal(fs.existsSync(path.join(src, 'sbk')), false)
+  assert.equal((await previewProject(root, slug)).cached, false)
+  const exported = await exportCard(root, slug, {}, { format: 'all', build: true })
+  assert.equal(exported.ok, true)
+  const card = readCardPng(fs.readFileSync(artifactPath(root, slug, 'card-v2.png').file))
+  assert.deepEqual(card.data.extensions.regex_scripts, [])
+  assert.deepEqual(card.data.character_book.entries, [])
+  assert.equal(fs.existsSync(path.join(src, 'sbk')), false)
+
+  const toggle = assets => call('mmd_project', { action: 'set_sbk', assets })
+  assert.equal((await toggle([])).ok, false)
+  assert.equal((await toggle(['core.js'])).ok, true)
+  const on = await buildProject(root, slug)
+  assert.deepEqual(on.runtimeModules, ['core.js', 'core-boot.js'])
+  const core = path.join(src, 'sbk', 'core.js')
+  fs.appendFileSync(core, '\n// authored\n')
+  assert.equal((await toggle(false)).ok, true)
+  assert.equal((await call('mmd_project', { action: 'put_rule', name: 'custom', findRegex: '/开场白/g', replaceString: '<b>开场白</b>' })).ok, true)
+  const off = await buildProject(root, slug)
+  assert.deepEqual(off.ruleCounts, { total: 1, project: 1, runtime: 0 })
+  assert.deepEqual(off.runtimeModules, [])
+  assert.deepEqual(off.runtime.pruned, [])
+  assert.match(fs.readFileSync(core, 'utf8'), /authored/)
+  assert.deepEqual((await call('mmd_project', { action: 'inspect' })).runtimeModules, [])
+  hostStyleScaffold(root, slug, { preset: 'core' })
+  const host = await buildProject(root, slug)
+  assert.equal(host.ok, true)
+  assert.deepEqual(host.runtimeModules, [])
+  const rules = JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file)).regex_scripts
+  assert.deepEqual(rules.map(r => r.scriptName), ['sbk-host-css', 'custom'])
+  assert.deepEqual(rules.map(r => r.id), [-1, -2])
+})
+
+test('turning off the default scaffold is reversible and pruning preserves edited vendor modules', { skip: !PYTHON }, async () => {
+  const slug = 'sbk-switch'
+  const { dir } = initProject(root, { slug })
+  const file = path.join(dir, 'src/sbk.config.json')
+  const cfg = JSON.parse(fs.readFileSync(file))
+  const edited = path.join(dir, 'src/sbk/ui-gallery.js')
+  fs.appendFileSync(edited, '\n// custom gallery\n')
+  fs.writeFileSync(file, JSON.stringify({ ...cfg, assets: false }))
+  const off = await checkProject(root, slug, {}, { build: true })
+  assert.deepEqual(off.problems, [])
+  assert.equal(off.ruleCounts.total, 0)
+  assert.equal(JSON.parse(fs.readFileSync(artifactPath(root, slug, 'regex.json').file)).statusbar, '')
+  assert.equal(off.ruleSizes.statusbar.chars, 0)
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { ...cfg, assets: false })
+  fs.writeFileSync(file, JSON.stringify(cfg))
+  const on = await buildProject(root, slug)
+  assert.equal(on.ruleCounts.project, 1)
+  assert.ok(on.runtimeModules.includes('hud-render.js'))
+  assert.match(fs.readFileSync(edited, 'utf8'), /custom gallery/)
+})
+
+test('last worldbook entry can be deleted, malformed books and empty content still fail', { skip: !PYTHON }, async () => {
+  const slug = 'empty-book'
+  const { dir } = initProject(root, { slug })
+  const file = path.join(dir, 'src/worldbook.json')
+  worldbookDelete(root, slug, { uid: 0 })
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), { entries: {} })
+  for (const wb of [null, {}, [], { entries: 'bad' }, { entries: [null] }, { entries: { 0: [] } }]) {
+    fs.writeFileSync(file, JSON.stringify(wb))
+    const invalid = await checkProject(root, slug)
+    assert.ok(invalid.problems.some(p => p.code === 'worldbook' && p.origin === 'project'))
+  }
+  fs.writeFileSync(file, '{"entries":{}}')
+  const empty = await checkProject(root, slug, {}, { build: true })
+  assert.equal(empty.ok, true, JSON.stringify(empty.problems))
+  assert.ok(empty.checks.some(row => row.code === 'worldbook-count' && row.level === 'ok'))
+  fs.writeFileSync(file, '{"entries":[]}')
+  const published = await checkProject(root, slug, {}, { publish: true, build: true })
+  assert.equal(published.publishMetrics.constantWorldbookChars, 0)
+  assert.ok(published.problems.some(p => p.code === 'publish-transmission'))
+  assert.ok(!published.problems.some(p => p.code.includes('worldbook')))
+  fs.writeFileSync(file, '{"entries":[null]}')
+  await assert.rejects(buildProject(root, slug), /entries\[0\]/)
+  assert.deepEqual(JSON.parse(fs.readFileSync(artifactPath(root, slug, 'worldbook.json').file)), { entries: [] })
+  fs.writeFileSync(file, '{"entries":[{"content":" "}]}')
+  assert.ok((await checkProject(root, slug)).problems.some(p => p.code === 'worldbook-content'))
+})
+
 test('protocolTag null cleanly opts out of status protocol warnings for custom and text-only cards while guarding invalid configs', { skip: !PYTHON && 'python3 not available' }, async () => {
   const slug = 'protocol-null-card'
   initProject(root, { slug, name: '无文本协议卡' })
@@ -3404,6 +3508,8 @@ test('protocolTag null cleanly opts out of status protocol warnings for custom a
   const textBuilt = await buildProject(root, slug, {})
   assert.equal(textBuilt.ok, true, JSON.stringify(textBuilt.problems))
   assert.equal(textBuilt.warnings, 0, JSON.stringify(textBuilt.problems))
+  assert.deepEqual(textBuilt.ruleCounts, { total: 0, project: 0, runtime: 0 })
+  assert.deepEqual(textBuilt.runtimeModules, [])
 
   // 3) Guardrails: protocolTag: null rejected when modes.status or modes.pinned is true, or non-string
   const badStatus = JSON.parse(JSON.stringify(baseCfg))

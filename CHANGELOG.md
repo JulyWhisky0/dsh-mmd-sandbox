@@ -4,13 +4,19 @@ All notable changes to `dsh-mmd-sandbox` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.1] - 2026-12-24
 
 ### Added
 
+- 新建项目时可传 `sbk=false`，已有项目用 `mmd_project(action="set_sbk", assets=false)` 关闭 SBK。工作台也支持选择模板和切换装配方式。
 - 工作台“保留偏好刷新”和 UI 测试 `reload: "keep"` 可在当前预览模拟一次 localStorage 恢复。
 - `expectTargets` 支持放大字号并检查控件尺寸、换行、重叠、溢出和点击遮挡。
 - `expectScreenshot` 按视口和设备模式比较 PNG 截图，返回变化比例、差异区域和标记图。默认只读比较。
+
+### Fixed
+
+- 纯文字配置在自动装配时跳过 SBK 基础规则。裁剪未使用模块时保留本地修改，工作台保存时保留选项分组、追加模式和吸底设置。
+- 允许空世界书并按 0 字计算常驻预算。缺失或无效的 `entries` 和非对象条目会收到结构错误提示。
 
 ## [0.2.0] - 2026-12-10
 

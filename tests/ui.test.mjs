@@ -253,6 +253,54 @@ test('ui runner respects step.index for expectText and type clear', { skip: !bro
   }
 })
 
+test('workbench creates an SBK-free project and can enable the runtime', { skip: !browser }, async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-workbench-sbk-'))
+  let handler
+  registerWeb({
+    webServer: { register(route) { handler = route.handler; return () => {} } },
+    effect(fn) { fn() }, get() { return null }
+  }, { root })
+  const server = http.createServer((req, res) => handler(req, res))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve))
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  const select = (label, value) => ({
+    evaluate: `(() => { const el = document.querySelector('select[aria-label="${label}"]'); el.value = "${value}"; el.dispatchEvent(new Event("change")); })()`
+  })
+  const result = await runUiPlan({
+    url: 'http://127.0.0.1:' + server.address().port + '/mmd/',
+    outputDir: path.join(root, 'shots'),
+    plan: {
+      unsafe: true, viewport: { width: 1280, height: 820 },
+      steps: [
+        { waitForVisible: '#btn-new-project' },
+        { click: '#btn-new-project' },
+        { type: 'text-card', selector: '#modal-body input[placeholder*="rainy-store"]' },
+        { type: '文字卡', selector: '#modal-body input[placeholder*="雨夜便利店"]' },
+        select('项目模板', 'off'),
+        { click: '#modal-body button.primary' },
+        { waitForText: '文字卡', selector: '#title' },
+        { click: '#tab-rules' },
+        { waitForText: '暂无场景规则', selector: '#view' },
+        { click: '#view .subtabs button:last-child' },
+        { waitFor: 'select[aria-label="模块装配"]' },
+        { expectValue: 'select[aria-label="模块装配"]', eq: 'off' },
+        { waitFor: '#view input[type="checkbox"]:disabled' },
+        select('模块装配', 'all'),
+        { waitFor: '#view input[type="checkbox"]:enabled' },
+        { click: '#view button.primary' },
+        { waitForText: 'SBK 基座配置已保存', selector: '#toast' }
+      ]
+    }
+  })
+  assert.equal(result.ok, true, JSON.stringify(result.failures))
+  const src = path.join(root, 'projects/text-card/src')
+  assert.equal(JSON.parse(fs.readFileSync(path.join(src, 'sbk.config.json'))).assets, undefined)
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(src, 'worldbook.json'))), { entries: {} })
+})
+
 test('workbench publish tab renders live MMD homepage card preview with 0 console errors', { skip: !browser }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-workbench-ui-'))
   const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mmd-workbench-shot-'))

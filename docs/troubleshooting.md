@@ -50,8 +50,16 @@
 ### 构建报「项目输入越界」
 - `assetDir`、`presets`、`hostStyles` 与 `@file:` 规则文件都必须经 `realpath` 落在项目 `src/` 内（唯一例外是插件内置的只读 SBK 运行时目录）。不要写绝对路径、`../` 或指向外部的符号链接。
 
+### 关掉状态栏后仍多出 6 条规则
+
+关闭界面后，脚本可能仍需要内核、存储或主题。`auto` 在有场景规则等情况下会保留基础模块，条数随拆包变化。完全不依赖 SBK 时，运行 `mmd_project(action="set_sbk", slug="...", assets=false)`，再用 `mmd_check(slug="...", build=true)` 核对 `runtimeModules=[]`。显式挂载的宿主 CSS 仍单独成条。
+
+### 世界书为空时如何通过检查
+
+保留 `src/worldbook.json` 并写入 `{"entries":{}}`。空文件、缺少 `entries`、条目正文为空都会报错。公开发布时常驻世界书按 0 字计，仍需满足固定传输下限。
+
 ### 构建后 `src/sbk/` 里的 `.js` 文件变少了
-- 这是按 `assets` 装配裁剪的结果：成功构建只保留本次打包的模块（`base.css` 和自定义文件不动），失败构建不裁剪。需要其他模块时加回 `sbk.config.json` 的 `assets` 后重建，构建会自动补齐缺失文件。
+- 启用运行时后，成功构建只裁剪与插件原版相同且未打包的模块。修改过的模块、`base.css` 和自定义文件会保留。需要其他模块时加回 `sbk.config.json` 的 `assets` 后重建，构建会自动补齐缺失文件。
 
 ---
 
