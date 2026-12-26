@@ -170,7 +170,7 @@ sceneRules 支持可选 `dynamicTrigger`（字符串或字符串数组）：它�
 ```json
 {
   "schemaVersion": 1,
-  "pluginVersion": "0.2.1",
+  "pluginVersion": "0.2.2",
   "total": 36,
   "explicit": false,
   "bundled": ["core.js", "…"],

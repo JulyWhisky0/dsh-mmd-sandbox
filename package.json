@@ -1,6 +1,6 @@
 {
   "name": "dsh-mmd-sandbox",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "MMD（魅魔岛）沙盒角色卡开发工作台与通用 MCP 服务：支持任意 MCP 客户端、Antigravity 与 DeepSeek Harness 三端接入，提供脚手架、构建、静态门禁、宿主换肤、隔离预览与 CDP UI 测试。",
   "type": "module",
   "main": "lib/index.js",

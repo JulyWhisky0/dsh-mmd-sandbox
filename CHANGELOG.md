@@ -4,6 +4,18 @@ All notable changes to `dsh-mmd-sandbox` will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-26
+
+### Added
+
+- `mmd_worldbook` 新增 `index`（导出不含正文的轻量元数据索引）与 `simulate`（按平台固定 4 条扫描窗口、排除第一句话、去重计数模拟固定 + 触发字数与 20,000 运行时上限）。
+- `worldbookLint` 新增启发式检查：启用的绿灯条目显式设置非 `4` 的 `scanDepth` 时给出告警提示。
+- 工作台世界书顶栏新增「固定传输 + 运行时上限 20,000」提示胶囊（含 `扫描范围固定 4 条 · 第一句话不参与检索` 说明）。
+
+### Changed
+
+- 更新 `mmd-sandbox-dev` Skill 手册（`SKILL.md`、`worldbook.md`、`compliance.md`、`platform.md`），记录实测平台扫描窗口固定为 4、第一句话不参与检索、运行时 20,000 字上限及每轮轻量 `[锚点]` 最佳实践。
+
 ## [0.2.1] - 2026-12-24
 
 ### Added
