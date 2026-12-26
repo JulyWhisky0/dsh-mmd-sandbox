@@ -151,7 +151,7 @@ sdk 顶层键恰好 12 个：cache, chrome, composer, debug, input, message, on,
 - **message.send**：必须在用户点击的当帧调用，不能先 await 再 send；并发调用立刻 BUSY，不排队，不要自动重试。别在 message:done 里无条件再 send，那是自问自答死循环。
 - **message.edit**：第一个参数必须是字符串形式的 SDK 消息 `id`（`message.id`，**不要传 `serverId`**），第二个参数 `text` 必须为非空字符串。线上传数字 `serverId` 会直接报 `INVALID_ARGS`（编辑参数无效），传字符串化 `serverId` 会报 `INVALID_ARGS`（找不到可编辑的消息）且仍消耗限频配额；开场白（`serverId === null` 或 `-1`）及尚未落库的消息同样会被 `INVALID_ARGS` 拒绝。
 - **stage**：content 盖消息区，full 盖整屏；自己调 close() 不触发 stage:close；切会话平台会关。长期面板必须挂舞台，不能挂气泡（气泡滚出屏幕就销毁）。
-- **role.get / user.get**：字段封闭，只有 name/avatarUrl 与 nickname/avatarUrl；读不到人设、世界书、开场白。user.get 游客也有占位值，不能判断登录。
+- **role.get / user.get**：字段封闭，只有 name/avatarUrl 与 nickname/avatarUrl；读不到人设、世界书、开场白。user.get 游客也有占位值，不能判断登录。若需在前端展示世界书字数明细估算，可用 `mmd_worldbook(action="index")` 导出轻量元数据索引嵌入脚本（见 [worldbook.md](worldbook.md) §4–§5）。
 - **chrome.favorite / share / comments / back**：调用平台壳层顶栏操作（切换收藏、拉起分享、打开评论区、退出返回），全为异步 Promise 且**必须在瘦预览 / 分享页做好 catch（`NOT_SUPPORTED`）**；隐藏或自绘顶栏时可用它们接回宿主功能。
 
 ### 4.3 12 个合法事件

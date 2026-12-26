@@ -5,13 +5,14 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { fileURLToPath } from 'node:url'
-import { initProject, writeProjectFile } from '../lib/engine/project.mjs'
+import { initProject, writeProjectFile, worldbookIndex, worldbookSimulate, worldbookLint } from '../lib/engine/project.mjs'
 import { buildProject, checkProject } from '../lib/engine/build-check.mjs'
 import { previewProject } from '../lib/engine/preview.mjs'
 import { hostStyleScaffold, validateHostStyleCss } from '../lib/engine/host-styles.mjs'
 import { saveProjectCover } from '../lib/engine/publish.mjs'
 import { artifactPath, pythonOf } from '../lib/engine/helpers.mjs'
 import { makeDocumentClass } from '../lib/vendor/fixtures/mmdsandbox/fake-dom.mjs'
+import { registerTools } from '../lib/tools.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SBK_DIR = path.resolve(HERE, '..', 'lib', 'vendor', 'sbk')
@@ -240,4 +241,72 @@ test('SBK ui-choices (parseGroups, [短标题=正文], append, dock) and ui-rost
   assert.equal(ros.getSkin('苏晚'), 'pajamas')
   assert.equal(ros.list()[0].portrait, 'https://example.com/suwan-pajamas.png')
   assert.equal(storeMem._sbkRosterSkins['苏晚'], 'pajamas')
+})
+
+test('worldbookIndex, worldbookSimulate (4-msg window, opening excluded, dedupe, 20k limit), lint scanDepth, and mmd_worldbook schema', async () => {
+  const slug = 'wb-sim-card'
+  initProject(root, { slug, name: '世界书仿真测试' })
+  writeProjectFile(root, slug, 'src/persona.txt', '人'.repeat(100))
+  const big = '文'.repeat(19850)
+  const wb = {
+    entries: {
+      '0': { uid: 0, comment: '常驻总纲', constant: true, disable: false, probability: '100.00', key: '[]', keysecondary: '[]', content: '常'.repeat(40), position: 0, depth: 4, order: 1, role: 0 },
+      '1': { uid: 1, comment: '角色：莉娅', constant: false, disable: false, probability: '100.00', key: '["莉娅"]', keysecondary: '["Lia"]', content: '她'.repeat(60), position: 1, depth: 4, order: 10, role: 0, scanDepth: 8 },
+      '2': { uid: 2, comment: '地点：旧港', constant: false, disable: false, probability: '100.00', key: '["旧港"]', keysecondary: '[]', content: big, position: 1, depth: 4, order: 20, role: 0 },
+      '3': { uid: 3, comment: '停用词条', constant: true, disable: true, probability: '100.00', key: '[]', keysecondary: '[]', content: '废'.repeat(500), position: 1, depth: 4, order: 30, role: 0 }
+    }
+  }
+  writeProjectFile(root, slug, 'src/worldbook.json', JSON.stringify(wb, null, 2) + '\n')
+
+  const idx = worldbookIndex(root, slug)
+  assert.equal(idx.ok, true)
+  assert.equal(idx.scanDepth, 4)
+  assert.equal(idx.limit, 20000)
+  assert.equal(idx.personaChars, 100)
+  assert.equal(idx.constantChars, 40)
+  assert.equal(idx.fixedChars, 140)
+  assert.equal(idx.enabledCount, 3)
+  assert.equal(idx.constantEntries.length, 1)
+  assert.equal(idx.entries.length, 2)
+  assert.ok(!('content' in idx.entries[0]))
+
+  const sim1 = worldbookSimulate(root, slug, {
+    messages: [
+      { role: 'ai', opening: true, content: '旧港的晨雾' },
+      { role: 'user', content: '第1条提到旧港' },
+      { role: 'ai', content: '第2条空谈' },
+      { role: 'user', content: '第3条看到 lia' },
+      { role: 'ai', content: '第4条又提到莉娅' },
+      { role: 'user', content: '第5条继续聊' }
+    ]
+  })
+  assert.equal(sim1.scannedCount, 4)
+  assert.equal(sim1.triggered.length, 1)
+  assert.equal(sim1.triggered[0].comment, '角色：莉娅')
+  assert.equal(sim1.triggeredChars, 60)
+  assert.equal(sim1.totalChars, 200)
+  assert.equal(sim1.overLimit, false)
+
+  const simOver = worldbookSimulate(root, slug, {
+    messages: [
+      { role: 'user', content: '走向旧港' },
+      { role: 'ai', content: '遇见莉娅' }
+    ]
+  })
+  assert.equal(simOver.triggered.length, 2)
+  assert.equal(simOver.totalChars, 140 + 60 + 19850)
+  assert.equal(simOver.overLimit, true)
+  assert.equal(simOver.remaining, -50)
+
+  const lint = worldbookLint(root, slug)
+  assert.ok(lint.warnings.some((w) => w.includes('scanDepth=8') && w.includes('固定为 4')), JSON.stringify(lint.warnings))
+
+  const tools = new Map()
+  registerTools({ tools: { register: (t) => { tools.set(t.name, t); return () => {} } }, effect: () => {} }, { root })
+  const wbTool = tools.get('mmd_worldbook')
+  assert.ok(wbTool.parameters.properties.action.enum.includes('index'))
+  assert.ok(wbTool.parameters.properties.action.enum.includes('simulate'))
+  assert.ok(wbTool.parameters.properties.messages)
+  const viaTool = await wbTool.execute({ action: 'index', slug }, {})
+  assert.equal(viaTool.fixedChars, 140)
 })
